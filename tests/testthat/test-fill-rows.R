@@ -2,7 +2,7 @@
 # ISO 8601 / ANYDT / B8601DA / TRAILSGN informats, YYMM / MMYY formats in the
 # year 10000 and E8601DN of special missing values.
 
-fmt <- function(x, text) fmt_apply(x, sas_fmt_text(text))
+fmt <- function(x, text) sas_fmt_apply(x, sas_fmt(text))
 inp <- function(s, informat) {
   a <- sas_run(sprintf("data a; r = input('%s', %s); e = _error_; run;", s, informat))$work$a
   list(r = a$r, e = a$e)
@@ -139,7 +139,7 @@ test_that("YYMM and MMYY formats write a year after 9999 as asterisks", {
 })
 
 test_that("E8601DN writes a special missing value as an ordinary one", {
-  expect_identical(fmt(sas_missing("A"), "e8601dn."), "         .")
-  expect_identical(fmt(sas_missing("_"), "e8601dn."), "         .")
-  expect_identical(fmt(sas_missing("A"), "e8601da."), "         A")
+  expect_identical(fmt(sas_na(".A"), "e8601dn."), "         .")
+  expect_identical(fmt(sas_na("._"), "e8601dn."), "         .")
+  expect_identical(fmt(sas_na(".A"), "e8601da."), "         A")
 })

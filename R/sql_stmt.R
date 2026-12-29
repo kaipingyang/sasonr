@@ -342,9 +342,9 @@ sql_stmt_select <- function(eng, st) {
 # Text of a value for INTO: the column format, or BEST8. for numbers.
 sql_into_text <- function(v, c) {
   if (c$type == "char") {
-    return(if (is.null(c$format)) v else fmt_apply(v, c$format))
+    return(if (is.null(c$format)) v else sas_fmt_apply(v, c$format))
   }
-  if (is.null(c$format)) sas_fmt_best(v, 8L) else fmt_apply(v, c$format)
+  if (is.null(c$format)) sas_fmt_apply(v, 8L) else sas_fmt_apply(v, c$format)
 }
 
 sql_into <- function(eng, res, into, line) {

@@ -19,10 +19,10 @@ fmt_attr_text <- function(f) {
 # variables with a format, BEST12. for other numbers, blank for missing.
 export_values <- function(x, fmt) {
   if (is.character(x)) {
-    out <- if (is.null(fmt)) x else fmt_apply(x, fmt)
+    out <- if (is.null(fmt)) x else sas_fmt_apply(x, fmt)
     return(chr_rtrim(sub("^ +", "", out)))
   }
-  out <- trimws(fmt_apply(x, fmt))
+  out <- trimws(sas_fmt_apply(x, fmt))
   out[is.na(x) & out == "."] <- ""
   out
 }

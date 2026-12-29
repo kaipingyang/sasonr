@@ -3,8 +3,8 @@
 
 sx_edge <- function() {
   tibble::tibble(
-    x = c(0.5, NA, 2, 0.2, sas_missing(".A"), -3, 1, sas_missing("._"), 0, 65),
-    y = c(1, 0.5, NA, 0.2, 5, -3, sas_missing(".B"), 2, -0, 1),
+    x = c(0.5, NA, 2, 0.2, sas_na(".A"), -3, 1, sas_na("._"), 0, 65),
+    y = c(1, 0.5, NA, 0.2, 5, -3, sas_na(".B"), 2, -0, 1),
     s = c("F", "F ", "M", "", NA, "F", "M  ", "f", "F", "M"),
     g = rep(c(1, 2), each = 5)
   )

@@ -38,10 +38,10 @@ report_cell_stats <- function(x, gid, G, stat) {
 # item, BEST9. for an unformatted number.
 report_value_text <- function(x, it) {
   if (it$char) {
-    t <- if (is.null(it$fmt)) x else fmt_apply(x, it$fmt)
+    t <- if (is.null(it$fmt)) x else sas_fmt_apply(x, it$fmt)
     return(chr_rtrim(t))
   }
-  t <- if (is.null(it$fmt)) sas_fmt_best(x, 9L) else fmt_apply(x, it$fmt)
+  t <- if (is.null(it$fmt)) sas_fmt_apply(x, 9L) else sas_fmt_apply(x, it$fmt)
   if (identical(it$just, "l")) {
     # LEFT places the formatted value (with the blanks its format writes)
     if (any(nchar(t) != it$width)) {
@@ -71,12 +71,12 @@ report_item_rank <- function(x, text, it) {
     it$order,
     formatted = {
       k <- if (it$char) {
-        if (is.null(it$fmt)) chr_rtrim(x) else fmt_apply(x, it$fmt)
+        if (is.null(it$fmt)) chr_rtrim(x) else sas_fmt_apply(x, it$fmt)
       } else if (is.null(it$fmt)) {
         # an unformatted number is ordered by its BEST12. text
-        sas_fmt_best(x, 12L)
+        sas_fmt_apply(x, 12L)
       } else {
-        fmt_apply(x, it$fmt)
+        sas_fmt_apply(x, it$fmt)
       }
       ku <- k[first]
       if (anyDuplicated(ku) || length(unique(k)) != length(u)) {
@@ -392,7 +392,7 @@ report_line_eval <- function(ln, items, df, ord, bg, BG, bstart = 1L) {
       } else {
         df[[it$var]][ord][bstart]
       }
-      piece <- fmt_apply(v, pt$fmt)
+      piece <- sas_fmt_apply(v, pt$fmt)
       widths <- widths + nchar(piece)
       have <- have + nchar(piece[1L])
     }

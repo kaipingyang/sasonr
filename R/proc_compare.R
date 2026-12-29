@@ -1451,7 +1451,7 @@ compare_out_data <- function(res, report, base_df, comp_df) {
       val[j] <- 100 * (bv[j] - av[j]) / av[j]
       # with OUTNOEQUAL only the variables that differ keep a value
       if (isTRUE(spec$outnoequal)) {
-        val[is_dp & !unequal_in(vi)] <- sas_missing(".E")
+        val[is_dp & !unequal_in(vi)] <- sas_na(".E")
       }
       cols[[v]] <- val
     }
@@ -2829,7 +2829,7 @@ compare_key_order <- function(rep, i, j) {
 compare_d <- function(x, w, p) {
   best <- function(v, w) {
     if (w >= 8L) {
-      return(sas_fmt_best(v, w))
+      return(sas_fmt_apply(v, w))
     }
     # the BEST8. text of each value (an error of one is raised in order with
     # the values whose text does not fit)

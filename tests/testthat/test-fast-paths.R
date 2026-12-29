@@ -65,7 +65,7 @@ fp_same <- function(new, ref, args, label, in_step = TRUE) {
   invisible(ok)
 }
 
-fp_special <- c(lapply(c("_", LETTERS), function(k) sas_missing(paste0(".", k))))
+fp_special <- c(lapply(c("_", LETTERS), function(k) sas_na(paste0(".", k))))
 
 test_that("a wrapper call inside a step gives the results of the general wrapper path", {
   set.seed(20261207)

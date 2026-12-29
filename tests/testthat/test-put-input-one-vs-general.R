@@ -1,6 +1,6 @@
 # The one-value paths of PUT() and INPUT() (row-wise code) against the general
-# paths: put_value1() and the whole-number branch of sas_fmt_best() against
-# fmt_apply() of two values, the one-field branch of input_read() against two
+# paths: put_value1() and the whole-number branch of sas_fmt_apply() against
+# sas_fmt_apply() of two values, the one-field branch of input_read() against two
 # fields, and the wrapper branch fn_layer_fast_fmt() against the general call
 # of the function layer (values, log and _ERROR_ of a whole step).
 
@@ -66,8 +66,8 @@ put_input_values <- function() {
     Inf,
     -Inf,
     NA_real_,
-    sas_missing(".A"),
-    sas_missing("._")
+    sas_na(".A"),
+    sas_na("._")
   )
 }
 
@@ -112,7 +112,7 @@ test_that("PUT of one number agrees with the general path", {
   x <- put_input_values()
   n_fast <- 0L
   for (ft in fmts) {
-    f <- sasonr.functions:::sas_fmt_text(ft)
+    f <- sasonr.functions:::sas_fmt(ft)
     for (v in x) {
       # an error is part of the answer (BESTw. fails loud as the general path)
       fast <- tryCatch(sasonr.functions:::put_value1(v, f), error = err_text)
@@ -120,7 +120,7 @@ test_that("PUT of one number agrees with the general path", {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr.functions:::fmt_apply(c(v, v), f)[1], error = err_text)
+      gen <- tryCatch(sasonr.functions:::sas_fmt_apply(c(v, v), f)[1], error = err_text)
       if (!identical(fast, gen)) {
         fail(sprintf("%s %.17g fast='%s' general='%s'", ft, v, fast, gen))
       }
@@ -128,12 +128,12 @@ test_that("PUT of one number agrees with the general path", {
   }
   expect_gt(n_fast, 5000L)
   # what the fast path leaves to the general path
-  f8 <- sasonr.functions:::sas_fmt_text("8.")
+  f8 <- sasonr.functions:::sas_fmt("8.")
   expect_null(sasonr.functions:::put_value1(NA_real_, f8))
   expect_null(sasonr.functions:::put_value1(1e-310, f8))
   expect_null(sasonr.functions:::put_value1(1e20, f8))
   expect_null(sasonr.functions:::put_value1(123456789, f8))
-  expect_null(sasonr.functions:::put_value1(3, sasonr.functions:::sas_fmt_text("date.")))
+  expect_null(sasonr.functions:::put_value1(3, sasonr.functions:::sas_fmt("date.")))
   expect_identical(sas_fn_put(3.14159, "8.2"), "    3.14")
   expect_identical(sas_fn_put(-42, "z6."), "-00042")
 })
@@ -142,10 +142,10 @@ test_that("BEST of one whole number agrees with the general path", {
   x <- put_input_values()
   for (w in c(1L, 2L, 4L, 8L, 12L, 16L, 17L, 20L, 32L)) {
     for (v in x[!is.na(x)]) {
-      one <- tryCatch(sasonr.functions:::sas_fmt_best(v, w), error = function(e) {
+      one <- tryCatch(sasonr.functions:::sas_fmt_apply(v, w), error = function(e) {
         conditionMessage(e)
       })
-      gen <- tryCatch(sasonr.functions:::sas_fmt_best(c(v, v), w)[1], error = function(e) {
+      gen <- tryCatch(sasonr.functions:::sas_fmt_apply(c(v, v), w)[1], error = function(e) {
         conditionMessage(e)
       })
       expect_identical(one, gen, info = sprintf("BEST%d. %.17g", w, v))
@@ -164,19 +164,19 @@ test_that("PUT of one character value agrees with the general path", {
   x <- c(x, "", " ", "   abc  ", "abcdefghij", "abcdefghijk", "café", NA_character_)
   n_fast <- 0L
   for (ft in c("$10.", "$char5.", "$1.", "$200.", "$char10.", "$upcase8.", "$quote10.")) {
-    f <- sasonr.functions:::sas_fmt_text(ft)
+    f <- sasonr.functions:::sas_fmt(ft)
     for (v in x) {
       fast <- sasonr.functions:::put_value1(v, f)
       if (is.null(fast)) {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr.functions:::fmt_apply(c(v, v), f)[1], error = function(e) NULL)
+      gen <- tryCatch(sasonr.functions:::sas_fmt_apply(c(v, v), f)[1], error = function(e) NULL)
       expect_identical(fast, gen, info = paste(ft, v))
     }
   }
   expect_gt(n_fast, 1000L)
-  expect_null(sasonr.functions:::put_value1("café", sasonr.functions:::sas_fmt_text("$10.")))
+  expect_null(sasonr.functions:::put_value1("café", sasonr.functions:::sas_fmt("$10.")))
 })
 
 test_that("INPUT of one field agrees with the general path", {
@@ -247,7 +247,7 @@ test_that("INPUT of one field agrees with the general path", {
   }
   n <- 0L
   for (ft in infmts) {
-    f <- sasonr.functions:::sas_fmt_text(ft)
+    f <- sasonr.functions:::sas_fmt(ft)
     for (s in fields) {
       one <- rd(s, f)
       gen <- rd(c(s, s), f)

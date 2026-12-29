@@ -70,11 +70,11 @@ test_that("sasonr.strict: approximate and unsupported features fail loud by defa
     })
   }
   expect_identical(
-    sasonr.functions:::fmt_registry_name(sasonr.functions:::sas_fmt_text("8.2")),
+    sasonr.functions:::fmt_registry_name(sasonr.functions:::sas_fmt("8.2")),
     "w.d"
   )
   expect_identical(
-    sasonr.functions:::fmt_registry_name(sasonr.functions:::sas_fmt_text("$char5.")),
+    sasonr.functions:::fmt_registry_name(sasonr.functions:::sas_fmt("$char5.")),
     "$CHAR"
   )
 })

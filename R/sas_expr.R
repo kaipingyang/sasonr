@@ -281,8 +281,8 @@ sx_helper_depth <- function(e) {
     return(0L)
   }
   h <- e[[1L]]
-  # (a special missing value, sas_missing(".A"), is a constant)
-  if (identical(h, as.name("sas_missing")) && length(e) == 2L && is.character(e[[2L]])) {
+  # (a special missing value, sas_na(".A"), is a constant)
+  if (identical(h, as.name("sas_na")) && length(e) == 2L && is.character(e[[2L]])) {
     return(0L)
   }
   own <- is.symbol(h) && startsWith(as.character(h), "sas_")
@@ -337,7 +337,7 @@ sx_unparse <- function(e) {
     t <- sx_num_text(e[[2L]])
     return(if (!is.null(t)) leaf(paste0("-", t)))
   }
-  if (h == "sas_missing" && n == 1L && rlang::is_string(e[[2L]])) {
+  if (h == "sas_na" && n == 1L && rlang::is_string(e[[2L]])) {
     code <- e[[2L]]
     return(leaf(if (startsWith(code, ".")) toupper(code) else paste0(".", toupper(code))))
   }

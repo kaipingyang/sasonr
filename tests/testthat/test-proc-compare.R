@@ -20,7 +20,7 @@ test_that("the comparison kernel matches observations by position without ID", {
 
 test_that("the comparison kernel separates the special missing values", {
   a <- data.frame(x = c(1, NA_real_))
-  b <- data.frame(x = c(1, sas_missing(".A")))
+  b <- data.frame(x = c(1, sas_na(".A")))
   r <- compare_kernel(a, b)
   expect_identical(r$total_unequal, 1L)
   # two plain missing values are equal
@@ -501,13 +501,13 @@ test_that("more differences than the default MAXPRINT limits fail loud", {
 test_that("the kernel keeps every difference in one table, by variable then observation", {
   a <- data.frame(
     id = 1:5,
-    x = c(1, NA, 3, 0, sas_missing(".A")),
+    x = c(1, NA, 3, 0, sas_na(".A")),
     s = c("a", "b ", NA, "", "e"),
     stringsAsFactors = FALSE
   )
   b <- data.frame(
     id = 1:5,
-    x = c(2, NA, 3, 4, sas_missing(".B")),
+    x = c(2, NA, 3, 4, sas_na(".B")),
     s = c("z", "b", NA, "q", "e  "),
     stringsAsFactors = FALSE
   )

@@ -87,7 +87,7 @@ mvz_static <- function(e, cx) {
 }
 
 # Missing value literal: `.` or a special missing value.
-missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_missing", code)
+missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_na", code)
 
 gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
 
@@ -1071,7 +1071,7 @@ sc_free_calls <- c(
   "sas_in",
   "sas_between",
   "sas_fn_missing",
-  "sas_missing",
+  "sas_na",
   "(",
   "!",
   "-",
@@ -1612,7 +1612,7 @@ proto_lang <- function(inf, use_init = TRUE) {
   }
   code <- sas_miss_code(init)
   if (!is.na(code) && code != 1L) {
-    return(rlang::call2("sas_missing", paste0(".", miss_label(code))))
+    return(rlang::call2("sas_na", paste0(".", miss_label(code))))
   }
   cg_num(init)
 }

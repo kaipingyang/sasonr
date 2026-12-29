@@ -19,9 +19,11 @@ test_that("the NAMESPACE exports are exactly the intended API", {
 
 # DATA step and global statement keywords (SAS 9.4 DATA Step Statements:
 # Reference; SAS Global Statements: Reference).  An exported sas_<word>() on
-# this list must be that statement's implementation.  sas_run() and
-# sas_missing() are existing non-statement APIs whose word is also a statement
-# keyword; they are named exceptions so any new collision fails.
+# this list must be that statement's implementation, except for the named
+# exceptions below.  sas_run() is a non-statement API (run a program); the
+# value helpers sas_array(), sas_retain() and sas_select() are named after SAS
+# statements but are not statements.  They are named exceptions so any new
+# collision fails.
 reserved_statement_keywords <- c(
   "abort",
   "array",
@@ -99,16 +101,13 @@ reserved_statement_keywords <- c(
 )
 
 statement_implementations <- c(
-  array = "sas_array",
   footnote = "sas_footnote",
   libname = "sas_libname",
   options = "sas_options",
-  retain = "sas_retain",
-  select = "sas_select",
   title = "sas_title"
 )
 
-reserved_exports_not_statements <- c("sas_run", "sas_missing")
+reserved_exports_not_statements <- c("sas_run", "sas_array", "sas_retain", "sas_select")
 
 test_that("a reserved statement keyword is used only by its statement implementation", {
   exports <- unique(c(

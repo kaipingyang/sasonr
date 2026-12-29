@@ -6,6 +6,16 @@
   documentation live in that package. Internal helpers shared with the
   function layer are imported, not re-exported.
 
+* Breaking: `sas_missing()` is now `sas_na()` and takes the SAS missing-value literal
+  (`"."`, `".A"` to `".Z"`, or `"._"`); `sas_na("A")` without the leading dot is
+  refused. The format object is now the public `sas_fmt()` (was
+  `sas_fmt_text()`).
+* Breaking: `sas_format_factor()` and `sas_format_labelled()` are now
+  `sas_fmt_factor()` and `sas_fmt_labelled()`.
+* Breaking: The internal `fmt_apply()` is now `sas_fmt_apply()`, with the BEST fast path
+  `sas_fmt_best()` folded into it. Scripts translated by an earlier version
+  that call the old internal names must be generated again.
+
 ## sasonr 0.1.3.9004
 
 * The internal `sas_rt_rows_to_tibble()` is no longer exported; it remains

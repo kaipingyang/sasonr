@@ -23,9 +23,9 @@ Each family has a name prefix and its own article.
 |---|---|---|
 | Run and sessions | `sas_run()`, `sas_translate()`, `sas_check()`, `sas_script()`, `sas_session()`, `sas_work()` | entry points and the state of a session |
 | Steps | `sas_data_step()`, `sas_proc_step()`, `sas_options()`, `sas_title()`, `sas_footnote()`, `sas_libname()`, `sas_data_output()`, `sas_dataset()` | one call per SAS step or global statement |
-| SAS language | `sas_eq()`, `sas_add()`, `sas_true()`, `sas_missing()`, `sas_if_else()`, `sas_select()`, `sas_expr()`, `sas_first()`, `sas_retain()` | SAS operators, values and control flow as R functions |
+| SAS language | `sas_eq()`, `sas_add()`, `sas_true()`, `sas_na()`, `sas_if_else()`, `sas_select()`, `sas_expr()`, `sas_first()`, `sas_retain()` | SAS operators, values and control flow as R functions |
 | SAS functions | `sas_fn_<name>()` | one R function per SAS function, e.g. `sas_fn_scan()` |
-| Formats | `sas_fn_put*()`, `sas_fn_input*()`, `sas_format_factor()`, `sas_format_labelled()` | formatted values and reading text |
+| Formats | `sas_fn_put*()`, `sas_fn_input*()`, `sas_fmt_factor()`, `sas_fmt_labelled()` | formatted values and reading text |
 | Procedures | `sas_proc_<name>()`, `sas_<proc>_options()` | a SAS procedure on a data frame |
 | ODS | `sas_ods_<destination>()`, `sas_ods_open()`, `sas_ods_close()` | listing, HTML and ODS OUTPUT data sets |
 | Log, results and IDE | `sas_log()`, `sas_results()`, `sas_view()`, `sasonr_tidy_log()` | the log, the results page, the IDE integration |

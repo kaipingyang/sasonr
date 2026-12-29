@@ -1147,7 +1147,7 @@ print_num_column <- function(x) {
       out[!miss]
     ))
   }
-  s <- trimws(sas_fmt_best(abs(v), 7L))
+  s <- trimws(sas_fmt_apply(abs(v), 7L))
   has_e <- grepl("E", s, fixed = TRUE)
   dec <- ifelse(grepl(".", s, fixed = TRUE) & !has_e, nchar(sub("^[^.]*\\.", "", s)), 0L)
   d <- max(dec)
@@ -1502,7 +1502,7 @@ parse_format_def <- function(p, kind, line) {
       advance(p)
     } else if (tk_type(p) %in% c("missing", "dot")) {
       lab$label <- if (tk_type(p) == "dot") "." else tk_val(p)
-      lab$num <- if (tk_type(p) == "dot") NA_real_ else sas_missing(tk_val(p))
+      lab$num <- if (tk_type(p) == "dot") NA_real_ else sas_na(tk_val(p))
       advance(p)
     } else {
       abort_syntax(paste("expected a label in", toupper(kind), "but found", tok_desc(p)), line)
@@ -1572,7 +1572,7 @@ format_def_value <- function(d) {
     pt <- function(x) switch(x$kind, num = x$value, str = x$value, miss = NA_real_, NULL)
     if (!out$other) {
       if (identical(e$lo$kind, "miss")) {
-        out$miss <- sas_miss_code(if (e$lo$code == ".") NA_real_ else sas_missing(e$lo$code))
+        out$miss <- sas_miss_code(if (e$lo$code == ".") NA_real_ else sas_na(e$lo$code))
         # a missing-value key is matched by its code: one code or a range of
         # special missing values (.A-.C); the other forms are not established
         if (d$kind != "value" || d$char) {
@@ -1587,7 +1587,7 @@ format_def_value <- function(d) {
             abort_unsupported("a format range between a missing value and a number", d$line)
           }
           out$miss_hi <- sas_miss_code(
-            if (e$hi$code == ".") NA_real_ else sas_missing(e$hi$code)
+            if (e$hi$code == ".") NA_real_ else sas_na(e$hi$code)
           )
           if (out$miss_hi < out$miss) {
             abort_unsupported("a missing-value range whose end is below its start", d$line)

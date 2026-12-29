@@ -19,10 +19,10 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL, .line 
       ifelse(
         !is.na(value) & value == trunc(value) & abs(value) < 1e15,
         sprintf("%.0f", value),
-        sas_fmt_best(value, 12L)
+        sas_fmt_apply(value, 12L)
       )
     } else {
-      sas_fmt_best(value, 12L)
+      sas_fmt_apply(value, 12L)
     }
   }
   if (trim) {

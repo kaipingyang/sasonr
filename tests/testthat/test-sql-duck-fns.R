@@ -119,7 +119,7 @@ test_that("INT, FLOOR and CEIL have the SAS fuzz and signed zeros", {
   expect_fn_num("int(x)", "8000000000000000", cols = list(x = 0))
   expect_fn_num("int(x)", "430C6BF526340000", cols = list(x = 1e15 + 0.5))
   expect_fn_num("int(x)", "0000000000000000", cols = list(x = 1e-300))
-  expect_fn_num("int(x)", m = 1L, cols = list(x = sas_missing(".A")))
+  expect_fn_num("int(x)", m = 1L, cols = list(x = sas_na(".A")))
   expect_fn_num("floor(x)", "0000000000000000", cols = list(x = -0))
   expect_fn_num("ceil(x)", "8000000000000000", cols = list(x = -0.5))
   expect_fn_num("floor(-2.1)", "C008000000000000")
@@ -127,7 +127,7 @@ test_that("INT, FLOOR and CEIL have the SAS fuzz and signed zeros", {
 
 test_that("the unary minus of a missing value is `.` without failing", {
   skip_if_not_installed("duckdb")
-  expect_fn_num("-x", m = 1L, cols = list(x = sas_missing(".A")))
+  expect_fn_num("-x", m = 1L, cols = list(x = sas_na(".A")))
 })
 
 test_that("ROUND with a constant unit", {
@@ -139,7 +139,7 @@ test_that("ROUND with a constant unit", {
   expect_fn_num("round(x)", "C008000000000000", cols = list(x = -2.5))
   expect_fn_num("round(x)", "8000000000000000", cols = list(x = -0.4))
   expect_fn_num("round(x, 1e-300)", "7E37E43C8800759C", cols = list(x = 1e300))
-  expect_fn_num("round(x, 0.1)", m = 1L, cols = list(x = sas_missing("._")))
+  expect_fn_num("round(x, 0.1)", m = 1L, cols = list(x = sas_na("._")))
   expect_fn_num("round(5.5, .)", m = 1L)
   expect_fn_bad("round(x, 0)", cols = list(x = 5))
   expect_fn_bad("round(x, -1)", cols = list(x = 5.5))

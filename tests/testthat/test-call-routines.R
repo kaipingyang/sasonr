@@ -8,15 +8,15 @@ test_that("sas_call_sortn() sorts each row in the numeric SAS order", {
   # special missing, one row across five columns: ._ < . < .A < .Z < numbers
   s <- sas_call_sortn(
     a = 1,
-    b = sas_missing(".A"),
-    c = sas_missing("._"),
+    b = sas_na(".A"),
+    c = sas_na("._"),
     d = NA_real_,
-    e = sas_missing(".Z")
+    e = sas_na(".Z")
   )
-  expect_identical(s$a, sas_missing("._"))
+  expect_identical(s$a, sas_na("._"))
   expect_identical(s$b, NA_real_)
-  expect_identical(s$c, sas_missing(".A"))
-  expect_identical(s$d, sas_missing(".Z"))
+  expect_identical(s$c, sas_na(".A"))
+  expect_identical(s$d, sas_na(".Z"))
   expect_identical(s$e, 1)
   # unnamed arguments: ..1, ..2
   out2 <- sas_call_sortn(c(2, 1), c(1, 2))

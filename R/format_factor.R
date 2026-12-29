@@ -1,8 +1,8 @@
 # Formats as factors and labelled vectors (spec 12 section 7b): the bridge
-# from the format engine to the tidyverse.  sas_format_factor() writes the
+# from the format engine to the tidyverse.  sas_fmt_factor() writes the
 # values with a format (PUT) and orders the levels by the ORDER= rules of a
 # procedure, reusing the level code of the procedures themselves
-# (freq_levels(), means_class_levels(), tab_levels()); sas_format_labelled()
+# (freq_levels(), means_class_levels(), tab_levels()); sas_fmt_labelled()
 # turns a discrete VALUE format into haven value labels.
 
 #' Formatted values as a factor
@@ -80,21 +80,21 @@
 #'   `sas_settings(formats = catalog)` with a catalog from
 #'   [sas_proc_format()].
 #' @return A factor as long as `x`, with the level texts described above.
-#' @seealso [sas_format_labelled()] for value labels, [sas_proc_format()].
+#' @seealso [sas_fmt_labelled()] for value labels, [sas_proc_format()].
 #' @examples
 #' fmts <- sas_proc_format(
 #'   value = "sevf 1 = 'Mild' 2 = 'Moderate' 3 = 'Severe'"
 #' )
 #' sev <- c(2, 1, 3, 2, 1, 2)
 #' # levels by value, as PROC FREQ lists them by default
-#' sas_format_factor(
+#' sas_fmt_factor(
 #'   sev,
 #'   fmt = "sevf.",
 #'   proc = "freq",
 #'   .settings = sas_settings(formats = fmts)
 #' )
 #' # levels by descending count
-#' sas_format_factor(
+#' sas_fmt_factor(
 #'   sev,
 #'   fmt = "sevf.",
 #'   order = "freq",
@@ -102,13 +102,13 @@
 #'   .settings = sas_settings(formats = fmts)
 #' )
 #' # levels in the order of the data
-#' sas_format_factor(
+#' sas_fmt_factor(
 #'   c("b", "a", "c", "a"),
 #'   order = "data",
 #'   proc = "tabulate"
 #' )
 #' @export
-sas_format_factor <- function(
+sas_fmt_factor <- function(
   x,
   fmt = NULL,
   order = c("internal", "formatted", "data", "freq"),
@@ -241,19 +241,19 @@ format_factor_freq_ties <- function(l, cnt, info) {
 #'
 #' @param x A numeric or character vector.
 #' @param fmt The user VALUE format, a string such as `"yn."` or `"$sexf."`.
-#' @inheritParams sas_format_factor
+#' @inheritParams sas_fmt_factor
 #' @return A `haven_labelled` vector with the values of `x` (character values
 #'   without trailing blanks) and the labels, sorted by value.
-#' @seealso [sas_format_factor()], [sas_proc_format()].
+#' @seealso [sas_fmt_factor()], [sas_proc_format()].
 #' @examplesIf rlang::is_installed("haven")
 #' fmts <- sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
-#' sas_format_labelled(
+#' sas_fmt_labelled(
 #'   c(1, 0, 1),
 #'   fmt = "yn.",
 #'   .settings = sas_settings(formats = fmts)
 #' )
 #' @export
-sas_format_labelled <- function(x, fmt, .settings = sas_settings()) {
+sas_fmt_labelled <- function(x, fmt, .settings = sas_settings()) {
   rlang::check_installed("haven", "to make value labels")
   x <- format_bridge_values(x)
   format_bridge_settings(.settings)

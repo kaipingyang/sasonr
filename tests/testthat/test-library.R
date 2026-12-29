@@ -536,7 +536,7 @@ test_that("a partially read member fails loud for a reader naming other variable
 })
 
 test_that("numeric columns are written with their missing values", {
-  x <- c(1, NA, sas_missing(".a"), -0, sas_missing("._"), 2)
+  x <- c(1, NA, sas_na(".a"), -0, sas_na("._"), 2)
   old <- lib_haven_missing(as.double(x), sas_miss_code(x))
   new <- lib_haven_num(x)
   expect_identical(writeBin(new, raw()), writeBin(old, raw()))
@@ -553,21 +553,21 @@ test_that("a member whose only change is .A to .B or 0 to -0 is written", {
   r <- sas_run("data p.t; set p.t; x = .B; y = -0; run;", session = s)
   expect_identical(r$status, "ok")
   cur <- get("p.t", envir = s$work)
-  expect_identical(sas_miss_code(cur$x), sas_miss_code(sas_missing(".B")))
+  expect_identical(sas_miss_code(cur$x), sas_miss_code(sas_na(".B")))
   expect_identical(1 / cur$y, -Inf)
   # a new session reads the file
   r2 <- sas_run(paste0("libname p '", d, "';\ndata w; set p.t; run;"))
-  expect_identical(sas_miss_code(r2$work$w$x), sas_miss_code(sas_missing(".B")))
+  expect_identical(sas_miss_code(r2$work$w$x), sas_miss_code(sas_na(".B")))
   expect_identical(1 / r2$work$w$y, -Inf)
 })
 
 test_that("bits_identical() tells special missing values and signed zeros apart", {
   df <- function(x) data.frame(x = x)
   expect_true(bits_identical(df(c(1, NA)), df(c(1, NA))))
-  expect_false(bits_identical(df(sas_missing(".A")), df(sas_missing(".B"))))
-  expect_false(bits_identical(df(sas_missing(".A")), df(NA_real_)))
+  expect_false(bits_identical(df(sas_na(".A")), df(sas_na(".B"))))
+  expect_false(bits_identical(df(sas_na(".A")), df(NA_real_)))
   expect_false(bits_identical(df(0), df(-0)))
-  expect_true(bits_identical(df(sas_missing(".Z")), df(sas_missing(".Z"))))
+  expect_true(bits_identical(df(sas_na(".Z")), df(sas_na(".Z"))))
 })
 
 test_that("the package's reader gives what the haven path gives", {
@@ -602,7 +602,7 @@ test_that("the package's reader gives what the haven path gives", {
   expect_identical(serialize(ours, NULL), serialize(read_with("haven"), NULL))
   expect_identical(
     sas_miss_code(ours$data$n),
-    sas_miss_code(c(1.25, NA, sas_missing(".A"), 0, sas_missing("._")))
+    sas_miss_code(c(1.25, NA, sas_na(".A"), 0, sas_na("._")))
   )
   expect_identical(1 / ours$data$n[4], -Inf)
   keep <- function(v) c("k", "dt")

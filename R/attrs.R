@@ -71,7 +71,7 @@ attr_fmt_spec <- function(text, what, col) {
   if (!grepl("^[$]?([A-Z_][A-Z0-9_]*)?[0-9]*[.][0-9]*$", t)) {
     attr_abort(paste0("the ", what, " ", text, " of column ", col, " is not a format name"))
   }
-  f <- sas_fmt_text(t)
+  f <- sas_fmt(t)
   if (!identical(toupper(f$text), t)) {
     attr_abort(paste0("the ", what, " ", text, " of column ", col, " is not a format name"))
   }
@@ -95,7 +95,7 @@ col_storage_type <- function(x) {
 #' @param x A column.
 #' @param col The column name, for messages.
 #' @return list(label, format, informat, length, var, type); absent fields are
-#'   NULL; `format` and `informat` are format specs (sas_fmt_text()).
+#'   NULL; `format` and `informat` are format specs (sas_fmt()).
 #' @noRd
 col_attrs_get <- function(x, col = "?") {
   fmt <- attr_fmt_spec(attr(x, "format.sas", exact = TRUE), "format", col)

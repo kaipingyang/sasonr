@@ -253,10 +253,10 @@ sas_rt_dump_spec <- function(vars, names, fmts = list()) {
 
 dump_value <- function(v, fmt) {
   if (is.character(v)) {
-    out <- strip_both(if (is.null(fmt)) v else fmt_apply(v, fmt))
+    out <- strip_both(if (is.null(fmt)) v else sas_fmt_apply(v, fmt))
     return(ifelse(nzchar(out), out, " "))
   }
-  trimws(fmt_apply(v, fmt))
+  trimws(sas_fmt_apply(v, fmt))
 }
 
 #' The lines of PUT _ALL_: every variable of the PDV as `name=value`, then
