@@ -365,20 +365,26 @@ report_compute <- function(df, spec, settings) {
 # the report width), `text` the line from that column on.
 report_line_eval <- function(ln, items, df, ord, bg, BG, bstart = 1L) {
   aliases <- vapply(items, `[[`, "", "alias")
-  buf <- rep("", BG)
   col <- NA_integer_
-  for (pt in ln$parts) {
+  have <- 0L
+  widths <- rep(0L, BG)
+  pieces <- vector("list", length(ln$parts))
+  for (k in seq_along(ln$parts)) {
+    pt <- ln$parts[[k]]
     if (pt$kind == "at") {
-      have <- nchar(buf[1L])
       if (pt$col < 1L || pt$col - 1L < have) {
         abort_unsupported("a LINE pointer to a column already written", ln$line)
       }
       if (is.na(col)) {
         col <- pt$col
       }
-      buf <- paste0(buf, strrep(" ", pt$col - 1L - have))
+      piece <- rep(strrep(" ", pt$col - 1L - have), BG)
+      widths <- widths + (pt$col - 1L - have)
+      have <- pt$col - 1L
     } else if (pt$kind == "text") {
-      buf <- paste0(buf, pt$text)
+      piece <- rep(pt$text, BG)
+      widths <- widths + nchar(pt$text)
+      have <- have + nchar(pt$text)
     } else {
       it <- items[[match(pt$item, aliases)]]
       v <- if (it$usage == "analysis") {
@@ -386,12 +392,16 @@ report_line_eval <- function(ln, items, df, ord, bg, BG, bstart = 1L) {
       } else {
         df[[it$var]][ord][bstart]
       }
-      buf <- paste(buf, fmt_apply(v, pt$fmt), sep = "")
+      piece <- fmt_apply(v, pt$fmt)
+      widths <- widths + nchar(piece)
+      have <- have + nchar(piece[1L])
     }
-    if (length(unique(nchar(buf))) > 1L) {
+    pieces[[k]] <- piece
+    if (length(unique(widths)) > 1L) {
       abort_unsupported("a LINE statement whose parts differ in width between groups", ln$line)
     }
   }
+  buf <- if (length(pieces)) do.call(paste0, pieces) else rep("", BG)
   if (is.na(col)) {
     text <- chr_rtrim(buf)
     if (any(startsWith(text, " "))) {
