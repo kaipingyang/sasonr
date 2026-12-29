@@ -464,7 +464,8 @@ sas_ge <- function(x, y, colon = FALSE) {
 #' `sas_between(x, lo, hi)` is `x between lo and hi`: 1 where `x` lies in the
 #' range from the smaller bound to the larger one, bounds included, so the
 #' bounds may come in either order. Missing values sort lowest, as in
-#' [sas_lt()].
+#' [sas_lt()]; special missing values sort among themselves, below every
+#' number.
 #'
 #' @param x A character or numeric vector.
 #' @param set The values of the list: a vector or a list of values of the

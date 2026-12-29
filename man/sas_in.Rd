@@ -32,7 +32,8 @@ equal). \code{colon = TRUE} is \verb{IN:}, which compares prefixes: \verb{x in: 
 \code{sas_between(x, lo, hi)} is \verb{x between lo and hi}: 1 where \code{x} lies in the
 range from the smaller bound to the larger one, bounds included, so the
 bounds may come in either order. Missing values sort lowest, as in
-\code{\link[=sas_lt]{sas_lt()}}.
+\code{\link[=sas_lt]{sas_lt()}}; special missing values sort among themselves, below every
+number.
 }
 \examples{
 sas_in(c("A  ", "C"), c("A", "B"))

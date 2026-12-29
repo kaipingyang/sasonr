@@ -89,6 +89,15 @@ test_that("truth values and logical operators: missing and 0 are false, results 
   expect_identical(sas_not(numeric()), numeric())
 })
 
+test_that("BETWEEN orders special missing values among themselves, below numbers", {
+  sm <- sas_missing
+  x <- c(sm(".A"), sm(".B"), sm("._"), NA, 1, sm(".Z"))
+  expect_identical(sas_between(x, sm(".A"), sm(".B")), c(1, 1, 0, 0, 0, 0))
+  expect_identical(sas_between(x, sm(".B"), sm(".A")), c(1, 1, 0, 0, 0, 0))
+  expect_identical(sas_between(x, sm("._"), sm("._")), c(0, 0, 1, 0, 0, 0))
+  expect_identical(sas_between(x, sm(".Z"), 1), c(0, 0, 0, 0, 1, 1))
+})
+
 test_that("arithmetic: missing operands, special missing values, overflow and division by 0", {
   a <- sas_missing(".A")
   expect_identical(sas_add(c(1, NA), 2), c(3, NA))
