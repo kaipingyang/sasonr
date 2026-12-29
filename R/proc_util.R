@@ -213,10 +213,10 @@ proc_var_info <- function(st, vars) {
 # Display text of values (trimmed): formatted, else BEST12. / character value.
 proc_value_text <- function(x, info) {
   if (is.character(x)) {
-    s <- if (is.null(info$fmt)) x else sas_format(x, info$fmt)
+    s <- if (is.null(info$fmt)) x else fmt_apply(x, info$fmt)
     return(trimws(chr_rtrim(s), which = "left") |> chr_rtrim())
   }
-  trimws(sas_format(x, info$fmt))
+  trimws(fmt_apply(x, info$fmt))
 }
 
 # Grouping key of values: formatted text when a format is attached, else the

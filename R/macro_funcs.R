@@ -617,8 +617,8 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
     attrn = mac_sysfunc_attrn(vals[[1]], vals[[2]], line, ses),
     varnum = mac_sysfunc_varnum(vals[[1]], vals[[2]], line, ses),
     close = mac_sysfunc_close(vals[[1]], line, ses),
-    putn = sas_format(vals[[1]], vals[[2]]),
-    putc = sas_format(vals[[1]], vals[[2]]),
+    putn = fmt_apply(vals[[1]], vals[[2]]),
+    putc = fmt_apply(vals[[1]], vals[[2]]),
     # LENGTH inside %SYSFUNC counts the whole argument text including the
     # trailing blanks (the same as LENGTHC: %sysfunc(length(%str(abc  ))) =
     # 5); the DATA step LENGTH strips trailing blanks: length("abc  ") = 3).
@@ -677,13 +677,13 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   )
   if (is.numeric(res)) {
     if (!is.null(fmt)) {
-      return(sas_format(res, fmt))
+      return(fmt_apply(res, fmt))
     }
     # numeric results without a format: BEST32. without blanks (15 significant digits)
     return(trimws(sas_fmt_best(res, 32L)))
   }
   if (!is.null(fmt)) {
-    return(sas_format(res, fmt))
+    return(fmt_apply(res, fmt))
   }
   res
 }

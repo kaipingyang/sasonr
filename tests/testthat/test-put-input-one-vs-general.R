@@ -1,6 +1,6 @@
 # The one-value paths of PUT() and INPUT() (row-wise code) against the general
 # paths: put_value1() and the whole-number branch of sas_fmt_best() against
-# sas_format() of two values, the one-field branch of input_read() against two
+# fmt_apply() of two values, the one-field branch of input_read() against two
 # fields, and the wrapper branch fn_layer_fast_fmt() against the general call
 # of the function layer (values, log and _ERROR_ of a whole step).
 
@@ -120,7 +120,7 @@ test_that("PUT of one number agrees with the general path", {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr.functions:::sas_format(c(v, v), f)[1], error = err_text)
+      gen <- tryCatch(sasonr.functions:::fmt_apply(c(v, v), f)[1], error = err_text)
       if (!identical(fast, gen)) {
         fail(sprintf("%s %.17g fast='%s' general='%s'", ft, v, fast, gen))
       }
@@ -171,7 +171,7 @@ test_that("PUT of one character value agrees with the general path", {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr.functions:::sas_format(c(v, v), f)[1], error = function(e) NULL)
+      gen <- tryCatch(sasonr.functions:::fmt_apply(c(v, v), f)[1], error = function(e) NULL)
       expect_identical(fast, gen, info = paste(ft, v))
     }
   }

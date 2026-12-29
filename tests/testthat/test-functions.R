@@ -117,7 +117,7 @@ test_that("PUT: w. overflow, BEST32. of tiny values, $QUOTE. width, $w./w. on th
   expect_equal(d$n, "  123")
   expect_equal(d$s, "abc")
   expect_equal(
-    sasonr.functions:::sas_format(
+    sasonr.functions:::fmt_apply(
       strrep("x", 10),
       list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)
     ),

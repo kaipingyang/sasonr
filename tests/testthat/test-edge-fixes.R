@@ -86,7 +86,7 @@ test_that("time informats: separators, signs and AM/PM", {
 })
 
 test_that("date formats outside the range of dates and negative datetimes", {
-  f <- function(x, fmt) sas_format(x, sas_fmt_text(fmt))
+  f <- function(x, fmt) fmt_apply(x, sas_fmt_text(fmt))
   expect_identical(f(c(-138062, 6999999), "date9."), c("*********", "*********"))
   expect_identical(f(-138061, "date9."), "01JAN1582")
   expect_identical(f(-0.5, "datetime16."), "01JAN60:00:00:00")

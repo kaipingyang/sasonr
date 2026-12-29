@@ -2,7 +2,7 @@
 # ISO 8601 / ANYDT / B8601DA / TRAILSGN informats, YYMM / MMYY formats in the
 # year 10000 and E8601DN of special missing values.
 
-fmt <- function(x, text) sas_format(x, sas_fmt_text(text))
+fmt <- function(x, text) fmt_apply(x, sas_fmt_text(text))
 inp <- function(s, informat) {
   a <- sas_run(sprintf("data a; r = input('%s', %s); e = _error_; run;", s, informat))$work$a
   list(r = a$r, e = a$e)

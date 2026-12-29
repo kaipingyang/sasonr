@@ -2067,7 +2067,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     !is.null(ci$fmt) &&
       !is.null(user_fmt(ci$fmt$name, is.character(lc$values) || isTRUE(ci$fmt$char)))
   ) {
-    chv <- substr(chr_rtrim(sas_format(lc$values, ci$fmt)), 1L, C)
+    chv <- substr(chr_rtrim(fmt_apply(lc$values, ci$fmt)), 1L, C)
     chv[is.na(chv)] <- lc$text[is.na(chv)]
   }
   attr(tb, "freq") <- list(

@@ -101,7 +101,6 @@ reserved_statement_keywords <- c(
 statement_implementations <- c(
   array = "sas_array",
   footnote = "sas_footnote",
-  format = "sas_format",
   libname = "sas_libname",
   options = "sas_options",
   retain = "sas_retain",

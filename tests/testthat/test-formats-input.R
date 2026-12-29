@@ -5,7 +5,7 @@ run_log <- function(code, ...) {
   log <- msgs(sas_run(code, ...))
   grep("^NOTE", log, value = TRUE, invert = TRUE)
 }
-fmt <- function(x, text) sas_format(x, sas_fmt_text(text))
+fmt <- function(x, text) fmt_apply(x, sas_fmt_text(text))
 
 test_that("numeric formats follow the SAS width ladder", {
   expect_equal(fmt(3.14159, "8.2"), "    3.14")
