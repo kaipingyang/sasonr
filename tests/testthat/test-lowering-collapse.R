@@ -56,7 +56,7 @@ test_that("sas_rt_sum_incr() + collapse::fcumsum() adds as the sum statement doe
   # a missing total stays missing while the values of its run are missing
   expect_identical(new_sum(c(NA, 2, NA, NA, 3), NA, c(1, 0, 0, 1, 0)), c(NA, 2, 2, NA, 3))
   # special missing values keep their kind; another kind fails loud
-  a <- sas_missing("A")
+  a <- sas_na(".A")
   expect_identical(sas_miss_code(new_sum(c(a, 1), a)), sas_miss_code(c(a, 1)))
   expect_error(new_sum(c(a, 1), NA), class = "sasonr_unsupported")
   # overflow and a total that starts at -0 fail loud

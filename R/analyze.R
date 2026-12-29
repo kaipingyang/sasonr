@@ -1931,7 +1931,7 @@ const_value <- function(e) {
     e$node,
     num = e$value,
     str = e$value,
-    missing = if (e$code == ".") NA_real_ else sas_missing(e$code)
+    missing = if (e$code == ".") NA_real_ else sas_na(e$code)
   )
 }
 

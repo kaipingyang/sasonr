@@ -1068,7 +1068,7 @@ freq_num <- function(v) {
   if (abs(v - round(v)) < 1e-9 * max(1, abs(v))) {
     return(display_fixed(v, 0L))
   }
-  trimws(sas_fmt_best(v, 8L))
+  trimws(sas_fmt_apply(v, 8L))
 }
 freq_pct <- function(v) if (is.na(v)) "." else display_fixed(v, 2L)
 # freq_num() and freq_pct() of a whole column
@@ -1081,7 +1081,7 @@ freq_num_v <- function(v) {
   }
   oth <- ok & !int
   if (any(oth)) {
-    out[oth] <- trimws(sas_fmt_best(v[oth], 8L))
+    out[oth] <- trimws(sas_fmt_apply(v[oth], 8L))
   }
   out
 }
@@ -1100,7 +1100,7 @@ freq_stat_num <- function(v) {
   if (is.na(v)) {
     return(".")
   }
-  trimws(sas_fmt_best(v, 6L))
+  trimws(sas_fmt_apply(v, 6L))
 }
 
 # The tables of a PROC FREQ step (registry compute()).  Each table holds the
@@ -2067,7 +2067,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     !is.null(ci$fmt) &&
       !is.null(user_fmt(ci$fmt$name, is.character(lc$values) || isTRUE(ci$fmt$char)))
   ) {
-    chv <- substr(chr_rtrim(fmt_apply(lc$values, ci$fmt)), 1L, C)
+    chv <- substr(chr_rtrim(sas_fmt_apply(lc$values, ci$fmt)), 1L, C)
     chv[is.na(chv)] <- lc$text[is.na(chv)]
   }
   attr(tb, "freq") <- list(

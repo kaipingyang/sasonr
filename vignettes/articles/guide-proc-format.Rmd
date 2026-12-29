@@ -163,12 +163,12 @@ sas_proc_format(value = !!txt)
 
 A format catalog also works with R's own tools for categories:
 
-* `sas_format_factor()` makes a factor of formatted values;
-* `sas_format_labelled()` makes value labels (the haven package).
+* `sas_fmt_factor()` makes a factor of formatted values;
+* `sas_fmt_labelled()` makes value labels (the haven package).
 
 ### A factor in the order of a procedure
 
-`sas_format_factor()` writes each value with the format, as `PUT()` does.
+`sas_fmt_factor()` writes each value with the format, as `PUT()` does.
 The formatted values become the levels of a factor.
 The levels come in the order a procedure lists its class levels:
 
@@ -184,7 +184,7 @@ sevf <- sas_proc_format(
 )
 sev <- c(2, 1, 3, 2, 1, 2, NA)
 
-sas_format_factor(
+sas_fmt_factor(
   sev,
   fmt = "sevf.",
   proc = "freq",
@@ -198,7 +198,7 @@ The missing value is `NA` in the factor.
 With `order = "freq"` the most frequent level comes first:
 
 ```{r}
-sas_format_factor(
+sas_fmt_factor(
   sev,
   fmt = "sevf.",
   order = "freq",
@@ -218,7 +218,7 @@ revf <- sas_proc_format(
   value = "revf 1 = 'Zulu' 2 = 'Mike' 3 = 'Alpha'"
 )
 
-sas_format_factor(
+sas_fmt_factor(
   trt,
   fmt = "revf.",
   order = "freq",
@@ -226,7 +226,7 @@ sas_format_factor(
   .settings = sas_settings(formats = revf)
 )
 
-sas_format_factor(
+sas_fmt_factor(
   trt,
   fmt = "revf.",
   order = "freq",
@@ -240,7 +240,7 @@ For example, `dplyr::count()` lists the levels in the procedure's order:
 
 ```{r}
 ae <- data.frame(sev = sev)
-ae$sev_f <- sas_format_factor(
+ae$sev_f <- sas_fmt_factor(
   ae$sev,
   fmt = "sevf.",
   order = "freq",
@@ -252,7 +252,7 @@ dplyr::count(ae, sev_f)
 
 ### Value labels
 
-`sas_format_labelled()` turns a VALUE format into value labels.
+`sas_fmt_labelled()` turns a VALUE format into value labels.
 The values stay as they are; the format gives one label per value:
 
 ```{r}
@@ -260,7 +260,7 @@ yn <- sas_proc_format(
   value = "yn 1 = 'Yes' 0 = 'No'"
 )
 
-answer <- sas_format_labelled(
+answer <- sas_fmt_labelled(
   c(1, 0, 1),
   fmt = "yn.",
   .settings = sas_settings(formats = yn)
@@ -281,7 +281,7 @@ These formats stop with a `sasonr_unsupported` condition:
 ### What fails loud
 
 Some level orders are not established.
-`sas_format_factor()` stops with a `sasonr_unsupported` condition for them:
+`sas_fmt_factor()` stops with a `sasonr_unsupported` condition for them:
 
 | Case | Procedures |
 |---|---|

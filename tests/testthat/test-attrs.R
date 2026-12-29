@@ -103,8 +103,8 @@ test_that("T2: the legacy form is written and read", {
   local_mocked_bindings(haven_form = function() "legacy")
   a <- list(
     label = "Start",
-    format = sas_fmt_text("date9."),
-    informat = sas_fmt_text("yymmdd10."),
+    format = sas_fmt("date9."),
+    informat = sas_fmt("yymmdd10."),
     length = 8L,
     var = "d"
   )
@@ -119,8 +119,8 @@ test_that("T2: haven's meta() form is written and read", {
   skip_if_not(haven_form() == "meta")
   a <- list(
     label = "Name",
-    format = sas_fmt_text("$char10."),
-    informat = sas_fmt_text("$10."),
+    format = sas_fmt("$char10."),
+    informat = sas_fmt("$10."),
     length = 10L,
     var = "nm"
   )
@@ -132,7 +132,7 @@ test_that("T2: haven's meta() form is written and read", {
   # written by haven itself
   y <- c(1, 2)
   haven::meta(y) <- haven::meta_var_sas(format = "DATE9.", width = 8L)
-  expect_identical(col_attrs_get(y)$format, sas_fmt_text("date9."))
+  expect_identical(col_attrs_get(y)$format, sas_fmt("date9."))
 })
 
 test_that("T2: haven_meta and format.sas that disagree fail loud", {
@@ -142,7 +142,7 @@ test_that("T2: haven_meta and format.sas that disagree fail loud", {
   attr(x, "format.sas") <- "YYMMDD10."
   expect_error(col_attrs_get(x, "d"), class = "sasonr_attr_conflict")
   attr(x, "format.sas") <- "date9."
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("date9."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("date9."))
 })
 
 test_that("T2: a haven_meta attribute without a haven that reads it fails loud", {
@@ -160,12 +160,12 @@ test_that("T2: writing removes stale format.sas, width and other attributes", {
   attr(x, "display_width") <- 8L
   attr(x, "sasonr.informat") <- "DATE9."
   attr(x, "label") <- "old"
-  x <- col_attrs_set(x, list(format = sas_fmt_text("best12.")))
+  x <- col_attrs_set(x, list(format = sas_fmt("best12.")))
   expect_null(attr(x, "width"))
   expect_null(attr(x, "display_width"))
   expect_null(attr(x, "label"))
   expect_null(attr(x, "sasonr.informat"))
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("best12."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("best12."))
   if (haven_form() == "meta") {
     expect_null(attr(x, "format.sas"))
   }
@@ -254,8 +254,8 @@ test_that("T4: the format text round trip is the identity for every registry for
     }
   }
   # every text parsed once; both round trips compared once over all texts
-  fs <- stats::setNames(lapply(texts, sas_fmt_text), texts)
-  expect_identical(lapply(fs, function(f) sas_fmt_text(toupper(f$text))), fs)
+  fs <- stats::setNames(lapply(texts, sas_fmt), texts)
+  expect_identical(lapply(fs, function(f) sas_fmt(toupper(f$text))), fs)
   expect_identical(
     lapply(fs, function(f) {
       col <- if (f$char) "a" else 1
@@ -268,10 +268,10 @@ test_that("T4: the format text round trip is the identity for every registry for
 test_that("T4: a width-only format text reads as the width", {
   x <- c(1, 2)
   attr(x, "format.sas") <- "2"
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("2."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("2."))
   expect_identical(col_attrs_get(x)$format$w, 2L)
   attr(x, "format.sas") <- "2."
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("2."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("2."))
 })
 
 test_that("meta_from_columns() takes defaults for bare columns", {

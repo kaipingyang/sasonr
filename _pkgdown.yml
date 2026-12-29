@@ -135,12 +135,15 @@ reference:
   - sas_macro_symget
   - sas_macro_symget_num
   - sas_export_work
+- title: SAS statements
+  desc: The SAS statement functions, starting with the global statement verbs.
+  contents:
+  - sas_global_verbs
 - title: Steps and the SAS language
   desc: The step verbs a script is made of, their arguments, and the array helpers.
 - subtitle: Step verbs
   contents:
   - sas_step_verbs
-  - sas_global_verbs
   - sas_proc_verbs
   - sas_data_output
   - sas_attrs
@@ -156,8 +159,8 @@ reference:
 - title: Formats and informats
   desc: User formats defined by PROC FORMAT as factors or labelled vectors.
   contents:
-  - sas_format_factor
-  - sas_format_labelled
+  - sas_fmt_factor
+  - sas_fmt_labelled
 - title: Procedures
   desc: A procedure on a data frame (a result object with its tables, output data
     sets, listing and messages), its options and statements, and the same call as

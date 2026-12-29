@@ -1,4 +1,4 @@
-# sas_format_factor() and sas_format_labelled() (spec 12 section 7b): the
+# sas_fmt_factor() and sas_fmt_labelled() (spec 12 section 7b): the
 # formatted values of a variable as a factor whose levels come in the order a
 # procedure lists the class levels, and a VALUE format as haven value labels.
 # The expected level orders are those the procedures list for the same data.
@@ -8,7 +8,7 @@ ff_settings <- function(...) {
 }
 
 ff_levels <- function(x, fmt = NULL, order = "internal", proc, missing = FALSE, ...) {
-  levels(sas_format_factor(
+  levels(sas_fmt_factor(
     x,
     fmt = fmt,
     order = order,
@@ -49,17 +49,17 @@ test_that("PROC FREQ ORDER=FREQ and ORDER=DATA of character values", {
 
 test_that("PROC FREQ drops missing values unless MISSING, then lists them first", {
   g <- c(1, 1, 2, NA)
-  f <- sas_format_factor(g, proc = "freq")
+  f <- sas_fmt_factor(g, proc = "freq")
   expect_identical(levels(f), c("1", "2"))
   expect_identical(as.character(f), c("1", "1", "2", NA))
-  f <- sas_format_factor(g, proc = "freq", missing = TRUE)
+  f <- sas_fmt_factor(g, proc = "freq", missing = TRUE)
   expect_identical(levels(f), c(".", "1", "2"))
   expect_identical(as.character(f), c("1", "1", "2", "."))
 })
 
 test_that("PROC FREQ lists special missing values . A-Z then _", {
   x <- c(5, -3, ".Z", 0, ".", "._", ".A", -100, ".M", 2, ".A", 5, -3)
-  x <- vapply(x, function(v) if (startsWith(v, ".")) sas_missing(v) else as.numeric(v), 1)
+  x <- vapply(x, function(v) if (startsWith(v, ".")) sas_na(v) else as.numeric(v), 1)
   expect_identical(
     ff_levels(x, proc = "freq", missing = TRUE),
     c(".", "A", "M", "Z", "_", "-100", "-3", "0", "2", "5")
@@ -108,7 +108,7 @@ test_that("PROC TABULATE ORDER=FORMATTED and blank values", {
     c("Alpha", "Zeta")
   )
   grp <- c("a", "a", "a", "b", "b", "b", "c", "c", "")
-  f <- sas_format_factor(grp, order = "freq", proc = "tabulate")
+  f <- sas_fmt_factor(grp, order = "freq", proc = "tabulate")
   expect_identical(levels(f), c("a", "b", "c"))
   expect_true(is.na(f[9]))
 })
@@ -120,7 +120,7 @@ test_that("PROC TABULATE MISSING keeps the missing level", {
 # Values and arguments -----------------------------------------------------------
 
 test_that("the factor holds the formatted value of every row", {
-  f <- sas_format_factor(
+  f <- sas_fmt_factor(
     c("M", "F", "M"),
     fmt = "$sexf.",
     proc = "freq",
@@ -129,26 +129,26 @@ test_that("the factor holds the formatted value of every row", {
   expect_s3_class(f, "factor")
   expect_identical(as.character(f), c("Male", "Female", "Male"))
   expect_identical(levels(f), c("Female", "Male"))
-  expect_identical(levels(sas_format_factor(numeric(), proc = "freq")), character())
+  expect_identical(levels(sas_fmt_factor(numeric(), proc = "freq")), character())
 })
 
 test_that("bad arguments are errors", {
-  expect_error(sas_format_factor(1, order = "freq"), "proc", class = "sasonr_error")
-  expect_error(sas_format_factor(1, proc = "report"), class = "sasonr_error")
-  expect_error(sas_format_factor(list(1), proc = "freq"), class = "sasonr_error")
-  expect_error(sas_format_factor(factor("a"), proc = "freq"), class = "sasonr_error")
-  expect_error(sas_format_factor("a", fmt = "5.1", proc = "freq"), class = "sasonr_error")
-  expect_error(sas_format_factor(1, fmt = c("a.", "b."), proc = "freq"), class = "sasonr_error")
-  expect_error(sas_format_factor(1, proc = "freq", missing = NA), class = "sasonr_error")
+  expect_error(sas_fmt_factor(1, order = "freq"), "proc", class = "sasonr_error")
+  expect_error(sas_fmt_factor(1, proc = "report"), class = "sasonr_error")
+  expect_error(sas_fmt_factor(list(1), proc = "freq"), class = "sasonr_error")
+  expect_error(sas_fmt_factor(factor("a"), proc = "freq"), class = "sasonr_error")
+  expect_error(sas_fmt_factor("a", fmt = "5.1", proc = "freq"), class = "sasonr_error")
+  expect_error(sas_fmt_factor(1, fmt = c("a.", "b."), proc = "freq"), class = "sasonr_error")
+  expect_error(sas_fmt_factor(1, proc = "freq", missing = NA), class = "sasonr_error")
   expect_error(
-    sas_format_factor(1, proc = "freq", .settings = list()),
+    sas_fmt_factor(1, proc = "freq", .settings = list()),
     class = "sasonr_error"
   )
 })
 
 test_that("an unknown format fails loud", {
   expect_error(
-    sas_format_factor(1, fmt = "nosuchfmt.", proc = "freq"),
+    sas_fmt_factor(1, fmt = "nosuchfmt.", proc = "freq"),
     class = "sasonr_unsupported"
   )
 })
@@ -181,11 +181,11 @@ test_that("PROC MEANS ORDER=FORMATTED sorts by the formatted text", {
 
 test_that("PROC MEANS keeps leading blanks of character values in the levels", {
   g <- c(" a", "a", "a", " a")
-  f <- sas_format_factor(g, proc = "means")
+  f <- sas_fmt_factor(g, proc = "means")
   expect_identical(levels(f), c(" a", "a"))
   expect_identical(as.integer(f), c(1L, 2L, 2L, 1L))
   # PROC TABULATE writes both levels as "a": the texts collide
-  expect_error(sas_format_factor(g, proc = "tabulate"), "same text", class = "sasonr_unsupported")
+  expect_error(sas_fmt_factor(g, proc = "tabulate"), "same text", class = "sasonr_unsupported")
 })
 
 test_that("PROC TABULATE MISSING with ORDER=DATA and ORDER=FREQ", {
@@ -208,7 +208,7 @@ test_that("PROC FREQ ORDER=FREQ with MISSING lists the missing level first", {
 
 test_that("PROC FREQ ORDER=FORMATTED fails loud", {
   expect_error(
-    sas_format_factor(c("b", "a"), order = "formatted", proc = "freq"),
+    sas_fmt_factor(c("b", "a"), order = "formatted", proc = "freq"),
     "ORDER=FORMATTED",
     class = "sasonr_unsupported"
   )
@@ -217,13 +217,13 @@ test_that("PROC FREQ ORDER=FORMATTED fails loud", {
 test_that("ORDER=FORMATTED on numeric texts of unequal length fails loud", {
   for (p in c("means", "summary")) {
     expect_error(
-      sas_format_factor(c(10, 9, 100, -1), order = "formatted", proc = p),
+      sas_fmt_factor(c(10, 9, 100, -1), order = "formatted", proc = p),
       "ORDER=FORMATTED",
       class = "sasonr_unsupported"
     )
   }
   expect_error(
-    sas_format_factor(c(10, 9), "3.", order = "formatted", proc = "tabulate"),
+    sas_fmt_factor(c(10, 9), "3.", order = "formatted", proc = "tabulate"),
     "ORDER=FORMATTED",
     class = "sasonr_unsupported"
   )
@@ -231,7 +231,7 @@ test_that("ORDER=FORMATTED on numeric texts of unequal length fails loud", {
 
 test_that("PROC MEANS MISSING with missing values fails loud", {
   expect_error(
-    sas_format_factor(c(1, NA), proc = "means", missing = TRUE),
+    sas_fmt_factor(c(1, NA), proc = "means", missing = TRUE),
     "MISSING",
     class = "sasonr_unsupported"
   )
@@ -242,7 +242,7 @@ test_that("PROC FREQ: a format that writes a missing and a nonmissing value alik
   mx <- "mx . , 1 = 'X' 2 = 'Y'"
   for (m in c(FALSE, TRUE)) {
     expect_error(
-      sas_format_factor(
+      sas_fmt_factor(
         c(1, NA, 2, 1),
         "mx.",
         proc = "freq",
@@ -261,13 +261,13 @@ test_that("PROC FREQ ORDER=FREQ ties of numbers with a built-in format fail loud
   x <- c(10, 9, 10, 9, 8)
   for (f in list(NULL, "best12.", "3.")) {
     expect_error(
-      sas_format_factor(x, f, order = "freq", proc = "freq"),
+      sas_fmt_factor(x, f, order = "freq", proc = "freq"),
       "tied",
       class = "sasonr_unsupported"
     )
   }
   expect_error(
-    sas_format_factor(c(-1, 9), order = "freq", proc = "freq"),
+    sas_fmt_factor(c(-1, 9), order = "freq", proc = "freq"),
     "tied",
     class = "sasonr_unsupported"
   )
@@ -278,7 +278,7 @@ test_that("PROC FREQ ORDER=FREQ ties of numbers with a built-in format fail loud
 
 test_that("PROC FREQ: character values that differ only in leading blanks fail loud", {
   expect_error(
-    sas_format_factor(c(" a", "a", "a", " a"), proc = "freq"),
+    sas_fmt_factor(c(" a", "a", "a", " a"), proc = "freq"),
     "leading blanks",
     class = "sasonr_unsupported"
   )
@@ -287,12 +287,12 @@ test_that("PROC FREQ: character values that differ only in leading blanks fail l
 
 test_that("PROC FREQ ORDER=DATA with MISSING and missing values fails loud", {
   expect_error(
-    sas_format_factor(c(2, NA, 1), order = "data", proc = "freq", missing = TRUE),
+    sas_fmt_factor(c(2, NA, 1), order = "data", proc = "freq", missing = TRUE),
     "ORDER=DATA",
     class = "sasonr_unsupported"
   )
   expect_error(
-    sas_format_factor(c("b", "", "a"), order = "data", proc = "freq", missing = TRUE),
+    sas_fmt_factor(c("b", "", "a"), order = "data", proc = "freq", missing = TRUE),
     "ORDER=DATA",
     class = "sasonr_unsupported"
   )
@@ -301,7 +301,7 @@ test_that("PROC FREQ ORDER=DATA with MISSING and missing values fails loud", {
 
 test_that("two levels with the same text fail loud", {
   expect_error(
-    sas_format_factor(c(1, 1 + 1e-15), proc = "means"),
+    sas_fmt_factor(c(1, 1 + 1e-15), proc = "means"),
     "same text",
     class = "sasonr_unsupported"
   )
@@ -313,7 +313,7 @@ test_that("two levels with the same text fail loud", {
 
 test_that("a discrete numeric VALUE format gives value labels", {
   skip_if_not_installed("haven")
-  y <- sas_format_labelled(
+  y <- sas_fmt_labelled(
     c(1, 0, 1, NA),
     fmt = "yn.",
     .settings = ff_settings(value = "yn 1 = 'Yes' 0 = 'No'")
@@ -326,7 +326,7 @@ test_that("a discrete numeric VALUE format gives value labels", {
 
 test_that("a discrete character VALUE format gives value labels", {
   skip_if_not_installed("haven")
-  y <- sas_format_labelled(
+  y <- sas_fmt_labelled(
     c("M", "F"),
     fmt = "$sexf.",
     .settings = ff_settings(value = "$sexf 'M' = 'Male' 'F' = 'Female'")
@@ -338,9 +338,9 @@ test_that("a discrete character VALUE format gives value labels", {
 test_that("labels are the text PUT writes with the width of the format", {
   skip_if_not_installed("haven")
   st <- ff_settings(value = "t (default = 3) 1 = 'Long' 2 = 'Lo'")
-  expect_identical(attr(sas_format_labelled(1, "t.", .settings = st), "labels"), c(Lon = 1, Lo = 2))
+  expect_identical(attr(sas_fmt_labelled(1, "t.", .settings = st), "labels"), c(Lon = 1, Lo = 2))
   expect_identical(
-    attr(sas_format_labelled(1, "t6.", .settings = st), "labels"),
+    attr(sas_fmt_labelled(1, "t6.", .settings = st), "labels"),
     c(Long = 1, Lo = 2)
   )
 })
@@ -349,11 +349,11 @@ test_that("two values with one label keep one label each; labels lose leading bl
   skip_if_not_installed("haven")
   st <- ff_settings(value = "yy 1 = 'Yes' 2 = 'Yes' 0 = '  No'")
   expect_identical(
-    attr(sas_format_labelled(c(1, 2), "yy.", .settings = st), "labels"),
+    attr(sas_fmt_labelled(c(1, 2), "yy.", .settings = st), "labels"),
     c(No = 0, Yes = 1, Yes = 2)
   )
   # the factor: one level per formatted value
-  f <- sas_format_factor(c(2, 0, 1), "yy.", proc = "freq", .settings = st)
+  f <- sas_fmt_factor(c(2, 0, 1), "yy.", proc = "freq", .settings = st)
   expect_identical(levels(f), c("No", "Yes"))
   expect_identical(as.character(f), c("Yes", "No", "Yes"))
 })
@@ -370,15 +370,15 @@ test_that("formats that are not discrete fail loud", {
     picture = "pic low - high = '009'"
   )
   for (f in c("ag.", "oth.", "nest.", "mis.", "pic.")) {
-    expect_error(sas_format_labelled(1, f, .settings = st), class = "sasonr_unsupported")
+    expect_error(sas_fmt_labelled(1, f, .settings = st), class = "sasonr_unsupported")
   }
-  expect_error(sas_format_labelled("A", "$rg.", .settings = st), class = "sasonr_unsupported")
-  expect_error(sas_format_labelled(1, "5.1"), class = "sasonr_unsupported")
-  expect_error(sas_format_labelled(1, "nosuch."), class = "sasonr_unsupported")
+  expect_error(sas_fmt_labelled("A", "$rg.", .settings = st), class = "sasonr_unsupported")
+  expect_error(sas_fmt_labelled(1, "5.1"), class = "sasonr_unsupported")
+  expect_error(sas_fmt_labelled(1, "nosuch."), class = "sasonr_unsupported")
   # special missing values in the data
   expect_error(
-    sas_format_labelled(sas_missing(".A"), "yn.", .settings = st),
+    sas_fmt_labelled(sas_na(".A"), "yn.", .settings = st),
     class = "sasonr_unsupported"
   )
-  expect_error(sas_format_labelled("A", "yn.", .settings = st), class = "sasonr_error")
+  expect_error(sas_fmt_labelled("A", "yn.", .settings = st), class = "sasonr_error")
 })

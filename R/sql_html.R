@@ -42,7 +42,7 @@ sql_html_cells <- function(a) {
     c <- cols[[k]]
     v <- a$data[[c$id]]
     if (c$type == "char") {
-      s <- chr_rtrim(if (is.null(c$format)) v else fmt_apply(v, c$format))
+      s <- chr_rtrim(if (is.null(c$format)) v else sas_fmt_apply(v, c$format))
       s[is.na(s)] <- ""
       if (any(grepl("^[ -]", s))) {
         abort_unsupported(
@@ -56,7 +56,7 @@ sql_html_cells <- function(a) {
       }
       return(s)
     }
-    trimws(if (is.null(c$format)) sas_fmt_best(v, 8L) else fmt_apply(v, c$format))
+    trimws(if (is.null(c$format)) sas_fmt_apply(v, 8L) else sas_fmt_apply(v, c$format))
   })
   list(
     heads = heads,

@@ -16,7 +16,7 @@ hoist_input <- function(n = 60) {
   tibble::tibble(
     id = rep(seq_len(n / 6), each = 6),
     x = rep(
-      c(1.5, NA, -2, 0, 3.25, 7, sas_missing(".A"), -0, sas_missing(".Z")),
+      c(1.5, NA, -2, 0, 3.25, 7, sas_na(".A"), -0, sas_na(".Z")),
       length.out = n
     ),
     s = rep(c("abc def", "  xyz", "", "12", "x1y", "3.5"), length.out = n),

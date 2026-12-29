@@ -24,7 +24,7 @@ test_that("ROUND signs: a negative value rounding to zero gives -0, -0 gives +0"
   expect_identical(hex(sas_fn_round(-0)), "0000000000000000")
   # a number below the smallest normal number (only HEX16. stores one) fails loud
   expect_error(sas_fn_round(-5e-324), class = "sasonr_unsupported")
-  expect_true(is.na(sas_fn_round(sas_missing(".A"))))
+  expect_true(is.na(sas_fn_round(sas_na(".A"))))
 })
 
 test_that("a subnormal rounding unit fails loud", {
@@ -81,7 +81,7 @@ test_that("w.d: minus sign for negatives that round to zero, missing in the unit
   expect_equal(f(-0.05, "2."), "-0")
   expect_equal(f(-0.001, "8.2"), "   -0.00")
   expect_equal(f(NA_real_, "4.2"), " .  ")
-  expect_equal(f(sas_missing(".A"), "8.2"), "     A  ")
+  expect_equal(f(sas_na(".A"), "8.2"), "     A  ")
   expect_equal(f(-0.05, "1."), "0")
 })
 

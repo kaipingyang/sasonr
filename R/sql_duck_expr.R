@@ -654,7 +654,7 @@ sql_duck_x1 <- function(e, cx) {
       )
     },
     missing = {
-      code <- sas_miss_code(sas_missing(e$code))
+      code <- sas_miss_code(sas_na(e$code))
       if (length(code) != 1L || is.na(code)) {
         sql_duck_uncov()
       }
@@ -2656,7 +2656,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
       if (na != 2L || is.null(f) || is.null(cx$call_hook)) {
         sql_duck_uncov()
       }
-      fmt <- tryCatch(sas_fmt_text(trimws(f)), error = function(c) NULL)
+      fmt <- tryCatch(sas_fmt(trimws(f)), error = function(c) NULL)
       if (is.null(fmt) || !identical(fmt$char, name == "putc")) {
         sql_duck_uncov()
       }

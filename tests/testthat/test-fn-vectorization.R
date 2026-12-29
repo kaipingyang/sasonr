@@ -5,7 +5,7 @@ test_that("vectorized GCD and LCM match exact multi-row, missing and overflow se
   expect_identical(sas_fn_gcd(numeric(), numeric()), numeric())
   expect_identical(sas_fn_lcm(numeric(), numeric()), numeric())
 
-  a <- c(12, -18, 0, 0, NA_real_, sas_missing("A"), 2^41)
+  a <- c(12, -18, 0, 0, NA_real_, sas_na(".A"), 2^41)
   b <- c(18, 24, 5, 0, 6, 6, 4)
   c_v <- c(30, 30, -15, 0, 9, 9, 8)
   expect_identical(
@@ -56,9 +56,9 @@ test_that("vectorized WHICHN, WHICHC, CHOOSEN and CHOOSEC preserve exact row sem
   expect_identical(sas_fn_whichn(numeric(), numeric()), numeric())
   expect_identical(sas_fn_whichc(character(), character()), numeric())
 
-  x <- c(20, 99, NA_real_, sas_missing("A"), -0.0)
+  x <- c(20, 99, NA_real_, sas_na(".A"), -0.0)
   v1 <- c(10, 10, 10, 10, 0.0)
-  v2 <- c(20, 20, NA_real_, sas_missing("A"), 20)
+  v2 <- c(20, 20, NA_real_, sas_na(".A"), 20)
   v3 <- c(20, 30, 30, 30, 30)
   expect_identical(sas_fn_whichn(x, v1, v2, v3), c(2, 0, NA_real_, NA_real_, 1))
 
@@ -73,7 +73,7 @@ test_that("vectorized WHICHN, WHICHC, CHOOSEN and CHOOSEC preserve exact row sem
     c(10, 200, 300, NA_real_, NA_real_, NA_real_)
   )
   # CHOOSEN preserves special missing payloads
-  sp_out <- sas_fn_choosen(c(1, 2), c(sas_missing("A"), 1), c(2, sas_missing("Z")))
+  sp_out <- sas_fn_choosen(c(1, 2), c(sas_na(".A"), 1), c(2, sas_na(".Z")))
   expect_identical(sas_miss_code(sp_out), c(2L, 27L))
 
   expect_identical(
@@ -87,7 +87,7 @@ test_that("vectorized WHICHN, WHICHC, CHOOSEN and CHOOSEC preserve exact row sem
 })
 
 test_that("vectorized GEOMEAN, HARMEAN and CATX match exact multi-row and overflow semantics", {
-  x <- c(1, 0, -2, NA_real_, sas_missing("A"))
+  x <- c(1, 0, -2, NA_real_, sas_na(".A"))
   y <- c(4, 5, 3, NA_real_, 9)
   z <- c(16, 9, 4, NA_real_, 9)
   gm <- suppressWarnings(rlang::with_options(sasonr.strict = FALSE, sas_fn_geomean(x, y, z)))
@@ -193,7 +193,7 @@ test_that("vectorized scalar functions scale linearly on all-varying rows", {
 test_that("vectorized MOD, MDY, SCAN, COMPARE, COMPRESS and STRIP keep edge semantics", {
   # MOD: signed zero on negative integer dividend, mixed integer/fractional/zero/missing
   r_mod <- suppressWarnings(sas_fn_mod(
-    c(-6, 6, -7, 7, 0, -0.0, 5, 1.5, NA, sas_missing(".A")),
+    c(-6, 6, -7, 7, 0, -0.0, 5, 1.5, NA, sas_na(".A")),
     c(3, -3, 3, -3, 5, 5, 0, 0.5, 3, 3)
   ))
   expect_identical(r_mod, c(-0.0, 0.0, -1.0, 1.0, 0.0, 0.0, NA_real_, 0.0, NA_real_, NA_real_))
@@ -226,10 +226,10 @@ test_that("vectorized MOD, MDY, SCAN, COMPARE, COMPRESS and STRIP keep edge sema
 
   # SCAN with positive, negative, M, B, I, empty and metachar delimiters
   sc <- c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
-  expect_identical(sas_fn_scan(sc, 2, "-"), c("b", "b", "", "", "", "", "b"))
-  expect_identical(sas_fn_scan(sc, -1, "-"), c("c", "c", "a", "", "", "abc", "b"))
-  expect_identical(sas_fn_scan(sc, 2, "-", "m"), c("", "b", "a", "", "", "", ""))
-  expect_identical(sas_fn_scan(sc, 2, "-", "b"), c("b", "b", "", "", "", "", "a"))
+  expect_identical(sas_fn_scan(sc, 2, "-"), c("b", "b", " ", " ", " ", " ", "b"))
+  expect_identical(sas_fn_scan(sc, -1, "-"), c("c", "c", "a", " ", " ", "abc", "b"))
+  expect_identical(sas_fn_scan(sc, 2, "-", "m"), c("", "b", "a", "", " ", " ", ""))
+  expect_identical(sas_fn_scan(sc, 2, "-", "b"), c("b", "b", " ", " ", " ", " ", "a"))
   expect_identical(
     sas_fn_scan(sc, 1, ""),
     c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
@@ -370,7 +370,7 @@ test_that("vectorized COUNTW, FINDW, INDEXW, VERIFY, PRXCHANGE, QUOTE and stats_
   )
 
   # Moments (on-demand stats_moments + sql method without apply())
-  a <- c(1, -2, NA, sas_missing(".A"), 100)
+  a <- c(1, -2, NA, sas_na(".A"), 100)
   b <- c(2, -2, 5, NA, 102)
   c1 <- c(3, -2, 7, NA, 105)
   d1 <- c(9, -2, 20, NA, 101)

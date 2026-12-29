@@ -117,7 +117,7 @@ test_that("PUT: w. overflow, BEST32. of tiny values, $QUOTE. width, $w./w. on th
   expect_equal(d$n, "  123")
   expect_equal(d$s, "abc")
   expect_equal(
-    sasonr.functions:::fmt_apply(
+    sasonr.functions:::sas_fmt_apply(
       strrep("x", 10),
       list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)
     ),
@@ -223,7 +223,7 @@ test_that("YEAR, MONTH, DAY, QTR, WEEKDAY: 1582, 1960, year 4000 (no 29 February
   feb28 <- lenient(sas_fn_mdy(2, 28, 4000))
   expect_identical(lenient(sas_fn_mdy(3, 1, 4000)) - feb28, 1)
   expect_identical(lenient(c(sas_fn_month(feb28 + 1), sas_fn_day(feb28 + 1))), c(3, 1))
-  miss <- c(NA, sas_missing(".A"), sas_missing("._"))
+  miss <- c(NA, sas_na(".A"), sas_na("._"))
   for (f in list(sas_fn_year, sas_fn_month, sas_fn_day, sas_fn_qtr, sas_fn_weekday)) {
     expect_identical(lenient(f(miss)), rep(NA_real_, 3))
   }

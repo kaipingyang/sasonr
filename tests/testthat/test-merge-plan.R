@@ -21,7 +21,7 @@ test_that("an unsorted data set stops the merge plan as before", {
 test_that("BY groups in only some data sets carry the last row of a shorter one", {
   dfs <- list(
     tibble::tibble(id = c(NA, 1, 1, 1, 3), a = 1:5),
-    tibble::tibble(id = c(sas_missing(".A"), 1, 2, 2), b = 1:4),
+    tibble::tibble(id = c(sas_na(".A"), 1, 2, 2), b = 1:4),
     tibble::tibble(id = c(1, 1, 3, 3, 3), c = 1:5)
   )
   new <- plan_with_note(sas_rt_merge_plan, dfs, "id")

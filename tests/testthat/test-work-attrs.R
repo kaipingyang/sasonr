@@ -5,7 +5,7 @@
 stamped <- function(x, var, fmt = NULL, label = NULL, len = NULL) {
   col_attrs_set(
     x,
-    list(label = label, format = if (!is.null(fmt)) sas_fmt_text(fmt), length = len, var = var)
+    list(label = label, format = if (!is.null(fmt)) sas_fmt(fmt), length = len, var = var)
   )
 }
 
@@ -18,7 +18,7 @@ add_meta <- function(df, ...) {
 test_that("T5 A: attributes stamped for the column's own variable are taken", {
   df <- tibble::tibble(Age = stamped(c(1, 2), "age", fmt = "5.1", label = "Age (y)", len = 8L))
   w <- add_meta(df)
-  expect_identical(w$meta$formats$age, sas_fmt_text("5.1"))
+  expect_identical(w$meta$formats$age, sas_fmt("5.1"))
   expect_identical(w$meta$labels$age, "Age (y)")
   expect_identical(w$meta$disp$age, "Age")
   expect_null(attributes(w$data$age))
@@ -32,9 +32,9 @@ test_that("T5 B: unstamped attributes (as haven::read_sas() gives them) are take
   attr(c1, "format.sas") <- "$CHAR5."
   attr(c1, "sasonr.length") <- 5L
   w <- add_meta(tibble::tibble(x = x, c1 = c1))
-  expect_identical(w$meta$formats$x, sas_fmt_text("8.2"))
+  expect_identical(w$meta$formats$x, sas_fmt("8.2"))
   expect_identical(w$meta$labels$x, "Dose")
-  expect_identical(w$meta$formats$c1, sas_fmt_text("$char5."))
+  expect_identical(w$meta$formats$c1, sas_fmt("$char5."))
   expect_identical(w$meta$len$c1, 5L)
   expect_identical(w$data$c1, c("a    ", "bb   "))
   expect_null(attributes(w$data$x))
@@ -45,7 +45,7 @@ test_that("T5 C1: a copy of a variable still present loses the copied attributes
   df <- dplyr::mutate(tibble::tibble(x = x), y = x * 2)
   expect_identical(attr(df$y, "sasonr.var"), "x")
   w <- add_meta(df)
-  expect_identical(w$meta$formats$x, sas_fmt_text("5.1"))
+  expect_identical(w$meta$formats$x, sas_fmt("5.1"))
   expect_null(w$meta$formats$y)
   expect_null(w$meta$labels$y)
   expect_identical(w$meta$len$y, 8L)
@@ -55,7 +55,7 @@ test_that("T5 C2: the only column claiming a variable that is gone is a rename",
   df <- tibble::tibble(x = stamped(c("a", "b"), "x", fmt = "$3.", label = "X", len = 3L))
   df <- dplyr::rename(df, y = x)
   expect_message(w <- add_meta(df), "rename", class = "sasonr_attr_rename")
-  expect_identical(w$meta$formats$y, sas_fmt_text("$3."))
+  expect_identical(w$meta$formats$y, sas_fmt("$3."))
   expect_identical(w$meta$labels$y, "X")
   expect_identical(w$meta$len$y, 3L)
 })
@@ -107,9 +107,9 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
   sas_run("data a; length c $8; c = 'x'; n = 1; format n 5.1; label c = 'Code'; run;", session = s)
   bare <- data.frame(c = "y", n = 2)
   expect_error(sas_work_add(s, list(a = bare)), "C, N", class = "sasonr_attr_lost")
-  expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
+  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
   sas_work_add(s, list(a = bare), attrs = "keep")
-  expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
+  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
   expect_identical(s$meta$a$labels$c, "Code")
   expect_identical(s$meta$a$len$c, 8L)
   expect_identical(get("a", envir = s$work)$c, "y       ")
@@ -121,7 +121,7 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
   attr(n2, "format.sas") <- "8.3"
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   sas_work_add(s, list(a = data.frame(n = n2)))
-  expect_identical(s$meta$a$formats$n, sas_fmt_text("8.3"))
+  expect_identical(s$meta$a$formats$n, sas_fmt("8.3"))
   # "keep" needs the same type
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   expect_error(
@@ -166,7 +166,7 @@ test_that("a plain format attribute (fmtr) is ignored with a message; the label 
     "Column v of `d` carries",
     class = "sasonr_message"
   )
-  expect_identical(w$meta$formats$v, sas_fmt_text("8.3"))
+  expect_identical(w$meta$formats$v, sas_fmt("8.3"))
   # no message without the attribute
   expect_no_message(add_meta(tibble::tibble(n = 1)))
 })
@@ -185,7 +185,7 @@ test_that("a plain format attribute makes a bare column under every attrs = mode
     sas_work_add(s, list(a = data.frame(n = n)), attrs = "keep"),
     class = "sasonr_attr_foreign"
   )
-  expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
+  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
   expect_message(
     sas_work_add(s, list(a = data.frame(n = n)), attrs = "columns"),
     class = "sasonr_attr_foreign"

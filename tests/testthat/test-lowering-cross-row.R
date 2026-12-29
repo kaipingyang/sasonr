@@ -199,7 +199,7 @@ test_that("LAG/DIF translation time is linear in the step", {
 
 test_that("IF-THEN DO blocks of resets let baseline and LOCF carries vectorise", {
   d <- l2_data()
-  d$x[c(8, 9)] <- c(sas_missing(".A"), sas_missing("._"))
+  d$x[c(8, 9)] <- c(sas_na(".A"), sas_na("._"))
   d$fl <- ifelse(d$y > 6, "Y", "")
   for (code in c(
     "data o; set inp; by id; retain base locf; l = lag(x);

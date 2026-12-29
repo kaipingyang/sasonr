@@ -2,7 +2,7 @@
 # code) give what the general branch gives.
 
 test_that("comparisons of two numbers agree with the general branch", {
-  vals <- list(0, -0, 1, -1, 0.5, 1e308, -1e308, 2.5e-308, NA_real_, sas_missing(".A"))
+  vals <- list(0, -0, 1, -1, 0.5, 1e308, -1e308, 2.5e-308, NA_real_, sas_na(".A"))
   ops <- list(
     sas_eq = `==`,
     sas_ne = `!=`,
@@ -34,7 +34,7 @@ test_that("comparisons of two numbers agree with the general branch", {
 })
 
 test_that("sas_true() of one number agrees with the general branch", {
-  for (x in list(0, -0, 1, -2.5, 1e308, NA_real_, sas_missing(".B"))) {
+  for (x in list(0, -0, 1, -2.5, 1e308, NA_real_, sas_na(".B"))) {
     expect_identical(sas_true(x), sas_true(c(x, x))[1], info = format(x))
   }
   expect_error(sas_true(4.9e-324), class = "sasonr_unsupported")
@@ -62,7 +62,7 @@ test_that("+ - * of one missing number agree with the general branch", {
     v <- expr
     list(value = v, places = sasonr:::log_places_save(rt))
   }
-  vals <- list(0, -0, 1, 1e-310, NA_real_, sas_missing(".A"), sas_missing("._"))
+  vals <- list(0, -0, 1, 1e-310, NA_real_, sas_na(".A"), sas_na("._"))
   for (op in c("+", "-", "*")) {
     op_fun <- switch(op, "+" = sas_add, "-" = sas_sub, "*" = sas_mul)
     for (a in vals) {
@@ -114,7 +114,7 @@ test_that("missing values of the row loop are counted at their places", {
 
 test_that("MISSING() of one value in the rewritten loop agrees with sas_fn_missing()", {
   f1 <- sasonr:::frame_missing1
-  vals <- list(0, -0, 1, NA_real_, sas_missing(".A"), sas_missing("._"), "", "  ", "a")
+  vals <- list(0, -0, 1, NA_real_, sas_na(".A"), sas_na("._"), "", "  ", "a")
   for (x in vals) {
     expect_identical(f1(x), sas_fn_missing(x), info = format(x))
   }

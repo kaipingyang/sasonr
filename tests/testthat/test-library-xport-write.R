@@ -42,7 +42,7 @@ test_that("a DATA step writes a transport file that a later step reads back", {
   b <- r$work$back
   expect_identical(b$C, c("ab", "cd"))
   expect_identical(b$N[1], 1.5)
-  expect_identical(sas_miss_code(b$N)[2], sas_miss_code(sas_missing(".A")))
+  expect_identical(sas_miss_code(b$N)[2], sas_miss_code(sas_na(".A")))
   expect_true("NOTE: The data set XO.LOWER has 2 observations and 3 variables." %in% xport_notes(r))
 })
 

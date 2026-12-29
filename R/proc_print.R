@@ -344,7 +344,7 @@ print_compute <- function(df, spec) {
       # character values lose the leading blanks they all share (blank
       # values aside)
       print_strip_common_lead(
-        if (is.null(s$fmt)) chr_rtrim(x) else chr_rtrim(fmt_apply(x, s$fmt))
+        if (is.null(s$fmt)) chr_rtrim(x) else chr_rtrim(sas_fmt_apply(x, s$fmt))
       )
     } else {
       y <- c(x, extra)
@@ -354,9 +354,9 @@ print_compute <- function(df, spec) {
       if (is.null(s$fmt)) {
         print_num_column(y)
       } else if (print_label_fmt(s)) {
-        print_strip_common_lead(chr_rtrim(fmt_apply(y, s$fmt)))
+        print_strip_common_lead(chr_rtrim(sas_fmt_apply(y, s$fmt)))
       } else {
-        sub("^ +", "", fmt_apply(y, s$fmt))
+        sub("^ +", "", sas_fmt_apply(y, s$fmt))
       }
     }
     m <- length(rows)

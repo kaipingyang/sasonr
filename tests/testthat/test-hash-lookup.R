@@ -90,8 +90,8 @@ test_that("CHECK and FIND with data variables that are not retained", {
 
 test_that("numeric keys: missing values by kind, -0 as 0", {
   d <- list(
-    lkp = data.frame(code = c(NA, sas_missing(".A"), 1, -0), name = c("dot", "a", "one", "zero")),
-    drv = data.frame(code = c(NA, sas_missing(".A"), sas_missing(".B"), 1, 0, -0, 2))
+    lkp = data.frame(code = c(NA, sas_na(".A"), 1, -0), name = c("dot", "a", "one", "zero")),
+    drv = data.frame(code = c(NA, sas_na(".A"), sas_na(".B"), 1, 0, -0, 2))
   )
   code <- paste(
     "data out; if 0 then set lkp;",

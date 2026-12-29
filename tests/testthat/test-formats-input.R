@@ -5,7 +5,7 @@ run_log <- function(code, ...) {
   log <- msgs(sas_run(code, ...))
   grep("^NOTE", log, value = TRUE, invert = TRUE)
 }
-fmt <- function(x, text) fmt_apply(x, sas_fmt_text(text))
+fmt <- function(x, text) sas_fmt_apply(x, sas_fmt(text))
 
 test_that("numeric formats follow the SAS width ladder", {
   expect_equal(fmt(3.14159, "8.2"), "    3.14")
@@ -48,7 +48,7 @@ test_that("date, time and datetime formats", {
 })
 
 test_that("informats read SAS text", {
-  rd <- function(s, text) sas_informat_read(s, sas_fmt_text(text))$v
+  rd <- function(s, text) sas_informat_read(s, sas_fmt(text))$v
   expect_equal(rd("15JAN2024", "date9."), 23390)
   expect_equal(rd("2024-01-15", "yymmdd10."), 23390)
   expect_equal(rd("01/15/2024", "mmddyy10."), 23390)
@@ -61,7 +61,7 @@ test_that("informats read SAS text", {
   expect_equal(rd("12345", "8.2"), 123.45)
   expect_equal(rd("01/15/2024", "anydtdte."), 23390) # month first (DATESTYLE=MDY)
   expect_equal(rd("15JAN2024", "anydtdte."), 23390)
-  expect_false(sas_informat_read("12 45", sas_fmt_text("8."))$ok)
+  expect_false(sas_informat_read("12 45", sas_fmt("8."))$ok)
 })
 
 test_that("PUT() and INPUT() functions", {

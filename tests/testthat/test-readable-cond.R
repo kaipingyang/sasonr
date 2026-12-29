@@ -6,9 +6,9 @@ rc_edge_num <- function() {
   tiny <- 2.2250738585072014e-308 / 4
   c(
     NA,
-    sas_missing(".A"),
-    sas_missing(".Z"),
-    sas_missing("._"),
+    sas_na(".A"),
+    sas_na(".Z"),
+    sas_na("._"),
     NaN,
     0,
     -0,
@@ -81,7 +81,7 @@ test_that("the minus of a number constant is written as the negative number", {
   }
   # declined: 0 (the sign of -0 is lost in printed code), missing values,
   # numbers below the smallest normal number, vectors
-  for (v in list(0, NA_real_, sas_missing(".A"), 2.2250738585072014e-308 / 4, Inf, c(1, 2), 1L)) {
+  for (v in list(0, NA_real_, sas_na(".A"), 2.2250738585072014e-308 / 4, Inf, c(1, 2), 1L)) {
     expect_false(neg_const_ok(v))
   }
   r <- sas_run("data a; x = -5; y = -0; z = -.; w = -1234567.891; run;")
@@ -303,7 +303,7 @@ test_that("a guard comparison in R form is the helper's truth on every value", {
 
 test_that("guard columns are written in R form; values and log unchanged", {
   d <- tibble::tibble(
-    x = c(NA, sas_missing(".A"), 0, -0, -1, 1, 2, 65, -5, Inf, -Inf, 0.5),
+    x = c(NA, sas_na(".A"), 0, -0, -1, 1, 2, 65, -5, Inf, -Inf, 0.5),
     s = rep(c("a", "b"), 6)
   )
   code <- "data b; set a;

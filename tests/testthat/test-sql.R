@@ -1134,8 +1134,8 @@ test_that("a missing constant and a zero-length operand give zero rows, not an N
     )
     expect_equal(nrow(r$work$t), 0L, info = item)
   }
-  expect_identical(op_arith(numeric(0), sas_missing(".A"), "-"), numeric(0))
-  expect_identical(op_div(sas_missing(".A"), numeric(0)), numeric(0))
+  expect_identical(op_arith(numeric(0), sas_na(".A"), "-"), numeric(0))
+  expect_identical(op_div(sas_na(".A"), numeric(0)), numeric(0))
 })
 
 test_that("MEDIAN, NMISS and SUMWGT with DISTINCT use each value once", {

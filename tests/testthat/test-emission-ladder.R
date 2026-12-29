@@ -82,6 +82,6 @@ test_that("two or more nested helpers are sas_expr(), in conditions and values",
   expect_match(txt, "v = sas_expr(\"not (x = y)\")", fixed = TRUE)
   # a special missing value is a constant: one helper
   txt <- el_check("e = (x = .A); if x = .Z then g = 1;")
-  expect_match(txt, "e = sas_eq(x, sas_missing(\".A\"))", fixed = TRUE)
-  expect_match(txt, "sas_eq(x, sas_missing(\".Z\")) ~", fixed = TRUE)
+  expect_match(txt, "e = sas_eq(x, sas_na(\".A\"))", fixed = TRUE)
+  expect_match(txt, "sas_eq(x, sas_na(\".Z\")) ~", fixed = TRUE)
 })

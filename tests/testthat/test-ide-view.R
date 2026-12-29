@@ -77,7 +77,7 @@ test_that("values are written with their formats, as PUT() writes them", {
     c("visit", "wt"),
     function(n) {
       x <- sas_work(s)$trial[[n]]
-      paste(trimws(fmt_apply(x, s$meta$trial$formats[[n]])), collapse = "|")
+      paste(trimws(sas_fmt_apply(x, s$meta$trial$formats[[n]])), collapse = "|")
     },
     ""
   )
@@ -247,9 +247,9 @@ test_that("only the first n observations are written, with a message and the tit
 })
 
 test_that("each distinct value is written once, with the values PUT() writes one by one", {
-  x <- c(0, -0, 1.5, 1.5, NA, sas_missing(".A"), sas_missing(".B"), sas_missing("._"), 1e15, -2.25)
-  for (f in list(NULL, sas_fmt_text("8.2"), sas_fmt_text("BEST12."), sas_fmt_text("DATE9."))) {
-    one <- vapply(x, function(v) fmt_apply(v, f), "")
+  x <- c(0, -0, 1.5, 1.5, NA, sas_na(".A"), sas_na(".B"), sas_na("._"), 1e15, -2.25)
+  for (f in list(NULL, sas_fmt("8.2"), sas_fmt("BEST12."), sas_fmt("DATE9."))) {
+    one <- vapply(x, function(v) sas_fmt_apply(v, f), "")
     expect_identical(ide_view_text(x, "num", f), sub("^ +", "", sasonr.functions:::chr_rtrim(one)))
   }
   expect_identical(ide_view_text(x, "num", NULL)[5:8], c(".", "A", "B", "_"))

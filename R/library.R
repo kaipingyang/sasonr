@@ -695,7 +695,7 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL, header = FALSE) {
 # The values of the variables `sel` of an uncompressed .sas7bdat file read by
 # the package's own reader (src/sas7bdat_read.cpp), as a data frame in the
 # form lib_value_numbers() gives: stored numbers (no date conversion), special
-# missing values as sas_missing()'s, character values without trailing blanks.
+# missing values as sas_na()'s, character values without trailing blanks.
 # NULL when the reader does not handle the file (compressed rows, deleted
 # observations, another layout, a non-ASCII value ...): the caller reads it
 # through haven as before. `options(sasonr.sas7bdat_reader = "haven")` turns
@@ -866,7 +866,7 @@ lib_value_numbers <- function(x, var, key, line) {
   tags <- haven::na_tag(x)
   if (any(!is.na(tags))) {
     at <- which(!is.na(tags))
-    x[at] <- vapply(tags[at], function(t) sas_missing(paste0(".", t)), 1, USE.NAMES = FALSE)
+    x[at] <- vapply(tags[at], function(t) sas_na(paste0(".", t)), 1, USE.NAMES = FALSE)
   }
   x
 }

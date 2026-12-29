@@ -17,7 +17,7 @@ on the sasonr.functions site.
 ## User formats
 
 `sas_proc_format()` defines user formats.
-`sas_format_factor()` applies one and orders the levels as a procedure
+`sas_fmt_factor()` applies one and orders the levels as a procedure
 would list them.
 
 ```{r}
@@ -26,14 +26,14 @@ fmts <- sas_proc_format(
 )
 sev <- c(2, 1, 3, 2, 1, 2)
 # levels by value, as PROC FREQ lists them by default
-sas_format_factor(
+sas_fmt_factor(
   sev,
   fmt = "sevf.",
   proc = "freq",
   .settings = sas_settings(formats = fmts)
 )
 # levels by descending count
-sas_format_factor(
+sas_fmt_factor(
   sev,
   fmt = "sevf.",
   order = "freq",

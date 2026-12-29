@@ -458,7 +458,7 @@ import_column <- function(x, col, member) {
     f <- given()
     return(list(
       x = import_shift(unclass(x), 3653, what, "date"),
-      format = f %||% sas_fmt_text("date9.")
+      format = f %||% sas_fmt("date9.")
     ))
   }
   if (inherits(x, "POSIXct")) {
@@ -474,7 +474,7 @@ import_column <- function(x, col, member) {
     f <- given()
     return(list(
       x = import_shift(unclass(x), 315619200, what, "date-time"),
-      format = f %||% sas_fmt_text("datetime19.")
+      format = f %||% sas_fmt("datetime19.")
     ))
   }
   if (inherits(x, "hms")) {
@@ -484,7 +484,7 @@ import_column <- function(x, col, member) {
     f <- given()
     return(list(
       x = import_shift(unclass(x), 0, what, "time"),
-      format = f %||% sas_fmt_text("time8.")
+      format = f %||% sas_fmt("time8.")
     ))
   }
   if (is.object(x)) {

@@ -150,7 +150,7 @@ data _null_;
   rc2 = hd.output(dataset: 'outd');
 run;"
   )
-  a <- sas_missing(".A")
+  a <- sas_na(".A")
   expect_identical(sasonr.functions:::sas_miss_code(r$work$outa$k), c(1L, 2L, NA, NA, NA, NA))
   expect_identical(r$work$outa$k[3:6], c(-2, 0, 5, 10))
   expect_identical(r$work$outd$k[1:4], c(10, 5, 0, -2))

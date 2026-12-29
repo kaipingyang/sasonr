@@ -80,7 +80,7 @@ run;"
                 sas_lt(age, 65) ~ "ADULT",
                 .else = "OLD"
               ),
-              flag = sas_eq(aval, sas_missing(".A"))
+              flag = sas_eq(aval, sas_na(".A"))
             ) |>
             sas_data_output(
               "adsl",
@@ -607,8 +607,8 @@ test_that("character values reach the function with their trailing blanks; sas_e
   expect_identical(as.vector(seen), c("01-001  ", "01-002  ", "01-003  "))
   expect_identical(sas_eq("AB  ", "AB"), 1)
   expect_identical(sas_eq(c("a", "b "), "b"), c(0, 1))
-  expect_identical(sas_eq(c(NA, 1, sas_missing(".A")), NA), c(1, 0, 0))
-  expect_identical(sas_eq(sas_missing(".A"), sas_missing(".A")), 1)
+  expect_identical(sas_eq(c(NA, 1, sas_na(".A")), NA), c(1, 0, 0))
+  expect_identical(sas_eq(sas_na(".A"), sas_na(".A")), 1)
   expect_error(sas_eq("1", 1), class = "sasonr_unsupported")
   expect_error(sas_eq(list(1), 1), class = "sasonr_error")
 })
@@ -758,7 +758,7 @@ test_that(".sas_src is optional in the procedure form only", {
 test_that("sas_cumsum() is the running total of a sum statement", {
   expect_identical(sas_cumsum(c(1, NA, 2)), c(1, 1, 3))
   expect_identical(sas_cumsum(c(1, 2), init = 10), c(11, 13))
-  expect_identical(sas_cumsum(sas_missing(".A")), 0)
+  expect_identical(sas_cumsum(sas_na(".A")), 0)
   expect_identical(sas_cumsum(numeric()), numeric())
   expect_error(sas_cumsum("a"), class = "sasonr_error")
   expect_identical(sas_cumsum(c(NA, 2, NA), init = NA), c(NA, 2, 2))

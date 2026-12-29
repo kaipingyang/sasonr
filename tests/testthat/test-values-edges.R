@@ -3,12 +3,12 @@
 
 dif_codes <- function(x) ifelse(is.na(x), sasonr.functions:::sas_miss_code(x), -1L)
 
-dif_x <- c(1, sas_missing(".A"), 3, sas_missing(".Z"), sas_missing("._"), 5, NA, 8)
+dif_x <- c(1, sas_na(".A"), 3, sas_na(".Z"), sas_na("._"), 5, NA, 8)
 
 test_that("DIF of a special missing value is the ordinary missing value, in every kind of step", {
-  a <- sas_missing(".A")
-  z <- sas_missing(".Z")
-  u <- sas_missing("._")
+  a <- sas_na(".A")
+  z <- sas_na(".Z")
+  u <- sas_na("._")
   want_l <- dif_codes(c(1, a, 3, z, u))
   # vectorised (an unconditional call) and row by row (a call inside IF)
   for (stmt in c("d = dif(x); l = lag(x);", "if x ne 99 then d = dif(x); l = lag(x);")) {
@@ -109,7 +109,7 @@ test_that("a logical NA is the numeric missing value; lengths recycle with the v
 
 test_that("sas_cumsum() is the running total of the sum statement of translated code", {
   set.seed(5)
-  x <- c(runif(50, -1e6, 1e6), NA, sas_missing(".B"), 1e16, -1e16)
+  x <- c(runif(50, -1e6, 1e6), NA, sas_na(".B"), 1e16, -1e16)
   expect_identical(sas_cumsum(x, 3), sas_rt_cumsum(x, 3, length(x)))
   b <- body(sasonr.functions:::fn_layer_value_impl$sas_cumsum)
   expect_true("sas_rt_cumsum" %in% all.names(b))

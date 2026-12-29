@@ -145,7 +145,7 @@ sas_view <- function(x, member = NULL, n = getOption("sasonr.view_rows", 1000), 
 
 # Table viewer (spec 13 section 8): the model turns the columns of a member
 # and its variables into the display copy, with the format engine of PUT()
-# (fmt_apply()); the adapter hands the copy to View().  The model
+# (sas_fmt_apply()); the adapter hands the copy to View().  The model
 # only reads the member: its values and metadata are not changed.
 
 # The display copy.  `cols`: the columns of the member in variable order;
@@ -204,10 +204,10 @@ ide_view_text <- function(x, type, fmt) {
   sub("^ +", "", chr_rtrim(ide_view_put(x, key, fmt)))
 }
 
-# fmt_apply() of the distinct values of `x` (by `key`), spread back.
+# sas_fmt_apply() of the distinct values of `x` (by `key`), spread back.
 ide_view_put <- function(x, key, fmt) {
   first <- !duplicated(key)
-  fmt_apply(x[first], fmt)[match(key, key[first])]
+  sas_fmt_apply(x[first], fmt)[match(key, key[first])]
 }
 
 # The variables of a member's metadata (session$meta, a result's meta).

@@ -1130,7 +1130,7 @@ class_formatted_order <- function(v, info, proc) {
         if (!is.null(info$fmt)) paste0(" (format ", info$fmt$text, ")")
       ))
     }
-    txt <- fmt_apply(v, info$fmt)
+    txt <- sas_fmt_apply(v, info$fmt)
   }
   order(txt, method = "radix")
 }
@@ -1610,7 +1610,7 @@ means_num_text <- function(v, w, maxdec) {
       s <- display_fixed(v, dd, edge = "up")
       if (nchar(s) <= w) return(display_fixed(v, dd))
     }
-    return(trimws(sas_fmt_best(v, w)))
+    return(trimws(sas_fmt_apply(v, w)))
   }
   if (v == 0) {
     return("0")
@@ -1633,7 +1633,7 @@ means_num_text <- function(v, w, maxdec) {
     s <- display_fixed(v, dd, edge = "up")
     if (nchar(sub("^-", "", s)) <= w - 1L) return(display_fixed(v, dd))
   }
-  trimws(sas_fmt_best(v, w))
+  trimws(sas_fmt_apply(v, w))
 }
 
 means_stat_text <- function(s, v, sp) {

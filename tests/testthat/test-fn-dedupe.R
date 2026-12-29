@@ -40,7 +40,7 @@ test_that("long calls with few distinct rows give the result of the call on all 
   set.seed(11)
   n <- 3000
   num <- sample(
-    c(21900, 22000.5, NA, sas_missing(".A"), sas_missing("._"), -0, 0, 1e15, -3.25),
+    c(21900, 22000.5, NA, sas_na(".A"), sas_na("._"), -0, 0, 1e15, -3.25),
     n,
     TRUE
   )
@@ -72,7 +72,7 @@ test_that("long calls with few distinct rows give the result of the call on all 
     expect_dd_same(function() sas_fn_length(encs), sess)
   }
   # the bits of a number decide: -0 and 0, special missing values stay apart
-  x <- rep(c(-0, 0, sas_missing(".A"), sas_missing(".B"), NA), length.out = n)
+  x <- rep(c(-0, 0, sas_na(".A"), sas_na(".B"), NA), length.out = n)
   expect_dd_same(function() sas_fn_coalesce(x, x))
   # encodings of the same text stay apart
   y <- rep(enc, length.out = n)

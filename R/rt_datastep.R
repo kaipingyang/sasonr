@@ -10,13 +10,13 @@
 sas_rt_put_value <- function(value, fmt = NULL) {
   # list and named output write character values without leading blanks
   if (is.character(value)) {
-    out <- strip_both(fmt_apply(value, fmt))
+    out <- strip_both(sas_fmt_apply(value, fmt))
     # a blank character value is written as one blank (a direct PUT of a
     # blank character variable writes a blank, then the item's blank)
     out[!nzchar(out)] <- " "
     return(out)
   }
-  trimws(fmt_apply(value, fmt))
+  trimws(sas_fmt_apply(value, fmt))
 }
 
 #' @export
@@ -374,7 +374,7 @@ sas_rt_idx <- function(i, lo, dim) {
 #' Formatted PUT output (`put x 8.2;`): the field keeps its alignment blanks
 #' @export
 #' @keywords internal
-sas_rt_put_fvalue <- function(value, fmt) fmt_apply(value, fmt)
+sas_rt_put_fvalue <- function(value, fmt) sas_fmt_apply(value, fmt)
 
 #' PUT with column/line pointer controls (`@n`, `+n`, `/`)
 #'
