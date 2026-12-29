@@ -778,6 +778,9 @@ parse_call <- function(p) {
   }
   repeat {
     if (is_kw(p, "of") && tk_type(p, 1L) == "name") {
+      if (isTRUE(p$where_ctx)) {
+        abort_where_of_syntax(tk_line(p, 1L), tk_col(p, 1L), tk_val(p, 1L))
+      }
       args <- c(args, list(parse_of_list(p)))
     } else {
       if (tk_type(p) %in% c("comma", "rparen")) {

@@ -44,6 +44,35 @@ abort_syntax_numbered <- function(
   )
 }
 
+# A WHERE expression with an OF list: the OF operator is not part of the
+# WHERE grammar.  The ERROR line carries the WHERE-clause message; the two
+# numbered ERRORs draw the marker under the name after OF, where the parser
+# stops.
+abort_where_of_syntax <- function(line, col, token) {
+  msg <- if (!is.null(line) && length(line) == 1L && !is.na(line)) {
+    paste0("Syntax error while parsing WHERE clause. (SAS line ", line, ")")
+  } else {
+    "Syntax error while parsing WHERE clause."
+  }
+  rlang::abort(
+    msg,
+    class = c("sasonr_syntax_error", "sasonr_error"),
+    sas_line = line,
+    sas_col = col,
+    sas_token = "",
+    sas_also = c(
+      "ERROR 22-322: Syntax error, expecting one of the following: !, !!, &, (, *, **, +, ',', -, /, <, <=, <>, =, >, >=, ?, AND, BETWEEN, CONTAINS, EQ, GE, GT, LE, LIKE, LT, NE, OR, ^=, |, ||, ~=.",
+      "ERROR 76-322: Syntax error, statement will be ignored."
+    ),
+    sas_also_at = list(
+      list(offset = 0L, token = token),
+      list(offset = 0L, token = token)
+    ),
+    sas_wrap = TRUE,
+    sas_where_of = TRUE
+  )
+}
+
 # An ERROR in a global statement (OPTIONS, FILENAME ...).  `what` names the
 # error and `open_code` says whether the statement stands outside a step: the
 # error model (engine_global_error(), errors.R) handles only the cases it

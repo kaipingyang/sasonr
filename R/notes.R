@@ -550,6 +550,7 @@ where_text <- function(e, code = FALSE) {
       num = x$text %||% r_num(x$value),
       str = paste0("'", gsub("'", "''", x$value, fixed = TRUE), "'"),
       missing = x$code,
+      omitted = "",
       var = x$text %||% x$name,
       unary = if (x$op == "not") paste0("not ", w(x$arg)) else paste0(x$op, w(x$arg)),
       binary = {

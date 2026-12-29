@@ -152,6 +152,9 @@ err_parse_recover <- function(text) {
       } else {
         p$low[start]
       }
+      if (identical(kind, "where") && isTRUE(s$sas_where_of)) {
+        kind <- "where_of"
+      }
       # an ARRAY statement is ignored only after ERROR 76-322 (an unresolved
       # macro variable reference in its initial value list); after another
       # ERROR it still declares the array (not modelled: fail loud)
@@ -432,7 +435,7 @@ err_assign_rest <- function(p, start) {
 # statements, or NULL when that is not supported (fail loud).
 err_failed_stmt <- function(kind, vars, target, line) {
   # (an ARRAY statement ignored after its ERROR declares nothing)
-  if (kind %in% c("set", "merge", "invalid", "array")) {
+  if (kind %in% c("set", "merge", "invalid", "array", "where_of")) {
     return(list())
   }
   if (kind != "assign" || is.null(target)) {
