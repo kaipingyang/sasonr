@@ -50,6 +50,15 @@ test_that("INPUTC in WHERE drops invalid arguments", {
     expect_identical(res$status, "ok")
     expect_identical(nrow(res$work$out), 0L)
     expect_true(any(grepl(paste("Argument", argn, "to function INPUTC"), res$log)))
+    out_start <- grep("data out;", res$log)[1]
+    expect_true(any(grepl(
+      paste("Argument", argn, "to function INPUTC"),
+      res$log[seq_len(out_start - 1L)]
+    )))
+    expect_false(any(grepl(
+      "Argument .* to function INPUTC",
+      res$log[seq_along(res$log) > out_start]
+    )))
     echo <- grep("WHERE __ref=", res$log, value = TRUE)
     expect_true(length(echo) >= 1L)
     expect_true(any(grepl("INPUTC\\(w1, w2", echo)))
