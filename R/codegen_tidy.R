@@ -4857,16 +4857,21 @@ partial_step_meta <- function(step, meta) {
 }
 
 # The BY specification the step runner uses to check the read order before the
-# generated body runs.  A single SET data set gives its name, so only that
-# read is checked; several readers leave the list empty and check each read.
+# generated body runs.  The names are the data sets of the SET/MERGE statement
+# the BY belongs to; other reads of the step (a hash table, for example) are
+# not checked.
 step_by_spec <- function(an) {
   by <- an$dsir$slots$by
   if (is.null(by)) {
     return(NULL)
   }
   srcs <- Filter(function(s) !is.null(s$stmt$by_spec), an$dsir$slots$source)
-  if (length(srcs) == 1L && length(srcs[[1]]$datasets) == 1L) {
-    by$reads <- tolower(srcs[[1]]$datasets[[1]]$name)
+  if (length(srcs)) {
+    reads <- unique(unlist(
+      lapply(srcs, function(s) vapply(s$datasets, `[[`, "", "name")),
+      use.names = FALSE
+    ))
+    if (length(reads)) by$reads <- tolower(reads)
   }
   by
 }

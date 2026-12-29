@@ -2230,6 +2230,14 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
     on.exit(ds_rec_poke(old_rec), add = TRUE, after = FALSE)
   }
   by <- if (!isTRUE(tr$form)) (eng$override_by %||% tr$by) else NULL
+  if (
+    !is.null(by) &&
+      is.null(by$reads) &&
+      !is.null(tr$by) &&
+      !is.null(tr$by$reads)
+  ) {
+    by$reads <- tr$by$reads
+  }
   old_by <- ds_ctx_state$by
   if (!is.null(by) && length(by$vars)) {
     ds_ctx_state$by <- by
