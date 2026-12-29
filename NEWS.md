@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9004
+
 * The internal `sas_rt_rows_to_tibble()` is no longer exported; it remains
   internal for the hash object's output rows.
 * `sas_fn_substr(x, pos, len) <- value` is the public replacement form of
