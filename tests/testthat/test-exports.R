@@ -17,6 +17,122 @@ test_that("the NAMESPACE exports are exactly the intended API", {
   expect_false("sas_rt_active" %in% exp)
 })
 
+# DATA step and global statement keywords (SAS 9.4 DATA Step Statements:
+# Reference; SAS Global Statements: Reference).  An exported sas_<word>() on
+# this list must be that statement's implementation.  sas_run() and
+# sas_missing() are existing non-statement APIs whose word is also a statement
+# keyword; they are named exceptions so any new collision fails.
+reserved_statement_keywords <- c(
+  "abort",
+  "array",
+  "attrib",
+  "by",
+  "call",
+  "cards",
+  "cards4",
+  "catname",
+  "checkpoint",
+  "comment",
+  "continue",
+  "data",
+  "datalines",
+  "datalines4",
+  "delete",
+  "describe",
+  "display",
+  "dm",
+  "do",
+  "drop",
+  "end",
+  "endsas",
+  "error",
+  "execute",
+  "file",
+  "filename",
+  "footnote",
+  "format",
+  "goto",
+  "if",
+  "include",
+  "infile",
+  "informat",
+  "input",
+  "keep",
+  "label",
+  "leave",
+  "length",
+  "libname",
+  "link",
+  "list",
+  "lock",
+  "lockdown",
+  "lostcard",
+  "merge",
+  "missing",
+  "modify",
+  "null",
+  "options",
+  "output",
+  "page",
+  "put",
+  "putlog",
+  "redirect",
+  "remove",
+  "rename",
+  "replace",
+  "resetline",
+  "retain",
+  "return",
+  "run",
+  "sasfile",
+  "select",
+  "set",
+  "skip",
+  "stop",
+  "sum",
+  "sysecho",
+  "title",
+  "update",
+  "where",
+  "window",
+  "x"
+)
+
+statement_implementations <- c(
+  array = "sas_array",
+  footnote = "sas_footnote",
+  format = "sas_format",
+  libname = "sas_libname",
+  options = "sas_options",
+  retain = "sas_retain",
+  select = "sas_select",
+  title = "sas_title"
+)
+
+reserved_exports_not_statements <- c("sas_run", "sas_missing")
+
+test_that("a reserved statement keyword is used only by its statement implementation", {
+  exports <- unique(c(
+    getNamespaceExports("sasonr"),
+    getNamespaceExports("sasonr.functions")
+  ))
+  candidates <- exports[grepl("^sas_[a-z0-9]+$", exports)]
+  words <- sub("^sas_", "", candidates)
+  hits <- candidates[words %in% reserved_statement_keywords]
+  expect_gt(length(hits), 0L)
+  allowed <- c(
+    unname(statement_implementations),
+    reserved_exports_not_statements
+  )
+  expect_identical(
+    sort(setdiff(hits, allowed)),
+    character(),
+    label = "reserved keyword used by a non-statement export"
+  )
+  expect_true(all(names(statement_implementations) %in% words))
+  expect_true(all(statement_implementations %in% exports))
+})
+
 test_that("every SAS function implementation is public in sasonr.functions", {
   fn_exp <- getNamespaceExports("sasonr.functions")
   fns <- grep("^sas_fn_", ls(asNamespace("sasonr.functions")), value = TRUE)
