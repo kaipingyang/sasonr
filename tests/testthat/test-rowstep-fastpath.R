@@ -15,14 +15,17 @@ test_that("comparisons of two numbers agree with the general branch", {
     f <- get(nm, asNamespace("sasonr"))
     # every pair: the one-value form, the vector form (general branch) and the
     # sign of sas_cmp(), collected and compared once per operator
-    one <- gen <- ref <- numeric()
-    lab <- character()
+    n_pairs <- length(vals)^2L
+    one <- gen <- ref <- numeric(n_pairs)
+    lab <- character(n_pairs)
+    i <- 0L
     for (a in vals) {
       for (b in vals) {
-        one <- c(one, f(a, b))
-        gen <- c(gen, f(c(a, a), c(b, b))[1])
-        ref <- c(ref, as.numeric(ops[[nm]](sasonr:::sas_cmp(c(a, a), c(b, b))[1], 0L)))
-        lab <- c(lab, paste(format(a), format(b)))
+        i <- i + 1L
+        one[[i]] <- f(a, b)
+        gen[[i]] <- f(c(a, a), c(b, b))[1]
+        ref[[i]] <- as.numeric(ops[[nm]](sasonr.functions:::sas_cmp(c(a, a), c(b, b))[1], 0L))
+        lab[[i]] <- paste(format(a), format(b))
       }
     }
     expect_identical(stats::setNames(one, lab), stats::setNames(gen, lab), info = nm)
@@ -228,7 +231,7 @@ test_that("fn_call() of one value per argument agrees with the general branch", 
 })
 
 test_that("dom_or() of one code each gives the first code that is not ok", {
-  dom_or <- sasonr:::dom_or
+  dom_or <- sasonr.functions:::dom_or
   expect_identical(dom_or(), "ok")
   expect_identical(dom_or("ok", "ok"), "ok")
   expect_identical(dom_or("ok", "math"), "math")
@@ -303,7 +306,7 @@ test_that("a row-by-row DO loop with function calls takes time linear in its ite
 })
 
 test_that("ROUND of one number agrees with the general branch", {
-  rf <- sasonr:::round_family
+  rf <- sasonr.functions:::round_family
   set.seed(20261212)
   xs <- c(
     0,
@@ -346,7 +349,7 @@ test_that("ROUND of one number agrees with the general branch", {
 })
 
 test_that("the standard numeric read of one field agrees with the general branch", {
-  rd <- sasonr:::read_std_num_vec
+  rd <- sasonr.functions:::read_std_num_vec
   fields <- c(
     "12345",
     "  12.5 ",

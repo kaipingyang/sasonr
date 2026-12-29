@@ -217,10 +217,13 @@ test_that("data errors of policy functions are written once in a submission", {
 
 test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_", {
   n_sub <- 0L
-  local_mocked_bindings(has_subnormal = function(x) {
-    n_sub <<- n_sub + 1L
-    FALSE
-  })
+  local_mocked_bindings(
+    has_subnormal = function(x) {
+      n_sub <<- n_sub + 1L
+      FALSE
+    },
+    .package = "sasonr.functions"
+  )
   expect_identical(fn_call("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_identical(n_sub, 0L)
   withr::local_options(sasonr.step_notes = TRUE)

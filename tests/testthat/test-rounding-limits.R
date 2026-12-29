@@ -36,7 +36,7 @@ test_that("ROUNDE and ROUNDZ fail loud from |x/unit| = 2^49 as ROUND does", {
 })
 
 test_that("integers from 1E18: w.d writes the exact digits; the shared kernel keeps the known point only", {
-  drt <- sasonr:::display_round_text
+  drt <- sasonr.functions:::display_round_text
   expect_error(drt(1e18, 0L), class = "sasonr_unsupported")
   expect_identical(trimws(sas_fn_putn(1e18, "32.")), "1000000000000000000")
   expect_error(sas_fn_putn(1e18, "COMMA32."), class = "sasonr_unsupported")
@@ -77,7 +77,7 @@ test_that("wide BEST E form: BEST16.-BEST19. and k = 13 fail loud outside the kn
 test_that("an exact tie at the 15th digit fails loud when it decides the E digits", {
   # 123456789012345: 1.2345678901234|5 exactly; E19. (12 decimals) depends on the tie
   expect_error(sas_fn_putn(123456789012345, "E19."), class = "sasonr_unsupported")
-  expect_error(sasonr:::sci_dec_text(123456789012345, 12L), class = "sasonr_unsupported")
+  expect_error(sasonr.functions:::sci_dec_text(123456789012345, 12L), class = "sasonr_unsupported")
   # 2^-21 = 4.76837158203125E-7: a tie whose direction does not change E10.
   expect_identical(trimws(sas_fn_putn(2^-21, "E10.")), "4.768E-07")
 })

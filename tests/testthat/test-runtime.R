@@ -24,7 +24,10 @@ test_that("SAS functions ignore missing values", {
 })
 
 test_that("MOD of one pair of integers takes the scalar path", {
-  local_mocked_bindings(stats_fma = function(...) stop("vector path"))
+  local_mocked_bindings(
+    stats_fma = function(...) stop("vector path"),
+    .package = "sasonr.functions"
+  )
   expect_identical(sas_fn_mod(10, 3), 1)
   expect_identical(sas_fn_mod(-10, 3), -1)
   expect_identical(sas_fn_mod(10, -3), 1)
@@ -47,8 +50,8 @@ test_that("MOD of other arguments gives the same values", {
 
 test_that("dates use the 1960 epoch and SAS formats", {
   d <- sas_parse_dt_literal("15MAR2026", "date")
-  expect_equal(sas_format(d, list(name = "date", w = 9L, d = NA)), "15MAR2026")
-  expect_equal(sas_format(d, list(name = "yymmdd", w = 10L, d = NA)), "2026-03-15")
+  expect_equal(fmt_apply(d, list(name = "date", w = 9L, d = NA)), "15MAR2026")
+  expect_equal(fmt_apply(d, list(name = "yymmdd", w = 10L, d = NA)), "2026-03-15")
   expect_equal(sas_rt_put_value(37800, list(name = "time", w = 5L, d = NA)), "10:30")
   expect_equal(sas_fn_intck("month", sas_parse_dt_literal("01JAN2026", "date"), d), 2)
   expect_equal(sas_fn_intnx("month", d, 1, "e"), sas_parse_dt_literal("30APR2026", "date"))

@@ -27,12 +27,14 @@ test_that("ROUND of one value matches the general path", {
   n_cmp <- 0L
   for (u in units) {
     for (v in x) {
-      fast <- sasonr:::round_value1(v, u)
+      fast <- sasonr.functions:::round_value1(v, u)
       if (is.null(fast)) {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr:::round_values(v, u, "round", "round"), error = function(e) NULL)
+      gen <- tryCatch(sasonr.functions:::round_values(v, u, "round", "round"), error = function(e) {
+        NULL
+      })
       if (is.null(gen)) {
         # the general path fails loud: the fast path must decline
         fail(sprintf("fast path answered where the general path fails: x=%.17g unit=%g", v, u))
@@ -47,5 +49,5 @@ test_that("ROUND of one value matches the general path", {
   expect_gt(n_fast, 1000L)
   expect_identical(n_fast, n_cmp)
   # the public entry point agrees too
-  expect_identical(sasonr:::round_family(2.5, 1, "round", "round"), 3)
+  expect_identical(sasonr.functions:::round_family(2.5, 1, "round", "round"), 3)
 })

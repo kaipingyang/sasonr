@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* The function layer moved to the new package `sasonr.functions`, which
+  `sasonr` now depends on. `library(sasonr)` attaches the function-layer
+  exports as before; the function and format registries and their
+  documentation live in that package. Internal helpers shared with the
+  function layer are imported, not re-exported.
+
 ## sasonr 0.1.3.9004
 
 * The internal `sas_rt_rows_to_tibble()` is no longer exported; it remains

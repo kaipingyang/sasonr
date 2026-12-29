@@ -95,7 +95,7 @@ test_that("two interleaved sessions give independent results", {
 
 test_that("a nested sas_run() inside a step does not corrupt the outer run", {
   inner <- NULL
-  orig <- sasonr:::sas_fn_upcase
+  orig <- sasonr.functions:::sas_fn_upcase
   local_mocked_bindings(sas_fn_upcase = function(...) {
     if (is.null(inner)) {
       inner <<- sas_run("data z; q = 1; y = 1 / 0; run; %let mv = inner; options ls = 64;")
@@ -126,7 +126,7 @@ test_that("a nested submission to the same session is refused; the outer run is 
   s <- sas_session()
   on.exit(sas_session_close(s))
   nested <- NULL
-  orig <- sasonr:::sas_fn_upcase
+  orig <- sasonr.functions:::sas_fn_upcase
   local_mocked_bindings(sas_fn_upcase = function(...) {
     if (is.null(nested)) {
       nested <<- tryCatch(
@@ -212,7 +212,7 @@ test_that("function-layer calls outside a run have no hidden state", {
   expect_false(identical(sasonr:::rt_diag(), sasonr:::rt_diag()))
   expect_false(identical(sasonr:::ct_diag(), sasonr:::ct_diag()))
   # no user formats, default LINESIZE and NOTES
-  expect_null(sasonr:::user_fmt("yn", FALSE))
+  expect_null(sasonr.functions:::user_fmt("yn", FALSE))
   expect_identical(sasonr:::rt_linesize(), 132L)
   expect_true(sasonr:::rt_notes_on())
   expect_error(

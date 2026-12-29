@@ -1,5 +1,5 @@
 test_that("the function-layer message table has no severity prefix", {
-  msgs <- sasonr:::fn_messages
+  msgs <- sasonr.functions:::fn_messages
   expect_true(
     all(c("id", "severity", "sets_error", "template", "wrap_indent", "needs_at") %in% names(msgs))
   )
@@ -12,8 +12,8 @@ test_that("the function-layer message table has no severity prefix", {
 })
 
 test_that("invalid numeric data without a source place renders a blank place", {
-  rec <- sasonr:::fn_message_record
-  body <- sasonr:::fn_message_body
+  rec <- sasonr.functions:::fn_message_record
+  body <- sasonr.functions:::fn_message_body
   expect_identical(
     body(rec("data.invalid_numeric", NULL, list(name = "x", value = "abc"))),
     "Invalid numeric data, x='abc'."

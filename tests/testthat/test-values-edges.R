@@ -1,7 +1,7 @@
 # The value layer: DIF with special missing values and overflow, character
 # missing values, logical NA and recycling, the sum statement kernel.
 
-dif_codes <- function(x) ifelse(is.na(x), sasonr:::sas_miss_code(x), -1L)
+dif_codes <- function(x) ifelse(is.na(x), sasonr.functions:::sas_miss_code(x), -1L)
 
 dif_x <- c(1, sas_missing(".A"), 3, sas_missing(".Z"), sas_missing("._"), 5, NA, 8)
 
@@ -33,7 +33,7 @@ test_that("DIF of a special missing value is the ordinary missing value, in ever
   }
   r <- sas_run("data o; set a; d2 = dif2(x); run;", work = list(a = data.frame(x = dif_x)))
   expect_identical(r$work$o$d2, c(NA, NA, 2, NA, NA, NA, NA, 3))
-  expect_identical(sasonr:::sas_miss_code(sas_fn_dif(c(1, a, 3)))[2:3], c(1L, 1L))
+  expect_identical(sasonr.functions:::sas_miss_code(sas_fn_dif(c(1, a, 3)))[2:3], c(1L, 1L))
 })
 
 test_that("DIF whose subtraction overflows: a missing value and the data error of a too large number", {
@@ -111,7 +111,7 @@ test_that("sas_cumsum() is the running total of the sum statement of translated 
   set.seed(5)
   x <- c(runif(50, -1e6, 1e6), NA, sas_missing(".B"), 1e16, -1e16)
   expect_identical(sas_cumsum(x, 3), sas_rt_cumsum(x, 3, length(x)))
-  b <- body(sasonr:::fn_layer_value_impl$sas_cumsum)
+  b <- body(sasonr.functions:::fn_layer_value_impl$sas_cumsum)
   expect_true("sas_rt_cumsum" %in% all.names(b))
   expect_false("fcumsum" %in% all.names(b))
 })

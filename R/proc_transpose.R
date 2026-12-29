@@ -447,7 +447,7 @@ transpose_compute <- function(df, sp, settings) {
     if (info[[v]]$char) {
       return(chr_rtrim(x))
     }
-    sas_format(x, info[[v]]$fmt)
+    fmt_apply(x, info[[v]]$fmt)
   }
   col_len <- if (any_char) {
     max(vapply(

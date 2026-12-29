@@ -237,7 +237,7 @@ test_that("T3: meta_from_df() lengths equal the earlier inline rule", {
 
 test_that("T4: the format text round trip is the identity for every registry format", {
   reg <- utils::read.csv(
-    system.file("registry", "formats.csv", package = "sasonr"),
+    system.file("registry", "formats.csv", package = "sasonr.functions"),
     stringsAsFactors = FALSE
   )
   texts <- character()

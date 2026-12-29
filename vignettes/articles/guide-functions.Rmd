@@ -17,7 +17,7 @@ semantics for:
 * fixed-length character results and result lengths;
 * `_ERROR_` diagnostics.
 
-Every function has a reference page (see [Reference](../reference/index.html))
+Every function has a reference page (see [Reference](https://kaipingyang.github.io/sasonr.functions&#47;reference/index.html))
 with the SAS syntax and the differences from base R.
 
 ## Calling SAS functions inside a DATA step

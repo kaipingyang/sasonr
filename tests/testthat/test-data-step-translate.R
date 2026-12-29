@@ -302,8 +302,8 @@ test_that("the comment above a function of WORK says why the form does not fit",
 
 test_that("a SAS function is called directly with its place, which places its NOTE", {
   expect_true(all(vapply(
-    grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE),
-    function(f) ".at" %in% names(formals(getExportedValue("sasonr", f))),
+    grep("^sas_fn_", getNamespaceExports("sasonr.functions"), value = TRUE),
+    function(f) ".at" %in% names(formals(getExportedValue("sasonr.functions", f))),
     NA
   )))
   # LGAMMA had no `.at` before every sas_fn_* took one

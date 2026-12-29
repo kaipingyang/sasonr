@@ -60,7 +60,7 @@ The step decides the order of the columns: the variables of the input
 data sets first, in their order, then the new variables (the order of the
 program data vector). Columns whose names start with a dot are helper
 columns and never go out. Character values reach the function with their
-trailing blanks, as sasonr stores them; compare them with \code{\link[=sas_eq]{sas_eq()}}.
+trailing blanks, as sasonr stores them; compare them with \code{\link[sasonr.functions:sas_eq]{sas_eq()}}.
 Variables that the step creates take their attributes from \code{attrs} (the
 LENGTH, FORMAT, INFORMAT, LABEL and ATTRIB statements), variables of the
 input data sets keep theirs.

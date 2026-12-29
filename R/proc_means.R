@@ -1130,7 +1130,7 @@ class_formatted_order <- function(v, info, proc) {
         if (!is.null(info$fmt)) paste0(" (format ", info$fmt$text, ")")
       ))
     }
-    txt <- sas_format(v, info$fmt)
+    txt <- fmt_apply(v, info$fmt)
   }
   order(txt, method = "radix")
 }

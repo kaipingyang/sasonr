@@ -2,6 +2,7 @@
 # (ide_hooks.R). The compiled code (src/) is the lexer (src/lex.cpp).
 
 #' @useDynLib sasonr, .registration = TRUE
+#' @import sasonr.functions
 #' @noRd
 NULL
 

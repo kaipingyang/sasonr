@@ -182,7 +182,7 @@ tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
             }
             return(substr(misstext, 1L, w))
           }
-          s <- sas_format(xj[i], fj[[i]])
+          s <- fmt_apply(xj[i], fj[[i]])
           if (nchar(s) != w) {
             fail("a cell value that is not as wide as its format")
           }
@@ -206,7 +206,7 @@ tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
           }
           return(misstext)
         }
-        trimws(sas_format(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
+        trimws(fmt_apply(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
       },
       ""
     )

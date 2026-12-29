@@ -43,7 +43,7 @@ fraction of rank r of n values: \code{"blom"} (r - 3/8) / (n + 1/4),
 Tied values get the mean of the scores of their ranks; only
 \code{ties = "mean"} is implemented. The last bits of a score may differ
 from exact values, so the scores run only when the accepted numeric
-precision includes their level (see \link{sasonr_strict}).}
+precision includes their level (see \link[sasonr.functions:sasonr_strict]{sasonr_strict}).}
 }
 \value{
 A \code{sasonr_proc_options} object: the options given, in the order

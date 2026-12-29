@@ -902,10 +902,10 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
     c <- cols[[k]]
     v <- d[[c$id]]
     if (c$type == "char") {
-      s <- if (is.null(c$format)) v else sas_format(v, c$format)
+      s <- if (is.null(c$format)) v else fmt_apply(v, c$format)
       return(text_pad_right(chr_rtrim(s), widths[k]))
     }
-    s <- if (is.null(c$format)) sas_fmt_best(v, 8L) else sas_format(v, c$format)
+    s <- if (is.null(c$format)) sas_fmt_best(v, 8L) else fmt_apply(v, c$format)
     # the listing right-aligns missing values (w.d puts them in the units column)
     s[is.na(v)] <- trimws(s[is.na(v)])
     text_pad_left(s, widths[k])

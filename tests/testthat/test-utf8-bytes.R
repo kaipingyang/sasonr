@@ -299,7 +299,7 @@ test_that("SUBSTR outside a DATA step and on the left of = fail loud outside ASC
 test_that("KSUBSTR counts characters", {
   skip_utf8()
   # the computation in characters (a value outside ASCII is not supported yet)
-  ks <- sasonr:::fn_layer_impl[["ksubstr"]]
+  ks <- sasonr.functions:::fn_layer_impl[["ksubstr"]]
   expect_identical(hex(ks(hotel, 1, 3)), "C3A974C3A9")
   expect_error(
     run_a(paste0("s = '", hotel, "'; t = ksubstr(s, 1, 3);")),
@@ -472,8 +472,8 @@ test_that("ANY* and NOT* follow the class of every tabulated character", {
   chs <- intToUtf8(tab$cp, multiple = TRUE)
   cps <- sprintf("U+%04X", tab$cp)
   for (col in names(fns)) {
-    any_f <- getExportedValue("sasonr", paste0("sas_fn_any", fns[[col]]))
-    not_f <- getExportedValue("sasonr", paste0("sas_fn_not", fns[[col]]))
+    any_f <- getExportedValue("sasonr.functions", paste0("sas_fn_any", fns[[col]]))
+    not_f <- getExportedValue("sasonr.functions", paste0("sas_fn_not", fns[[col]]))
     got_any <- vapply(chs, function(ch) lenient(any_f(ch)), 0, USE.NAMES = FALSE)
     got_not <- vapply(chs, function(ch) lenient(not_f(ch)), 0, USE.NAMES = FALSE)
     expect_identical(

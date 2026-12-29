@@ -45,7 +45,7 @@ test_that("translated steps call only exported, base or package-prefixed functio
     proc datasets lib=work nolist; delete c; quit;
   "
   tr <- sas_translate(prog)
-  exports <- getNamespaceExports("sasonr")
+  exports <- c(getNamespaceExports("sasonr"), getNamespaceExports("sasonr.functions"))
   base_pkgs <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
   base_fns <- unlist(lapply(base_pkgs, function(p) ls(asNamespace(p), all.names = TRUE)))
   for (st in tr$steps) {
