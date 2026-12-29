@@ -109,6 +109,12 @@ test_that("WHERE note: a variable compared with any non-variable is written firs
   expect_error(wt("x + 1 = 2"), class = "sasonr_unsupported")
 })
 
+test_that("WHERE note: an omitted argument is written as an empty string", {
+  wt <- function(src) sasonr:::where_text(sas_parse_expr(src, where = TRUE))
+  expect_identical(wt("scan(w1, w2, , w4) = 'cd'"), "SCAN(w1, w2, , w4)='cd'")
+  expect_false(grepl("?", wt("scan(w1, w2, , w4) = 'cd'"), fixed = TRUE))
+})
+
 test_that("WHERE: a concatenation beyond 32767 characters fails loud", {
   withr::local_options(list(sasonr.strict = FALSE))
   src <- "data a; length s $32767; s = repeat('x', 32766); r = s || '|'; run; data b; set a; where s || '|' = r; run;"
