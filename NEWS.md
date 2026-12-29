@@ -7,10 +7,10 @@
   the internal `sas_rt_substr_assign()` is removed. A replacement shorter than
   the window is padded with blanks and a longer one is cut to the room left.
 * A SELECT group without OTHERWISE writes the error "Unsatisfied WHEN clause
-  and no OTHERWISE clause" with the SELECT's line and column. The vectorised
-  `sas_select()` and the row loop raise the same message-table event, and the
-  DATA step stops at the first unmatched observation, keeping the
-  observations written before it.
+  and no OTHERWISE clause" with the line and column of the group's END
+  statement. The vectorised `sas_select()` and the row loop raise the same
+  message-table event, and the DATA step stops at the first unmatched
+  observation, keeping the observations written before it.
 * Vectorised DATA steps write their OUTPUT rows with `sas_data_output()`:
   the step runner binds the output recorder for the declared-input form and the
   program-path code, and a BY step passes its variables to `sas_data_step()`

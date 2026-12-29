@@ -869,7 +869,9 @@ stmt_frame_node <- function(fr) {
       whens = fr$whens,
       otherwise = fr$otherwise,
       has_otherwise = fr$has_otherwise,
-      line = fr$line
+      line = fr$line,
+      end_line = fr$end_line,
+      end_col = fr$end_col
     )
   )
 }
@@ -1037,6 +1039,8 @@ parse_select_next <- function(p, fr) {
     }
     fr$pending <- "otherwise"
   } else if (is_kw(p, "end") && tk_type(p, 1L) == "semi") {
+    fr$end_line <- tk_line(p)
+    fr$end_col <- tk_col(p)
     advance(p, 2L)
     fr$done <- TRUE
   } else {

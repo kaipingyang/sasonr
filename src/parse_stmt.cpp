@@ -344,6 +344,7 @@ struct SP : P {
         kid(id, b, S_OTHERWISE, 0);
         has_other = true;
       } else if (is_kw("end") && ty(1) == Y_SEMI) {
+        nodes[id].tok = pos;
         pos += 2;
         break;
       } else {

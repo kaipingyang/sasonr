@@ -260,7 +260,7 @@ test_that("SELECT without OTHERWISE writes the SAS ERROR with the SELECT place",
   r <- suppressWarnings(sas_run(code, on_error = "sas"))
   m <- msgs(r)
   expect_true(
-    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 7 column 3." %in%
+    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 10 column 3." %in%
       m
   )
   expect_identical(r$work$want$y, c(1, 2))
@@ -271,8 +271,14 @@ test_that("SELECT without OTHERWISE writes the SAS ERROR with the SELECT place",
   code2 <- sub("when (2) y=2;", "when (x=2) y=2;", code2, fixed = TRUE)
   r2 <- suppressWarnings(sas_run(code2, on_error = "sas"))
   expect_true(
-    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 7 column 3." %in%
+    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 10 column 3." %in%
       msgs(r2)
   )
   expect_identical(r2$work$want$y, c(1, 2))
+  tr <- sas_translate(code)
+  expect_match(
+    tr$steps[[2]]$code,
+    "sas_rt_select_error(.at = c(10L, 3L))",
+    fixed = TRUE
+  )
 })

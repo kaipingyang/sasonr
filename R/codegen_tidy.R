@@ -3444,7 +3444,7 @@ gen_vec_select <- function(s, guard, cx) {
   at <- if (isTRUE(s$has_otherwise)) {
     NULL
   } else {
-    cg_at(s$line, s$span[["col"]] %||% s$col)
+    cg_at(s$end_line %||% s$line, s$end_col)
   }
   bodies <- c(lapply(s$whens, `[[`, "body"), list(s$otherwise))
   all_assign <- all(vapply(
@@ -4675,8 +4675,8 @@ gen_row_select <- function(s, cx) {
       "sas_rt_select_error",
       .at = rlang::call2(
         "c",
-        as.integer(s$line),
-        as.integer(s$span[["col"]] %||% s$col %||% NA_integer_)
+        as.integer(s$end_line %||% s$line),
+        as.integer(s$end_col %||% NA_integer_)
       )
     ))
   }

@@ -25,14 +25,14 @@ enum {
   F_RHS, F_COLON, F_OPS, F_ARGS, F_ITEMS, F_NEGATE, F_INDEX, F_FROM, F_TO, F_SPAN,
   F_STMT, F_TARGET, F_COND, F_THEN, F_ELSE, F_BODY, F_ARRAY, F_VAR, F_VAR_TEXT, F_BY,
   F_WHILE_UNTIL, F_VALUES, F_EXPR, F_WHENS, F_OTHERWISE, F_HAS_OTHERWISE, F_TARGETS,
-  F_VARS, F_DESCENDING, F_SPECS, F_TYPE, F_LEN, F_PREFIX, F_N
+  F_VARS, F_DESCENDING, F_SPECS, F_TYPE, F_LEN, F_PREFIX, F_END_LINE, F_END_COL, F_N
 };
 const char* const FIELDS[] = {
     "node", "value", "text", "kind", "line", "col", "code", "name", "op", "arg", "lhs",
     "rhs", "colon", "ops", "args", "items", "negate", "index", "from", "to", "span",
     "stmt", "target", "cond", "then", "else", "body", "array", "var", "var_text", "by",
     "while_until", "values", "expr", "whens", "otherwise", "has_otherwise", "targets",
-    "vars", "descending", "specs", "type", "len", "prefix"};
+    "vars", "descending", "specs", "type", "len", "prefix", "end_line", "end_col"};
 
 // kinds (codes as in R/parse_expr_cpp.R and R/parse_stmt_cpp.R)
 enum {
@@ -515,13 +515,15 @@ struct Builder {
         return out;
       }
       case K_S_SELECT:
-        l = open(6, i);
+        l = open(8, i);
         put(l, F_STMT, Rf_mkString("select"));
         put(l, F_EXPR, one(i, S_EXPR));
         put(l, F_WHENS, node_list(kids_in(i, S_WHENS)));
         put(l, F_OTHERWISE, one(i, S_OTHERWISE));
         put(l, F_HAS_OTHERWISE, Rf_ScalarLogical(flag[i] == 1));
         put(l, F_LINE, ln);
+        put(l, F_END_LINE, sint(pline[tok[i] - 1]));
+        put(l, F_END_COL, sint(pcol[tok[i] - 1]));
         break;
       case K_S_OUTPUT: {
         l = open(3, i);
