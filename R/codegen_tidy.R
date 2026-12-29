@@ -1377,7 +1377,12 @@ gen_call <- function(e, cx) {
     )
   }
   if (e$name %in% c("catx", "cat", "cats", "catt")) {
-    at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
+    len <- e$buf_len
+    if (is.null(len)) {
+      len <- if (isTRUE(cx$where) && identical(e$name, "catx")) 200L else 32767L
+    }
+    len_at <- c(at, list(.len = as.integer(len)))
+    at <- len_at
     if (isTRUE(e$buf_self)) {
       at <- c(at, list(.self = TRUE))
     }

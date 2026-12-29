@@ -175,7 +175,8 @@ sas_rt_where_cond <- function(x) {
   if (any(startsWith(added, "NOTE: Division by zero detected"))) {
     abort_unsupported("a division by zero in a WHERE condition")
   }
-  rt$notes <- saved$notes
+  cat_warn <- grepl("^WARNING: In a call to the CAT", added)
+  rt$notes <- c(saved$notes, added[cat_warn])
   log_places_restore(rt, saved$places)
   rt$mv_rerun <- saved$mv_rerun
   rt$err <- saved$err
