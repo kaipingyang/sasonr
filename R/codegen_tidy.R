@@ -1322,13 +1322,21 @@ gen_call <- function(e, cx) {
     return(rlang::call2("sas_fn_dif", x, n))
   }
   args <- chr_arg_gates(e, args, cx)
+  if (isTRUE(cx$where) && e$name == "substr") {
+    # an invalid SUBSTR position in WHERE makes the row false; the wrapper
+    # returns a missing value for that position (the DATA step keeps the row)
+    return(cg_call(
+      "sas_fn_substr",
+      c(args, list(.where = TRUE), if (!is.null(e$col)) cg_at(e$line, e$col))
+    ))
+  }
+  in_sql <- identical(cx$an$context, "sql")
   if (!is.null(e$age_whole)) {
     args <- c(args, list(.whole = TRUE))
   }
   if (e$name == "symget") {
     args <- c(list(rlang::sym(".symtab")), args)
   }
-  in_sql <- identical(cx$an$context, "sql")
   if (fn_direct_ok(e, args, in_sql, inexact)) {
     # the wrapper itself: it runs the same policy step as fn_call()
     # (fn_layer_call(), zzz_fn_layer.R) with the place `.at`
