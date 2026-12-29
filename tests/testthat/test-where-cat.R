@@ -37,3 +37,19 @@ test_that("CAT/CATS keep the full length and CATX keeps its 200-byte limit", {
   run("length s $32767; s=repeat('x',32766);", "cats(s, 'b ', ' c')", 0L, warning = TRUE)
   run("length s $200; s=repeat('ab',99);", "catx('-', s, s)", 0L)
 })
+
+test_that("a direct CAT assignment keeps the 200-byte default", {
+  withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = TRUE)
+  code <- paste(
+    "data out;",
+    "  length s $200; s = repeat('ab', 99);",
+    "  x = cat(s, ' b ', 'c ');",
+    "run;",
+    sep = "\n"
+  )
+  res <- sas_run(code)
+  expect_identical(res$status, "ok")
+  expect_identical(res$work$out$x, "")
+  expect_true(any(grepl("buffer allocated for the result", res$log)))
+  expect_true(any(grepl("truncated to 200", res$log)))
+})
