@@ -4,7 +4,10 @@
 # and data errors as warnings of class sasonr_data_error.
 
 fn_layer_exports <- function() {
-  grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE)
+  fn <- grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE)
+  # a replacement function (`sas_fn_substr<-`) is the left-hand SUBSTR
+  # assignment, not a SAS function call
+  fn[!endsWith(fn, "<-")]
 }
 
 test_that("every exported SAS function goes through the direct-call gate", {

@@ -7,6 +7,6 @@
 #' are exported so that translated code can run on its own; they are not a
 #' stable user interface.
 #' @name sasonr-runtime
-#' @aliases sas_rt_loop_unread sas_rt_put_named sas_rt_select_error sas_rt_stop_step sas_rt_substr_assign
+#' @aliases sas_rt_loop_unread sas_rt_put_named sas_rt_select_error sas_rt_stop_step
 #' @keywords internal
 NULL

@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* `sas_fn_substr(x, pos, len) <- value` is the public replacement form of
+  left-hand SUBSTR. Translated steps call it in the vectorised and row forms;
+  the internal `sas_rt_substr_assign()` is removed. A replacement shorter than
+  the window is padded with blanks and a longer one is cut to the room left.
 * A SELECT group without OTHERWISE writes the error "Unsatisfied WHEN clause
   and no OTHERWISE clause" with the SELECT's line and column. The vectorised
   `sas_select()` and the row loop raise the same message-table event, and the

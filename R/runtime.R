@@ -1648,13 +1648,17 @@ substr_impl <- function(x, pos, len, .at, fname) {
   # an invalid position returns blank (a NOTE: invalid argument)
   out
 }
+#' Replace part of a string: `SUBSTR(string, position <, length>) = value`
+#'
+#' The left-hand SUBSTR assignment replaces the characters of `x` starting at
+#' `pos` with `value`. An invalid position is a SAS data error (the variable
+#' keeps its value); a replacement shorter than the target window is padded
+#' with blanks, a longer one is cut to the room that remains.
+#'
+#' @rdname sas_fn_substr
+#' @param value The replacement string.
 #' @export
-# Left-hand SUBSTR: replace part of a character variable in place.  An invalid
-# position is a SAS data error (the variable keeps its value); a replacement
-# shorter than the target window is padded with blanks, a longer one is cut to
-# the room that remains.
-#' @export
-sas_rt_substr_assign <- function(x, pos, len = NULL, value, .at = NULL) {
+`sas_fn_substr<-` <- function(x, pos, len = NULL, .at = NULL, value) {
   x <- as_sas_chr(x)
   value <- as_sas_chr(value)
   # values with bytes outside ASCII: not supported
@@ -1683,17 +1687,17 @@ sas_rt_substr_assign <- function(x, pos, len = NULL, value, .at = NULL) {
   fill[bad] <- 0L
   fill <- pmax(0L, fill)
   out <- x
-  for (i in seq_len(m)) {
-    if (is.na(fill[i]) || fill[i] <= 0L) {
-      next
-    }
-    p <- pos[i]
-    rep_txt <- substr(value[i], 1L, fill[i])
-    pad <- fill[i] - nchar(rep_txt)
-    if (pad > 0L) {
-      rep_txt <- paste0(rep_txt, strrep(" ", pad))
-    }
-    out[i] <- paste0(substr(x[i], 1L, p - 1L), rep_txt, substr(x[i], p + fill[i], n[i]))
+  ok <- !is.na(fill) & fill > 0L
+  if (any(ok)) {
+    p <- pos[ok]
+    f <- fill[ok]
+    rep_txt <- substr(value[ok], 1L, f)
+    rep_txt <- paste(rep_txt, strrep(" ", pmax(f - nchar(rep_txt), 0L)), sep = "")
+    out[ok] <- paste0(
+      substr(x[ok], 1L, p - 1L),
+      rep_txt,
+      substr(x[ok], p + f, n[ok])
+    )
   }
   out
 }

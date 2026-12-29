@@ -180,6 +180,7 @@ public sas_fn_std
 public sas_fn_stderr
 public sas_fn_strip
 public sas_fn_substr
+public sas_fn_substr<-
 public sas_fn_substrn
 public sas_fn_sum
 public sas_fn_symget
@@ -374,7 +375,6 @@ internal sas_rt_step_loop
 internal sas_rt_step_output
 internal sas_rt_step_state
 internal sas_rt_stop_step
-internal sas_rt_substr_assign
 internal sas_rt_symput
 internal sas_rt_symdel
 internal sas_rt_trunc_chars

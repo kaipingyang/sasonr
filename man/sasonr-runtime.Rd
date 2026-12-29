@@ -6,7 +6,6 @@
 \alias{sas_rt_put_named}
 \alias{sas_rt_select_error}
 \alias{sas_rt_stop_step}
-\alias{sas_rt_substr_assign}
 \title{Runtime helpers used by translated code}
 \description{
 Translated R code calls these helpers to apply SAS value semantics

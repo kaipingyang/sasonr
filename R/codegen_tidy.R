@@ -2913,13 +2913,13 @@ gen_vec_stmt <- function(s, guard, cx) {
         "mutate",
         guarded_assign_item(v, guard, cx, function() {
           cg_call(
-            "sas_rt_substr_assign",
+            "sas_fn_substr<-",
             c(
               list(
                 rlang::sym(v),
                 gen_lang(s$pos, cx),
                 if (!is.null(s$len)) gen_lang(s$len, cx),
-                gen_lang(s$value, cx)
+                value = gen_lang(s$value, cx)
               ),
               cg_at(s$line, s$col)
             )
@@ -4263,16 +4263,14 @@ gen_row_stmt1 <- function(s, cx) {
     },
     substr_assign = {
       ref <- var_lang(s$var, cx)
-      list(assign_lang(
-        ref,
-        cg_call(
-          "sas_rt_substr_assign",
-          c(
-            list(ref, g(s$pos), if (is.null(s$len)) NULL else g(s$len), g(s$value)),
-            cg_at(s$line, s$col)
-          )
+      lhs <- cg_call(
+        "sas_fn_substr",
+        c(
+          list(ref, g(s$pos), if (is.null(s$len)) NULL else g(s$len)),
+          cg_at(s$line, s$col)
         )
-      ))
+      )
+      list(assign_lang(lhs, g(s$value)))
     },
     "if" = {
       rc <- row_cond(sc_cond(s$cond), cx)

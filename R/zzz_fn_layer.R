@@ -598,6 +598,11 @@ fn_layer_wrapper <- new.env(parent = emptyenv())
 local({
   ns <- topenv()
   for (fn in ls(ns, pattern = "^sas_fn_")) {
+    # a replacement function (`sas_fn_substr<-`) is not a SAS function call
+    # and takes a value argument; it calls the value layer directly
+    if (endsWith(fn, "<-")) {
+      next
+    }
     name <- sub("^sas_fn_", "", fn)
     impl <- get(fn, envir = ns)
     fml <- names(formals(impl))

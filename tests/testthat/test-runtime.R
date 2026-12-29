@@ -222,6 +222,20 @@ test_that("left-hand SUBSTR replaces part of a variable (SAS semantics)", {
   expect_equal(res3$work$d$e, 1)
   expect_true(any(grepl("Invalid second argument to function SUBSTR", msgs(res3))))
 })
+
+test_that("sas_fn_substr<- replaces vector elements and pads or cuts the value", {
+  x <- c("abcdef", "abcdef", "abcdef", "abc")
+  expect_identical(
+    `sas_fn_substr<-`(x, c(2, 5, 8, 1), c(2, 2, 1, 2), value = c("XY", "WXYZ", "Z", "Q")),
+    c("aXYdef", "abcdWX", "abcdef", "Q c")
+  )
+  expect_identical(`sas_fn_substr<-`("abcdef", 5, value = "WXYZ"), "abcdWX")
+  # a missing length replaces to the end
+  expect_identical(
+    `sas_fn_substr<-`("abcdef", 2, NA_real_, value = "XY"),
+    "aXY   "
+  )
+})
 test_that("SUBSTR assignment to an undeclared variable fails loud", {
   expect_error(
     sas_run("data d; substr(t,2,2)='XY'; run;", on_error = "abort"),
