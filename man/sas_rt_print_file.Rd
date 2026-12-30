@@ -4,7 +4,11 @@
 \alias{sas_rt_print_file}
 \title{Write the PUT output of a step to the print file (FILE PRINT)}
 \usage{
-sas_rt_print_file(lines, titles, settings)
+sas_rt_print_file(lines, titles, settings, sink)
+}
+\arguments{
+\item{sink}{Callback that records the number of written lines (the engine
+passes \code{\link[=sas_rt_print_n]{sas_rt_print_n()}}).}
 }
 \description{
 The lines of the step become pages of the listing: each page holds the

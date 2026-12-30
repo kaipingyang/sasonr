@@ -55,6 +55,19 @@ rt_reset <- function(rt = rt_diag()) {
   invisible()
 }
 
+#' Record the number of lines FILE PRINT wrote
+#'
+#' The callback [sas_rt_print_file()] uses for the line count; generated code
+#' passes this function.
+#' @param n The number of lines written to file PRINT.
+#' @export
+#' @keywords internal
+sas_rt_print_n <- function(n) {
+  rt <- rt_diag()
+  rt$print_n <- n
+  invisible(n)
+}
+
 # The engine's implementation of the diagnostics sink of the function layer
 # (fn_sink.R): the records go to the run-time state of the bound session
 # (rt_diag()) and its log places.  Installed by sas_rt_active() (session.R)
