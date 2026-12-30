@@ -4,7 +4,7 @@
 \alias{sas_sql_listing}
 \title{PROC SQL report for a query result (as written to the listing)}
 \usage{
-sas_sql_listing(rel, titles = character(), number = FALSE)
+sas_sql_listing(rel, titles = character(), number = FALSE, options = list())
 }
 \description{
 PROC SQL report for a query result (as written to the listing)

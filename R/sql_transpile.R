@@ -313,7 +313,7 @@ sqt_table <- function(src, eng, line) {
       # found while the statement is read: no syntax-check mode at QUIT;
       # SQLOBS 0 and SQLRC 8 (engine_step_error())
       sasonr_abort(
-        paste0("Runtime error: ", ds_missing_text(name)),
+        paste0("Runtime error: ", sql_ds_missing_text(name)),
         "sasonr_runtime_error",
         line,
         sql_timing = "syntax",
@@ -1304,7 +1304,7 @@ sqt_subq_once <- function(eng, rel, c, line) {
     sprintf("SET VARIABLE %s = (SELECT {%s} FROM (%s) _sq)", var, fields, rel$sql),
     line
   )
-  env_append_vec(sqt_state(eng), "vars", var)
+  sql_env_append_vec(sqt_state(eng), "vars", var)
   g <- sprintf("getvariable('%s')", var)
   if (c$type == "char") {
     x <- list(

@@ -364,7 +364,8 @@ test_that("NORMAL= fails loud under strict mode: PROBIT has no precision level",
   )
   local_mocked_bindings(
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
-    proc_stat_precision = function(proc, stat, condition = "default") "E2"
+    proc_stat_precision = function(proc, stat, condition = "default") "E2",
+    .package = "sasonr.functions"
   )
   withr::local_options(sasonr.strict = TRUE)
   expect_error(
