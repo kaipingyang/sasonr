@@ -12,22 +12,25 @@ html_escape <- function(x) {
   gsub("\"", "&quot;", x, fixed = TRUE)
 }
 
-# The display text of value `v` of column `col` (one row of the `cols` tibble).
-ods_cell_text <- function(v, col) {
+# The display text of value `v` of column `col` (one row of the `cols` tibble):
+# class values are formatted here; statistical columns carry their preformatted
+# text (FREQ and MEANS put it into the render-table cells).
+ods_cell_text <- function(v, col, i) {
   if (identical(col$role, "class")) {
     return(proc_value_text(v, col$info[[1]]))
   }
   f <- col$format[[1]]
-  switch(
-    f$engine %||% "",
-    count = if (is.na(v)) "." else sprintf("%.0f", v),
-    means = means_stat_text(
-      f$stat,
-      v,
-      list(fw = f$fw, maxdec = f$maxdec, alpha = f$alpha, freq = if (isTRUE(f$freq)) TRUE)
-    ),
-    rlang::abort(paste0("No display engine for column ", col$name), class = "sasonr_internal_error")
-  )
+  txt <- f$text
+  if (is.null(txt)) {
+    rlang::abort(paste0("No display text for column ", col$name), class = "sasonr_internal_error")
+  }
+  txt[[i]]
+}
+
+# The preformatted display text of row `i` of column `nm` of an ODS table.
+ods_text_at <- function(tb, nm, i) {
+  cols <- attr(tb, "cols", exact = TRUE)
+  ods_cell_text(tb[[nm]][i], cols[match(nm, cols$name), , drop = FALSE], i)
 }
 
 # One <td>/<th>: `values` of length one is a plain cell, more values are
@@ -153,15 +156,8 @@ html_freq_oneway <- function(tb) {
     CumFrequency = "Cumulative Frequency",
     CumPercent = "Cumulative Percent"
   )
-  fmt <- function(nm, v) {
-    if (nm %in% c("Frequency", "CumFrequency")) {
-      (if (is.na(v)) "." else freq_num(v))
-    } else {
-      freq_pct(v)
-    }
-  }
   body <- lapply(seq_len(nrow(tb)), function(i) {
-    c(a$text[i], vapply(shown, function(nm) fmt(nm, tb[[nm]][i]), ""))
+    c(a$text[i], vapply(shown, function(nm) ods_text_at(tb, nm, i), ""))
   })
   html_freq_table(tb, c(a$disp, unname(labs[shown])), body)
 }
@@ -186,7 +182,7 @@ html_freq_crosstab <- function(tb) {
   }
   nr <- a$nr
   nc <- a$nc
-  at <- function(r, cc, s) {
+  at_txt <- function(s, r, cc) {
     i <- if (!is.na(r) && !is.na(cc)) {
       (r - 1L) * (nc + 1L) + cc
     } else if (!is.na(r)) {
@@ -194,9 +190,8 @@ html_freq_crosstab <- function(tb) {
     } else {
       nr * (nc + 1L) + (if (is.na(cc)) nc + 1L else cc)
     }
-    tb[[stat_cols[[s]]]][i]
+    ods_text_at(tb, stat_cols[[s]], i)
   }
-  txt <- function(s, v) if (s == "freq") freq_num(v) else freq_pct(v)
   legend <- render_html_grid(
     list(list(
       r0 = 1L,
@@ -274,7 +269,7 @@ html_freq_crosstab <- function(tb) {
       add(
         3L + sr + r,
         cc + 1L,
-        vapply(shown, function(s) txt(s, at(r, cc, s)), ""),
+        vapply(shown, function(s) at_txt(s, r, cc), ""),
         "data",
         "r t"
       )
@@ -282,7 +277,7 @@ html_freq_crosstab <- function(tb) {
     add(
       3L + sr + r,
       nc + 2L,
-      vapply(shown, function(s) if (s %in% tot_stats) txt(s, at(r, NA, s)) else "", ""),
+      vapply(shown, function(s) if (s %in% tot_stats) at_txt(s, r, NA) else "", ""),
       "data",
       "r t"
     )
@@ -292,7 +287,7 @@ html_freq_crosstab <- function(tb) {
     add(
       4L + sr + nr,
       cc + 1L,
-      vapply(tot_stats, function(s) txt(s, at(NA, cc, s)), ""),
+      vapply(tot_stats, function(s) at_txt(s, NA, cc), ""),
       "data",
       "r t"
     )
@@ -300,7 +295,7 @@ html_freq_crosstab <- function(tb) {
   add(
     4L + sr + nr,
     nc + 2L,
-    vapply(tot_stats, function(s) txt(s, at(NA, NA, s)), ""),
+    vapply(tot_stats, function(s) at_txt(s, NA, NA), ""),
     "data",
     "r t"
   )
@@ -329,11 +324,10 @@ html_freq_list <- function(tb) {
     CumPercent = "Cumulative Percent"
   )
   shown <- names(stats)[!cols$hidden[match(names(stats), cols$name)]]
-  fmt <- function(nm, v) if (nm %in% c("Frequency", "CumFrequency")) freq_num(v) else freq_pct(v)
   body <- lapply(seq_len(nrow(tb)), function(i) {
     c(
       vapply(seq_len(a$k), function(j) a$text[[j]][i], ""),
-      vapply(shown, function(nm) fmt(nm, tb[[nm]][i]), "")
+      vapply(shown, function(nm) ods_text_at(tb, nm, i), "")
     )
   })
   html_freq_table(tb, c(a$disp, unname(stats[shown])), body, nkey = a$k)
@@ -452,7 +446,7 @@ html_freq_fisher_table <- function(tb) {
     abort_unsupported("the HTML output of Fisher's exact test for a table that is not 2x2")
   }
   val <- function(i) {
-    if (identical(tb$Name[i], "FISHER_F")) freq_num(tb$Value[i]) else html_pv(tb$Value[i])
+    if (identical(tb$Name[i], "FISHER_F")) ods_text_at(tb, "Value", i) else html_pv(tb$Value[i])
   }
   rows <- lapply(1:5, function(i) list(hc(tb$Label[i]), hc(val(i))))
   html_freq_rows(
@@ -652,7 +646,7 @@ html_freq_binomial <- function(tb) {
       }
       html_freq_rows(
         "Binomial Proportion Test",
-        list(list(hc(paste0("Test of H0: Proportion = ", freq_num(a$p0)), 2L))),
+        list(list(hc(paste0("Test of H0: Proportion = ", a$p0_text), 2L))),
         body
       )
     }
@@ -932,7 +926,7 @@ render_html <- function(table) {
     function(r) {
       ctext <- vapply(
         leaves$columns[leaves$role == "class"],
-        function(nm) ods_cell_text(table[[nm]][r], col_of(nm)),
+        function(nm) ods_cell_text(table[[nm]][r], col_of(nm), r),
         ""
       )
       same <- if (is.null(prev)) rep(FALSE, length(ctext)) else cumprod(ctext == prev) == 1
@@ -963,7 +957,7 @@ render_html <- function(table) {
             {
               text <- vapply(
                 h$columns[[1]],
-                function(nm) ods_cell_text(table[[nm]][r], col_of(nm)),
+                function(nm) ods_cell_text(table[[nm]][r], col_of(nm), r),
                 ""
               )
               if (identical(h$columns[[1]], "NObs")) {
