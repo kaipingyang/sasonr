@@ -4864,7 +4864,7 @@ partial_step_meta <- function(step, meta) {
     if (!u$ok) {
       next
     }
-    meta[[nm]] <- layout_meta(layout_partial_materialize(l, u$expect))
+    meta[[nm]] <- descriptor_meta(layout_partial_materialize(l, u$expect))
     n_part <- n_part + 1L
     expect_parts[[n_part]] <- u$expect
     data_parts[[n_part]] <- nm

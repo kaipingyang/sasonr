@@ -291,17 +291,6 @@ df_attrs_set <- function(df, a) {
   df
 }
 
-#' The default length of a column that carries none
-#'
-#' Character: the longest value in bytes (UTF-8), missing values ignored, at
-#' least 1 (zero rows or all missing give 1). Numbers: 8. A column without
-#' metadata has no format, informat or label. A sasonr convention: an R
-#' column has no declared length.
-#' @noRd
-meta_default <- function(x) {
-  if (is.character(x)) max(1L, chr_bytes_set(x), na.rm = TRUE) else 8L
-}
-
 #' Write a member's metadata onto its columns and the data frame
 #'
 #' @param df The member as stored in WORK (lower-case names, `m$vars`).
@@ -358,7 +347,7 @@ meta_to_columns <- function(df, m, unordered = FALSE) {
 #' Read a member's metadata from its columns and the data frame
 #'
 #' The inverse of meta_to_columns(): `vars` = lower-case names, `disp` = the
-#' names, the column attributes per column (defaults from meta_default() for
+#' names, the column attributes per column (defaults from descriptor_default() for
 #' what a column does not carry), the data-frame attributes. Values are not
 #' changed or checked here (the type table of prepare_work() runs first);
 #' the row-order flag is read with df_attrs_get().
@@ -379,7 +368,7 @@ meta_from_columns <- function(df) {
       )
     }
     type[j] <- list(t)
-    len[j] <- list(a$length %||% (if (t == "char") meta_default(as.character(x)) else 8L))
+    len[j] <- list(a$length %||% (if (t == "char") descriptor_default(as.character(x)) else 8L))
     formats[j] <- list(a$format)
     informats[j] <- list(a$informat)
     labels[j] <- list(a$label)

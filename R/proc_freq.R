@@ -972,8 +972,8 @@ freq_form_outputs <- function(spec) {
   lay <- proc_plan(freq_ir_of(spec), layout_of_info(spec$info))
   meta <- list()
   for (nm in names(lay)) {
-    if (layout_known(lay[[nm]])) {
-      meta[[nm]] <- layout_meta(lay[[nm]])
+    if (descriptor_known(lay[[nm]])) {
+      meta[[nm]] <- descriptor_meta(lay[[nm]])
     }
   }
   list(names = unique(outs), meta = meta, warnings = character())

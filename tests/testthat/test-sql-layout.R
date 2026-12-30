@@ -108,14 +108,14 @@ test_that("proc_plan() of a CREATE TABLE IR is undetermined without input layout
   ir <- sql_create_ir(table = "t", query = stmt$query, line = 1)
   p <- proc_plan(ir, list())
   expect_true(S7::S7_inherits(p$t, sas_layout_undetermined))
-  lay <- layout_from_meta(list(
+  lay <- descriptor_from_meta(list(
     vars = "x",
     type = list(x = "num"),
     len = list(x = 8L),
     disp = list(x = "X")
   ))
   p <- proc_plan(ir, list(v = lay))
-  expect_true(layout_known(p$t))
+  expect_true(descriptor_known(p$t))
   expect_identical(p$t@disp, "X")
 })
 
@@ -123,7 +123,7 @@ test_that("a CREATE TABLE whose plan differs from the table made fails loud", {
   local_mocked_bindings(
     sql_create_plan_of = function(eng, st, header = FALSE) {
       list(
-        layout = sas_layout(
+        layout = sas_descriptor(
           names = "x",
           disp = "x",
           types = "num",

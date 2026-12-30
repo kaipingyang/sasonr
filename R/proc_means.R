@@ -498,7 +498,7 @@ means_form_outputs <- function(spec) {
   # will have
   ir <- means_ir_of(spec)
   lay <- proc_plan(ir, layout_of_info(spec$info))
-  static_meta <- lapply(seq_along(outputs), function(k) layout_meta(lay[[k]]))
+  static_meta <- lapply(seq_along(outputs), function(k) descriptor_meta(lay[[k]]))
   names(static_meta) <- outs
   # the WARNINGs of KEEP=/DROP=/RENAME= on the OUTPUT data sets
   warns <- vctrs::list_unchop(

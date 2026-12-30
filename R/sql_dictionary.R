@@ -108,43 +108,69 @@ sql_dict_name <- function(libref, name) {
   NULL
 }
 
-# The WORK members: list(name, type DATA/VIEW, meta, nobs).
-sql_dict_members <- function(eng) {
-  s <- eng$session
-  out <- list()
-  for (nm in work_members(s)) {
-    d <- get(nm, envir = s$work)
-    m <- s$meta[[nm]]
-    if (is.null(m)) {
-      rlang::abort(
-        paste0("DICTIONARY: WORK.", toupper(nm), " has no metadata"),
-        class = "sasonr_internal_error"
-      )
+# Table lookup --------------------------------------------------------------------
+
+# The member metadata of `tables`, a data frame with one row per member:
+# libname, memname, memtype, nobs, memlabel, typemem and a list column
+# `descriptor` of sas_descriptor objects.  For a lookup function that is its
+# "members" attribute; a named list of data frames is normalised here.
+sql_dict_members <- function(tables) {
+  if (is.function(tables)) {
+    members <- attr(tables, "members", exact = TRUE)
+  } else if (is.list(tables) && !is.data.frame(tables)) {
+    nms <- names(tables)
+    if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
+      rlang::abort("`tables` must name every member.", class = "sasonr_internal_error")
     }
-    out[[nm]] <- list(name = nm, type = "DATA", meta = m, nobs = nrow(d))
+    parts <- strsplit(nms, ".", fixed = TRUE)
+    lib <- vapply(parts, function(p) if (length(p) > 1L) p[1] else "WORK", "")
+    mem <- vapply(
+      parts,
+      function(p) if (length(p) > 1L) paste(p[-1], collapse = ".") else p[1],
+      ""
+    )
+    descs <- lapply(tables, function(df) {
+      if (!is.data.frame(df)) {
+        rlang::abort("`tables` must hold data frames.", class = "sasonr_internal_error")
+      }
+      descriptor_from_meta(descriptor_from_df(df))
+    })
+    members <- tibble::tibble(
+      libname = toupper(lib),
+      memname = toupper(mem),
+      memtype = rep("DATA", length(nms)),
+      nobs = vapply(tables, nrow, 1L),
+      memlabel = vapply(tables, function(df) attr(df, "label", exact = TRUE) %||% "", ""),
+      typemem = vapply(tables, function(df) attr(df, "sasonr.typemem", exact = TRUE) %||% "", ""),
+      descriptor = descs
+    )
+  } else {
+    rlang::abort(
+      "`tables` must be a named list of data frames or a lookup function.",
+      class = "sasonr_internal_error"
+    )
   }
-  for (nm in names(s$views)) {
-    res <- sql_to_duck(eng, s$views[[nm]], NA_integer_)
-    tb <- sql_rel_to_table(eng, res, NA_integer_)
-    out[[nm]] <- list(name = nm, type = "VIEW", meta = tb$meta, nobs = NA_real_)
+  need <- c("libname", "memname", "memtype", "nobs", "memlabel", "typemem", "descriptor")
+  if (!is.data.frame(members) || !all(need %in% names(members))) {
+    rlang::abort(
+      "the member metadata of `tables` must have libname, memname, memtype, nobs, memlabel, typemem and descriptor",
+      class = "sasonr_internal_error"
+    )
   }
-  out[order(toupper(names(out)), method = "radix")]
+  members
 }
 
-sql_dict_fmt <- function(f) if (is.null(f)) "" else toupper(f$text %||% "")
-
-sql_dict_data <- function(eng, kind, line) {
-  if (!kind %in% names(sql_dict_cols)) {
-    abort_unsupported(paste0("DICTIONARY.", toupper(kind)), line)
+# One member's descriptor: a sas_descriptor, or the metadata list form
+# converted to one (the named-list normal form uses descriptor_from_df()).
+sql_dict_descriptor <- function(desc, libname, memname) {
+  if (descriptor_known(desc)) {
+    return(desc)
   }
-  mem <- sql_dict_members(eng)
-  rows <- list()
-  for (m in mem) {
-    me <- m$meta
-    vars <- me$vars
+  if (is.list(desc) && !is.null(desc$vars)) {
+    vars <- desc$vars
     miss <- vars[vapply(
       vars,
-      function(v) is.null(me$type[[v]]) || is.null(me$len[[v]]) || is.na(me$len[[v]]),
+      function(v) is.null(desc$type[[v]]) || is.null(desc$len[[v]]) || is.na(desc$len[[v]]),
       logical(1)
     )]
     if (length(miss)) {
@@ -152,58 +178,125 @@ sql_dict_data <- function(eng, kind, line) {
         paste0(
           "DICTIONARY: variable ",
           miss[1],
-          " of WORK.",
-          toupper(m$name),
+          " of ",
+          toupper(libname),
+          ".",
+          toupper(memname),
           " has no type or length"
         ),
         class = "sasonr_internal_error"
       )
     }
-    type <- vapply(vars, function(v) me$type[[v]], "")
-    len <- vapply(vars, function(v) as.numeric(me$len[[v]]), 1)
-    if (kind == "columns") {
-      num <- type == "num"
+    return(descriptor_from_meta(desc))
+  }
+  rlang::abort(
+    paste0("DICTIONARY: ", toupper(libname), ".", toupper(memname), " has no metadata"),
+    class = "sasonr_internal_error"
+  )
+}
+
+sql_dict_fmt <- function(f) if (is.null(f)) "" else toupper(f$text %||% "")
+
+# The metadata of a dictionary table, from its column specification.
+sql_dict_meta <- function(kind) {
+  spec <- sql_dict_cols[[kind]]
+  n <- length(spec)
+  desc <- sas_descriptor(
+    names = vapply(spec, `[`, "", 1L),
+    disp = vapply(spec, `[`, "", 1L),
+    types = vapply(spec, function(c) if (c[2] == "char") "char" else "num", ""),
+    lengths = as.integer(vapply(spec, function(c) as.integer(c[3]), 1L)),
+    formats = rep(list(NULL), n),
+    informats = rep(list(NULL), n),
+    labels = lapply(spec, `[`, 4L),
+    sortedby = NULL
+  )
+  descriptor_meta(desc)
+}
+
+# DICTIONARY.TABLES / COLUMNS from the member metadata of `tables`; no
+# session and no WORK access.
+sql_dictionary <- function(tables, which) {
+  if (!is.character(which) || length(which) != 1L || is.na(which)) {
+    rlang::abort("`which` must be one dictionary table name.", class = "sasonr_error")
+  }
+  kind <- tolower(which)
+  if (!kind %in% names(sql_dict_cols)) {
+    abort_unsupported(paste0("DICTIONARY.", toupper(kind)))
+  }
+  members <- sql_dict_members(tables)
+  ord <- order(toupper(members$memname), method = "radix")
+  members <- members[ord, , drop = FALSE]
+  descs <- lapply(seq_len(nrow(members)), function(i) {
+    sql_dict_descriptor(
+      members$descriptor[[i]],
+      toupper(members$libname[[i]]),
+      toupper(members$memname[[i]])
+    )
+  })
+  if (kind == "columns") {
+    total <- sum(vapply(descs, function(d) length(d@names), integer(1)))
+    rows <- vector("list", total)
+    k <- 0L
+    for (i in seq_len(nrow(members))) {
+      libname <- toupper(members$libname[[i]])
+      memname <- toupper(members$memname[[i]])
+      memtype <- toupper(members$memtype[[i]])
+      desc <- descs[[i]]
+      vars <- desc@names
+      types <- desc@types
+      len <- as.numeric(desc@lengths)
+      num <- types == "num"
       npos <- numeric(length(vars))
       npos[num] <- c(0, cumsum(len[num]))[seq_len(sum(num))]
       off <- sum(len[num])
       npos[!num] <- off + c(0, cumsum(len[!num]))[seq_len(sum(!num))]
-      sb <- me[["sortedby", exact = TRUE]]$vars
+      sb <- desc@sortedby$vars
       for (j in seq_along(vars)) {
         v <- vars[j]
-        rows[[length(rows) + 1L]] <- list(
-          libname = "WORK",
-          memname = toupper(m$name),
-          memtype = m$type,
-          name = me$disp[[v]] %||% v,
-          type = type[[j]],
+        k <- k + 1L
+        rows[[k]] <- list(
+          libname = libname,
+          memname = memname,
+          memtype = memtype,
+          name = desc@disp[[j]] %||% v,
+          type = types[[j]],
           length = len[[j]],
           npos = npos[j],
           varnum = j,
-          label = me$labels[[v]] %||% "",
-          format = sql_dict_fmt(me$formats[[v]]),
-          informat = sql_dict_fmt(me$informats[[v]]),
+          label = desc@labels[[j]] %||% "",
+          format = sql_dict_fmt(desc@formats[[j]]),
+          informat = sql_dict_fmt(desc@informats[[j]]),
           idxusage = "",
           sortedby = if (v %in% sb) match(v, sb) else 0,
-          xtype = type[[j]],
+          xtype = types[[j]],
           notnull = "no",
           precision = 0,
           scale = NA_real_,
           transcode = "yes"
         )
       }
-    } else {
-      rows[[length(rows) + 1L]] <- list(
-        libname = "WORK",
-        memname = toupper(m$name),
-        memtype = m$type,
-        memlabel = me$memlabel %||% "",
-        typemem = me$typemem %||% "",
-        nobs = m$nobs,
-        nlobs = m$nobs,
-        nvar = length(vars),
-        num_character = sum(type == "char"),
-        num_numeric = sum(type == "num"),
-        delobs = if (m$type == "VIEW") NA_real_ else 0
+    }
+  } else {
+    rows <- vector("list", nrow(members))
+    for (i in seq_len(nrow(members))) {
+      libname <- toupper(members$libname[[i]])
+      memname <- toupper(members$memname[[i]])
+      memtype <- toupper(members$memtype[[i]])
+      desc <- descs[[i]]
+      types <- desc@types
+      rows[[i]] <- list(
+        libname = libname,
+        memname = memname,
+        memtype = memtype,
+        memlabel = members$memlabel[[i]] %||% "",
+        typemem = members$typemem[[i]] %||% "",
+        nobs = as.numeric(members$nobs[[i]]),
+        nlobs = as.numeric(members$nobs[[i]]),
+        nvar = length(desc@names),
+        num_character = sum(types == "char"),
+        num_numeric = sum(types == "num"),
+        delobs = if (identical(memtype, "VIEW")) NA_real_ else 0
       )
     }
   }
@@ -213,11 +306,14 @@ sql_dict_data <- function(eng, kind, line) {
     if (c[2] == "char") vapply(v, as.character, "") else vapply(v, as.numeric, 1)
   })
   names(cols) <- vapply(spec, `[`, "", 1L)
-  d <- tibble::as_tibble(cols, .rows = length(rows))
-  m <- proc_out_meta(lapply(spec, function(c) {
-    list(name = c[1], disp = c[1], char = c[2] == "char", len = as.integer(c[3]), label = c[4])
-  }))
-  list(data = d, meta = m)
+  tibble::as_tibble(cols, .rows = length(rows))
+}
+
+sql_dict_data <- function(tables, kind, line) {
+  if (!kind %in% names(sql_dict_cols)) {
+    abort_unsupported(paste0("DICTIONARY.", toupper(kind)), line)
+  }
+  list(data = sql_dictionary(tables, kind), meta = sql_dict_meta(kind))
 }
 
 # A query that reads a dictionary table: its WHERE must have a conjunct

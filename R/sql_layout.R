@@ -31,7 +31,7 @@ sql_create_ir <- S7::new_class(
   )
 )
 
-# The layout of the table: list(<table> = sas_layout or
+# The layout of the table: list(<table> = sas_descriptor or
 # sas_layout_undetermined).  `input_layout`: the layouts of the tables the
 # query reads, named as in the query (sql_layout_refs()); a table without
 # one makes the layout undetermined.
@@ -63,7 +63,7 @@ sql_create_plan <- function(q, inputs) {
   if (!identical(sb, "unknown")) {
     m$sortedby <- sb
   }
-  lay <- tryCatch(layout_from_meta(m), error = function(e) NULL)
+  lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
   if (is.null(lay)) {
     return(und("the layout of the PROC SQL result is not valid"))
   }
@@ -198,7 +198,7 @@ sql_layout_table <- function(src, inputs, ids) {
   }
   lay <- inputs[[name]]
   o <- src$options
-  if (!layout_known(lay) || !is.null(o$in_var)) {
+  if (!descriptor_known(lay) || !is.null(o$in_var)) {
     return(NULL)
   }
   plan <- ds_in_plan(lay@names, o, name, src$line, sql = TRUE)
@@ -241,7 +241,7 @@ sql_layout_inputs <- function(eng, q, header = FALSE) {
     if (is.null(m)) {
       next
     }
-    lay <- tryCatch(layout_from_meta(m), error = function(e) NULL)
+    lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
     if (!is.null(lay)) out[[nm]] <- lay
   }
   out
@@ -275,8 +275,8 @@ sql_layout_stmt <- function(eng, st) {
       forget(st$table)
       if (is.null(st$target)) {
         p <- sql_create_plan_of(eng, st, header = TRUE)
-        if (layout_known(p$layout)) {
-          m <- layout_meta(p$layout)
+        if (descriptor_known(p$layout)) {
+          m <- descriptor_meta(p$layout)
           if (!is.null(m[["sortedby", exact = TRUE]])) {
             m$sort_trust <- TRUE
           }

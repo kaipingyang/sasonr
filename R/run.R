@@ -1,15 +1,6 @@
 # Program drivers: run a SAS program (macro processor -> parser -> executor),
 # or translate it to R code.
 
-meta_from_df <- function(df, disp = names(df)) {
-  vars <- tolower(names(df))
-  type <- lapply(df, function(x) if (is.character(x)) "char" else "num")
-  len <- lapply(df, meta_default)
-  disp <- as.list(disp)
-  names(type) <- names(len) <- names(disp) <- vars
-  list(vars = vars, type = type, len = len, formats = list(), disp = disp)
-}
-
 # Add data frames to a session's WORK library. The metadata comes from the
 # columns (meta_from_columns(): their SAS attributes, defaults where a column
 # carries none) after the stamp rules (work_stamps()); a replaced member is
@@ -316,7 +307,11 @@ work_replace <- function(df, old, old_df, mode, member) {
       )
       next
     }
-    deflen <- if (identical(old$type[[v]], "char")) meta_default(chr_rtrim(old_df[[v]])) else 8L
+    deflen <- if (identical(old$type[[v]], "char")) {
+      descriptor_default(chr_rtrim(old_df[[v]]))
+    } else {
+      8L
+    }
     if (
       !is.null(old$formats[[v]]) ||
         !is.null(old$informats[[v]]) ||

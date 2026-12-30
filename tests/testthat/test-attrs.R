@@ -217,22 +217,22 @@ test_that("T2: data-frame attributes are written and read", {
   )
 })
 
-test_that("T3: meta_default() counts bytes, ignores missing values and gives numbers 8", {
-  expect_identical(meta_default("abc"), 3L)
-  expect_identical(meta_default(c("été", "ab")), 5L)
-  expect_identical(meta_default(c(NA_character_, NA_character_)), 1L)
-  expect_identical(meta_default(character()), 1L)
-  expect_identical(meta_default(c("", "")), 1L)
-  expect_identical(meta_default(c(NA, "abcd")), 4L)
-  expect_identical(meta_default(c(1.5, NA)), 8L)
-  expect_identical(meta_default(1L), 8L)
+test_that("T3: descriptor_default() counts bytes, ignores missing values and gives numbers 8", {
+  expect_identical(descriptor_default("abc"), 3L)
+  expect_identical(descriptor_default(c("été", "ab")), 5L)
+  expect_identical(descriptor_default(c(NA_character_, NA_character_)), 1L)
+  expect_identical(descriptor_default(character()), 1L)
+  expect_identical(descriptor_default(c("", "")), 1L)
+  expect_identical(descriptor_default(c(NA, "abcd")), 4L)
+  expect_identical(descriptor_default(c(1.5, NA)), 8L)
+  expect_identical(descriptor_default(1L), 8L)
 })
 
-test_that("T3: meta_from_df() lengths equal the earlier inline rule", {
+test_that("T3: descriptor_from_df() lengths equal the earlier inline rule", {
   df <- data.frame(a = c("x", "éé", NA), b = c(1, 2, 3), c = NA_character_)
   old <- lapply(df, function(x) if (is.character(x)) max(1L, chr_bytes(x), na.rm = TRUE) else 8L)
-  expect_identical(unname(meta_from_df(df)$len), unname(old))
-  expect_identical(meta_from_df(df)$len$a, 4L)
+  expect_identical(unname(descriptor_from_df(df)$len), unname(old))
+  expect_identical(descriptor_from_df(df)$len$a, 4L)
 })
 
 test_that("T4: the format text round trip is the identity for every registry format", {

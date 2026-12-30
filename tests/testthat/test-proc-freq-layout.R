@@ -84,7 +84,7 @@ test_that("the PROC FREQ plan leaves data-dependent layouts undetermined", {
   )
   lay <- proc_plan(ir, layout_of_info(info))
   expect_named(lay, c("n3", "t2", "st"))
-  expect_false(any(vapply(lay, layout_known, TRUE)))
+  expect_false(any(vapply(lay, descriptor_known, TRUE)))
   expect_match(lay$n3@reason, "OUTPCT")
   expect_match(lay$t2@reason, "same OUT=")
   expect_match(lay$st@reason, "more than one table request")
