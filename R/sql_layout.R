@@ -228,7 +228,7 @@ sql_layout_table <- function(src, inputs, ids) {
 # permanent library the session holds no metadata for is described by its
 # file's header (sas_translate(), lib_header_meta()).
 sql_layout_inputs <- function(eng, q, header = FALSE) {
-  ses <- eng$session
+  ses <- eng$s
   out <- list()
   for (nm in sql_layout_refs(q)) {
     if (!is.null(ses$views[[nm]])) {
@@ -260,7 +260,7 @@ sql_create_plan_of <- function(eng, st, header = FALSE) {
 # definitions) leaves it without a layout, so that the steps that read it
 # are kept as SAS text.  The metadata planned, by table (list() for none).
 sql_layout_stmt <- function(eng, st) {
-  ses <- eng$session
+  ses <- eng$s
   made <- list()
   forget <- function(t) {
     for (x in t) {
@@ -316,7 +316,7 @@ sql_layout_stmt <- function(eng, st) {
 # sas_translate(): the macro variables a SELECT ... INTO statement sets are
 # known only at run time (mv_rt_read(); spec 20, D12).
 sql_layout_into <- function(eng, into) {
-  ses <- eng$session$macro
+  ses <- eng$s$macro
   for (tg in into) {
     if (isTRUE(tg$open)) {
       ses$rt_prefixes <- union(ses$rt_prefixes, split_trailing_digits(tg$name)$base)

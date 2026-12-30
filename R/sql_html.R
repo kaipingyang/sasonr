@@ -254,7 +254,7 @@ html_base_sql <- function(tb) {
 # file of ODS HTML FILE=, the results page): `res` its result, NULL for a
 # query that selected no rows.
 sql_html_output <- function(eng, res, line) {
-  s <- eng$session
+  s <- eng$s
   if (!isTRUE(s$ods_html)) {
     return(invisible())
   }

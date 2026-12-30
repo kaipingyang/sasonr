@@ -32,8 +32,8 @@ sql_agg_fns <- c(
 )
 
 sql_new_id <- function(eng, prefix = ".c") {
-  eng$session$sql$id <- (eng$session$sql$id %||% 0L) + 1L
-  paste0(prefix, eng$session$sql$id)
+  eng$s$sql$id <- (eng$s$sql$id %||% 0L) + 1L
+  paste0(prefix, eng$s$sql$id)
 }
 
 # A summary function call (one argument, COUNT(*), or DISTINCT).
@@ -136,7 +136,7 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE, q
   ctx$calc_stack <- character()
   ctx$env <- new.env(parent = asNamespace("sasonr"))
   # EXIST() looks up WORK members (codegen: sas_rt_exist(..., work))
-  ctx$env$work <- eng$session$work
+  ctx$env$work <- eng$s$work
   ctx$st <- new_state(list())
   ctx$st$context <- "sql"
   for (c in rel$cols) {
@@ -614,7 +614,7 @@ sql_lower_call <- function(e, ctx) {
 # `acc`: an environment that collects the NOTEs of the evaluation (fields
 # `notes`, `math`) instead of writing them (sql_join_filter()).
 sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
-  rt <- rt_diag()
+  rt <- if (!is.null(ctx$eng) && isTRUE(ctx$eng$pure)) ctx$eng$diag else rt_diag()
   low <- an_expr(low, ctx$st)
   cx <- new_cx("vec", as.list(ctx$st))
   lang <- gen_lang(low, cx)

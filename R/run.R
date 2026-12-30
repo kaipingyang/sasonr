@@ -562,6 +562,9 @@ import_shift <- function(v, shift, what, kind) {
 new_engine <- function(session, level, execute) {
   eng <- new.env(parent = emptyenv())
   eng$session <- session
+  # the SQL execution state (the core adapter aliases the session for now;
+  # an execution of SQL uses its own local state)
+  eng$s <- session
   eng$level <- level
   eng$execute <- execute
   eng$steps <- list()

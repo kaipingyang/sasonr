@@ -505,3 +505,217 @@ sql_200_fixed <- c("cat", "cats", "catt", "catx")
 sql_empty_rel <- function(n = 1L) {
   list(data = tibble::tibble(.rows = n), cols = list(), ordered = TRUE)
 }
+
+# Execute parsed PROC SQL statements on data, without a session (spec 29
+# §5.7.1).  `stmts` is a list of parsed SQL statements, `tables` is the G5
+# lookup (a named list of data frames or a lookup function plus its members
+# metadata), `options` holds the PROC SQL options and the notes/step_notes
+# flags, `settings` the linesize/format settings, `con` the DuckDB handle
+# (connection and registration cache; NULL makes a temporary one).
+#
+# The execution keeps a local WORK store (data, metadata, views, unordered)
+# and returns one sas_sql_result.  It touches no core session state.  When a
+# table is missing or a statement is this implementation's SQL error, the
+# error is an event and execution stops with @status set; the caller decides
+# whether to continue in NOEXEC or raise it.
+sas_sql_execute <- function(
+  stmts,
+  tables,
+  options = list(),
+  settings = NULL,
+  con = NULL
+) {
+  if (!is.list(stmts) || is.data.frame(stmts)) {
+    rlang::abort("`stmts` must be a list of parsed SQL statements.", class = "sasonr_error")
+  }
+  if (!is.list(options)) {
+    rlang::abort("`options` must be a list.", class = "sasonr_error")
+  }
+  if (!is.null(settings) && !inherits(settings, "sasonr_settings")) {
+    rlang::abort("`settings` must be sas_settings() or NULL.", class = "sasonr_error")
+  }
+  if (!is.null(con) && !is.environment(con)) {
+    rlang::abort("`con` must be a DuckDB handle environment or NULL.", class = "sasonr_error")
+  }
+  if (is.null(settings)) {
+    settings <- sas_settings()
+  }
+  members <- sql_dict_members(tables)
+  s <- new.env(parent = emptyenv())
+  s$work <- new.env(parent = emptyenv())
+  s$meta <- list()
+  s$views <- list()
+  s$unordered <- character()
+  s$sql <- con %||% new.env(parent = emptyenv())
+  s$options <- list(
+    yearcutoff = options$yearcutoff %||% 1940L,
+    nosqlremerge = isTRUE(options$nosqlremerge),
+    linesize = settings$linesize %||% options$linesize %||% 132L
+  )
+  temporary_con <- is.null(con)
+  if (temporary_con) {
+    on.exit(sql_duck_close(s$sql, reuse = FALSE), add = TRUE)
+  }
+  # the input lookup, in the key form the SQL code uses
+  if (is.function(tables)) {
+    lookup <- function(key, mem) {
+      d <- tables(key)
+      if (is.null(d)) {
+        d <- tables(tolower(mem))
+      }
+      if (is.null(d)) {
+        d <- tables(mem)
+      }
+      d
+    }
+  } else if (is.list(tables) && !is.data.frame(tables)) {
+    nms <- names(tables)
+    if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
+      rlang::abort("`tables` must name every member.", class = "sasonr_error")
+    }
+    parts <- strsplit(nms, ".", fixed = TRUE)
+    lib <- vapply(parts, function(p) if (length(p) > 1L) p[1] else "WORK", "")
+    mem <- vapply(parts, function(p) if (length(p) > 1L) paste(p[-1], collapse = ".") else p[1], "")
+    keys <- ifelse(toupper(lib) == "WORK", tolower(mem), paste0(tolower(lib), ".", tolower(mem)))
+    map <- stats::setNames(tables, keys)
+    lookup <- function(key, mem) {
+      d <- map[[tolower(key)]]
+      if (is.null(d)) {
+        d <- map[[tolower(mem)]]
+      }
+      d
+    }
+  } else {
+    rlang::abort(
+      "`tables` must be a named list of data frames or a lookup function.",
+      class = "sasonr_error"
+    )
+  }
+  # The local WORK store and its metadata.  SASHELP stays with the current
+  # SASHELP reader until the planning/move work (G8 and the package move);
+  # the WORK, permanent-library and view members of the lookup are loaded.
+  for (i in seq_len(nrow(members))) {
+    lib <- toupper(members$libname[[i]])
+    mem <- as.character(members$memname[[i]])
+    if (identical(lib, "SASHELP")) {
+      next
+    }
+    key <- if (identical(lib, "WORK")) tolower(mem) else paste0(tolower(lib), ".", tolower(mem))
+    desc <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
+    m <- descriptor_meta(desc)
+    ml <- members$memlabel[[i]]
+    if (length(ml) && !is.na(ml) && nzchar(ml)) {
+      m$memlabel <- ml
+    }
+    tp <- members$typemem[[i]]
+    if (length(tp) && !is.na(tp) && nzchar(tp)) {
+      m$typemem <- tp
+    }
+    s$meta[[key]] <- m
+    d <- lookup(key, mem)
+    if (!is.null(d)) {
+      assign(key, tibble::as_tibble(d), envir = s$work)
+    }
+  }
+  eng <- new.env(parent = emptyenv())
+  eng$pure <- TRUE
+  eng$s <- s
+  eng$tables <- tables
+  eng$tables_lookup <- function() eng$tables
+  eng$sql_opts <- options[setdiff(names(options), c("notes", "step_notes", "linesize", "state"))]
+  eng$notes <- !identical(options$notes, FALSE)
+  eng$step_notes <- !identical(options$step_notes, FALSE)
+  eng$sql_mono_carry <- isTRUE(options$state$mono_carry %||% options$mono_carry)
+  eng$sql_events <- list()
+  eng$into <- stats::setNames(character(), character())
+  eng$counts <- rep(NA_real_, length(stmts))
+  eng$ods <- list()
+  eng$views <- list()
+  eng$removed <- character()
+  eng$last <- NULL
+  eng$changed <- list()
+  eng$status <- "ok"
+  eng$stmt_no <- 0L
+  eng$sql_line <- 1L
+  eng$diag <- local({
+    d <- new.env(parent = emptyenv())
+    d$err <- FALSE
+    d$notes <- character()
+    d$event_buf <- list()
+    d$event_n <- 0L
+    d$event_cap <- 0L
+    d$places <- list()
+    d$cat_warn <- list()
+    d$stop_step <- FALSE
+    d$prx <- list()
+    d$prx_cache <- list()
+    d
+  })
+  for (i in seq_along(stmts)) {
+    st <- stmts[[i]]
+    eng$stmt_no <- i
+    eng$sql_line <- as.integer(st$line %||% 1L)
+    err <- tryCatch(
+      {
+        engine_sql(eng, st)
+        NULL
+      },
+      sasonr_syntax_error = function(e) e,
+      sasonr_runtime_error = function(e) e
+    )
+    if (!is.null(err)) {
+      kind <- if (isTRUE(err$sql_missing)) {
+        "missing_table"
+      } else if (inherits(err, "sasonr_syntax_error")) {
+        "syntax"
+      } else if (inherits(err, "sasonr_runtime_error")) {
+        "runtime"
+      } else {
+        "unclassified"
+      }
+      eng$status <- kind
+      sql_event_add(
+        eng,
+        id = "error",
+        level = "error",
+        text = conditionMessage(err),
+        line = err$sas_line %||% eng$sql_line
+      )
+      if (identical(kind, "missing_table")) {
+        eng$into[["sqlobs"]] <- "0"
+        eng$into[["sqlrc"]] <- "8"
+        eng$counts[[i]] <- 0
+      }
+      break
+    }
+  }
+  tables_out <- list()
+  descriptors_out <- list()
+  if (length(eng$changed)) {
+    for (nm in names(eng$changed)) {
+      if (!exists(nm, envir = s$work, inherits = FALSE)) {
+        next
+      }
+      d <- get(nm, envir = s$work, inherits = FALSE)
+      m <- s$meta[[nm]]
+      if (is.null(m)) {
+        next
+      }
+      tables_out[[nm]] <- tibble::as_tibble(d)
+      descriptors_out[[nm]] <- descriptor_from_meta(m)
+    }
+  }
+  new_sas_sql_result(
+    tables = tables_out,
+    descriptors = descriptors_out,
+    ods = eng$ods,
+    events = sql_event_data(eng$sql_events),
+    into = eng$into,
+    counts = eng$counts,
+    status = eng$status,
+    removed = eng$removed,
+    views = eng$views,
+    last = eng$last,
+    state = list(options = eng$sql_opts, mono_carry = isTRUE(eng$sql_mono_carry))
+  )
+}
