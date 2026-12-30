@@ -1234,7 +1234,18 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     if (low %in% c("put", "input")) {
       # the first argument is an SQL expression (columns, table.column)
       advance(p, 2L)
-      return(parse_put_input_call(p, low, line, col, arg_parser = function(p) parse_sql_expr(p)))
+      arg <- parse_sql_expr(p)
+      f <- parse_put_input_format(p, low, line)
+      return(list(
+        node = "call",
+        name = low,
+        args = list(arg),
+        fmt = f$fmt,
+        qq = f$qq,
+        align = f$align,
+        line = line,
+        col = col
+      ))
     }
     return(parse_sql_call(p))
   }

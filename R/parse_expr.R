@@ -633,51 +633,17 @@ parse_array_ref <- function(p) {
 }
 
 # PUT(x, format [-l|-r|-c]) and INPUT(s, [?|??] informat): the second argument
-# is a format, not an expression.
+# is a format, not an expression (parse_put_input_format() of sasonr.lang).
 parse_put_input_call <- function(p, name, line, col, arg_parser = parse_expr) {
   arg <- arg_parser(p)
-  # PUT(x) / INPUT(s): the parser expects an operator at `)` and ignores the
-  # statement
-  if (tk_type(p) == "rparen") {
-    abort_syntax_numbered(
-      "Expecting an arithmetic operator. (ERROR 388-185)",
-      line,
-      tk_col(p),
-      ")",
-      also = "ERROR 76-322: Syntax error, statement will be ignored."
-    )
-  }
-  if (tk_type(p) != "comma") {
-    abort_syntax(paste0("expected ',' and a format in ", toupper(name), "()"), line)
-  }
-  advance(p)
-  qq <- ""
-  if (name == "input" && is_op(p, "?")) {
-    qq <- if (is_op(p, "?", 1L) && tk_adjacent(p, 0L, 1L)) "??" else "?"
-    advance(p, nchar(qq))
-  }
-  if (!is_format_ahead(p) && !(is_op(p, "$") && tk_type(p, 1L) %in% c("num", "dot"))) {
-    abort_syntax(paste0("expected a format in ", toupper(name), "()"), line)
-  }
-  fmt <- parse_format(p)
-  align <- NULL
-  if (
-    name == "put" &&
-      is_op(p, "-") &&
-      tk_type(p, 1L) == "name" &&
-      tk_low(p, 1L) %in% c("l", "r", "c")
-  ) {
-    align <- tk_low(p, 1L)
-    advance(p, 2L)
-  }
-  expect_type(p, "rparen", paste0("')' to close ", toupper(name), "()"))
+  f <- parse_put_input_format(p, name, line)
   list(
     node = "call",
     name = name,
     args = list(arg),
-    fmt = fmt,
-    qq = qq,
-    align = align,
+    fmt = f$fmt,
+    qq = f$qq,
+    align = f$align,
     line = line,
     col = col
   )

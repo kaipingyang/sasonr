@@ -52,3 +52,27 @@ test_that("SAS constants are read by sasonr.lang and valued by the core", {
   )
   expect_error(px("x in ('41'x)"), "expected a IN list value", class = "sasonr_syntax_error")
 })
+
+test_that("the format argument of PUT and INPUT comes from sasonr.lang", {
+  for (f in list(parse_put_input_format, parse_format, is_format_ahead)) {
+    expect_true(from_lang(f))
+  }
+  e <- bare(sas_parse_expr("put(x, 8.2 -l)", where = TRUE))
+  expect_identical(names(e), c("node", "name", "args", "fmt", "qq", "align", "line", "col"))
+  expect_identical(e$fmt, list(name = "", w = 8L, d = 2L, char = FALSE, text = "8.2"))
+  expect_identical(e$align, "l")
+  e <- bare(sas_parse_expr("input(s, ?? $char8.)", where = TRUE))
+  expect_identical(e$qq, "??")
+  expect_null(e$align)
+  expect_identical(e$fmt$text, "$char8.")
+  e <- tryCatch(sas_parse_expr("put(x)", where = TRUE), error = identity)
+  expect_identical(
+    conditionMessage(e),
+    "Syntax error: Expecting an arithmetic operator. (ERROR 388-185) (SAS line 1)"
+  )
+  q <- sas_parse("proc sql; select put(x, 5. -r) from b; quit;")
+  e <- q$steps[[2]]$stmt$query$items[[1]]$expr
+  expect_identical(names(e), c("node", "name", "args", "fmt", "qq", "align", "line", "col"))
+  expect_identical(e$fmt$text, "5.")
+  expect_identical(e$align, "r")
+})
