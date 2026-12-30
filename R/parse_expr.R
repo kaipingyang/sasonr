@@ -1,7 +1,7 @@
 # Pratt (precedence-climbing) expression parser for SAS expressions of the
 # DATA step and of WHERE.  Binding powers, associativity, comparison chains and
 # the rules of conditions and prefix operators come from the operator table of
-# operators.R (shared with the PROC SQL parser, sql_parse.R).
+# sasonr.lang (operators.R there; shared with the PROC SQL parser, sql_parse.R).
 
 # Parser bookkeeping ------------------------------------------------------
 
@@ -414,35 +414,13 @@ parse_prefix_step <- function(p, min_bp = 1L) {
   col <- tk_col(p)
   switch(
     t,
-    num = {
-      advance(p)
-      return(list(
-        node = "num",
-        value = sas_num_literal(v, line),
-        text = v,
-        kind = "num",
-        line = line,
-        col = col
-      ))
-    },
-    str = {
-      advance(p)
-      return(list(node = "str", value = v, line = line, col = col))
-    },
+    num = ,
+    str = ,
     date = ,
     time = ,
-    datetime = {
-      val <- sas_parse_dt_literal(v, t)
-      if (is.na(val)) {
-        abort_syntax(paste0("invalid ", t, " constant '", v, "'"), line)
-      }
-      advance(p)
-      return(list(node = "num", value = val, text = v, kind = t, line = line, col = col))
-    },
-    missing = {
-      advance(p)
-      return(list(node = "missing", code = v, line = line, col = col))
-    },
+    datetime = ,
+    missing = ,
+    hexstr = return(parse_constant_operand(p)),
     str_macro = ,
     macro = ,
     macro_var = abort_unsupported(
@@ -485,6 +463,55 @@ parse_prefix_step <- function(p, min_bp = 1L) {
     expr_missing_operand(p, value_start, operand_of, line, col)
   }
   abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
+}
+
+# A constant operand: parse_sas_constant() (sasonr.lang) reads the token,
+# constant_operand() computes its value.
+parse_constant_operand <- function(p) {
+  dt_value <- dt_constant_value(p)
+  constant_operand(parse_sas_constant(p), dt_value)
+}
+
+# The value of the date, time or datetime constant at the cursor, checked
+# before the token is read (a syntax error when it is invalid); NULL for other
+# tokens.
+dt_constant_value <- function(p) {
+  t <- tk_type(p)
+  if (!t %in% c("date", "time", "datetime")) {
+    return(NULL)
+  }
+  val <- sas_parse_dt_literal(tk_val(p), t)
+  if (is.na(val)) {
+    abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+  }
+  val
+}
+
+# The expression node of a constant read by parse_sas_constant(), with its
+# value (`dt_value`: that of a date, time or datetime constant, from
+# dt_constant_value()).  The operands of the DATA step, WHERE and PROC SQL.
+constant_operand <- function(k, dt_value = NULL) {
+  line <- k$line
+  col <- k$col
+  switch(
+    k$kind,
+    num = list(
+      node = "num",
+      value = sas_num_literal(k$text, line),
+      text = k$text,
+      kind = "num",
+      line = line,
+      col = col
+    ),
+    str = list(node = "str", value = k$text, line = line, col = col),
+    missing = list(node = "missing", code = k$text, line = line, col = col),
+    hexstr = list(
+      node = "str",
+      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
+      line = line
+    ),
+    list(node = "num", value = dt_value, text = k$text, kind = k$kind, line = line, col = col)
+  )
 }
 
 # A semicolon where an operand is expected: the numbered ERRORs of the
@@ -620,51 +647,17 @@ parse_array_ref <- function(p) {
 }
 
 # PUT(x, format [-l|-r|-c]) and INPUT(s, [?|??] informat): the second argument
-# is a format, not an expression.
+# is a format, not an expression (parse_put_input_format() of sasonr.lang).
 parse_put_input_call <- function(p, name, line, col, arg_parser = parse_expr) {
   arg <- arg_parser(p)
-  # PUT(x) / INPUT(s): the parser expects an operator at `)` and ignores the
-  # statement
-  if (tk_type(p) == "rparen") {
-    abort_syntax_numbered(
-      "Expecting an arithmetic operator. (ERROR 388-185)",
-      line,
-      tk_col(p),
-      ")",
-      also = "ERROR 76-322: Syntax error, statement will be ignored."
-    )
-  }
-  if (tk_type(p) != "comma") {
-    abort_syntax(paste0("expected ',' and a format in ", toupper(name), "()"), line)
-  }
-  advance(p)
-  qq <- ""
-  if (name == "input" && is_op(p, "?")) {
-    qq <- if (is_op(p, "?", 1L) && tk_adjacent(p, 0L, 1L)) "??" else "?"
-    advance(p, nchar(qq))
-  }
-  if (!is_format_ahead(p) && !(is_op(p, "$") && tk_type(p, 1L) %in% c("num", "dot"))) {
-    abort_syntax(paste0("expected a format in ", toupper(name), "()"), line)
-  }
-  fmt <- parse_format(p)
-  align <- NULL
-  if (
-    name == "put" &&
-      is_op(p, "-") &&
-      tk_type(p, 1L) == "name" &&
-      tk_low(p, 1L) %in% c("l", "r", "c")
-  ) {
-    align <- tk_low(p, 1L)
-    advance(p, 2L)
-  }
-  expect_type(p, "rparen", paste0("')' to close ", toupper(name), "()"))
+  f <- parse_put_input_format(p, name, line)
   list(
     node = "call",
     name = name,
     args = list(arg),
-    fmt = fmt,
-    qq = qq,
-    align = align,
+    fmt = f$fmt,
+    qq = f$qq,
+    align = f$align,
     line = line,
     col = col
   )
@@ -757,24 +750,23 @@ parse_constant <- function(p, what = "constant") {
     if (tk_type(p) != "num") abort_syntax(paste("expected a number in", what), line)
   }
   t <- tk_type(p)
-  v <- tk_val(p)
-  if (t == "num") {
-    advance(p)
-    return(list(
-      node = "num",
-      value = sign * sas_num_literal(v, line),
-      text = paste0(if (sign < 0) "-", v),
-      kind = "num",
-      line = line
+  # a hexadecimal constant is no constant of these lists
+  k <- if (t != "hexstr") parse_sas_constant(p)
+  if (!is.null(k)) {
+    v <- k$text
+    return(switch(
+      t,
+      num = list(
+        node = "num",
+        value = sign * sas_num_literal(v, line),
+        text = paste0(if (sign < 0) "-", v),
+        kind = "num",
+        line = line
+      ),
+      str = list(node = "str", value = v, line = line),
+      missing = list(node = "missing", code = v, line = line),
+      list(node = "num", value = sas_parse_dt_literal(v, t), text = v, kind = t, line = line)
     ))
-  }
-  if (t == "str") {
-    advance(p)
-    return(list(node = "str", value = v, line = line))
-  }
-  if (t %in% c("date", "time", "datetime")) {
-    advance(p)
-    return(list(node = "num", value = sas_parse_dt_literal(v, t), text = v, kind = t, line = line))
   }
   if (
     t == "dot" &&
@@ -788,9 +780,9 @@ parse_constant <- function(p, what = "constant") {
     advance(p, 2L)
     return(list(node = "missing", code = code, line = line))
   }
-  if (t == "missing" || t == "dot") {
+  if (t == "dot") {
     advance(p)
-    return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
+    return(list(node = "missing", code = ".", line = line))
   }
   abort_syntax(paste0("expected a ", what, " but found ", tok_desc(p)), line)
 }

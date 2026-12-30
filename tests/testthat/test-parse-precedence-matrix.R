@@ -2,7 +2,7 @@
 # Documented source: SAS 9.4, Order of Operation in Compound Expressions
 # (Table 9.7).  Group 1 binds right to left; the other groups bind left to
 # right.  The DATA step IN condition binds tighter than the comparison chain
-# (operators.R), and colon spellings are the same operators with a colon.
+# (operators.R of sasonr.lang), and colon spellings are the same operators with a colon.
 
 px <- function(code) expr_to_sexpr(sas_parse_expr(code))
 
