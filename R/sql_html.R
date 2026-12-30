@@ -29,6 +29,134 @@ sql_html_table <- function(rel, number = FALSE, line = NULL) {
     structure(sql = list(cols = rel$cols, data = rel$data, number = number, line = line))
 }
 
+# One printed SELECT result as an ODS table (G7): the raw result data frame,
+# a cols row per column (the descriptor's type, length, display name, label,
+# format and informat in `info`) and the heading text.  `options` carries the
+# SQL report options: `number` and `linesize` (also the SAS line in `line`,
+# for the shapes that fail loud).  The table identity is that of the current
+# HTML table; titles and footnotes are applied by the destination.
+sql_ods_table <- function(df, descriptor, options = list()) {
+  if (!is.data.frame(df)) {
+    rlang::abort("`df` must be a data frame.", class = "sasonr_error")
+  }
+  if (!descriptor_known(descriptor)) {
+    rlang::abort("`descriptor` must be a sas_descriptor.", class = "sasonr_error")
+  }
+  if (length(descriptor@names) != ncol(df)) {
+    rlang::abort(
+      "`descriptor` must have one variable per column of `df`.",
+      class = "sasonr_error"
+    )
+  }
+  options <- options %||% list()
+  if (!is.list(options)) {
+    rlang::abort("`options` must be a list.", class = "sasonr_error")
+  }
+  number <- isTRUE(options$number %||% options$NUMBER)
+  linesize <- options$linesize %||% options$LINESIZE %||% 132L
+  if (!is.numeric(linesize) || length(linesize) != 1L || is.na(linesize)) {
+    rlang::abort("`options$linesize` must be one number.", class = "sasonr_error")
+  }
+  linesize <- as.integer(linesize)
+  line <- options$line %||% NULL
+  n <- ncol(df)
+  labels <- vapply(seq_len(n), function(j) descriptor@labels[[j]] %||% NA_character_, "")
+  heads <- vapply(
+    seq_len(n),
+    function(j) {
+      label <- descriptor@labels[[j]]
+      if (!is.null(label)) {
+        label
+      } else {
+        disp <- descriptor@disp[[j]]
+        if (is.null(disp)) "" else disp
+      }
+    },
+    ""
+  )
+  infos <- lapply(seq_len(n), function(j) {
+    list(
+      type = descriptor@types[[j]],
+      char = identical(descriptor@types[[j]], "char"),
+      len = as.integer(descriptor@lengths[[j]]),
+      disp = descriptor@disp[[j]],
+      label = descriptor@labels[[j]],
+      fmt = descriptor@formats[[j]],
+      informat = descriptor@informats[[j]]
+    )
+  })
+  cols <- ods_cols(
+    name = names(df),
+    label = labels,
+    format = descriptor@formats,
+    hidden = FALSE,
+    role = "var",
+    var = NA_character_,
+    stat = NA_character_,
+    info = infos
+  )
+  header <- ods_header(
+    level = rep(1L, n),
+    text = as.list(heads),
+    span = rep(1L, n),
+    columns = as.list(names(df)),
+    role = rep("var", n)
+  )
+  tb <- new_sasonr_ods_table(
+    tibble::as_tibble(df),
+    name = "SQL_Results",
+    label = "Query Results",
+    path = "SQL.SQL_Results",
+    proc = "SQL",
+    template = "base.sql",
+    by = NULL,
+    cols = cols,
+    header = header
+  )
+  tb <- validate_sasonr_ods_table(tb)
+  attr(tb, "sql") <- list(number = number, linesize = linesize, line = line)
+  tb
+}
+
+# The query result a renderer reads from an ODS table: the legacy
+# sql_html_table() carries the SQL result in attribute "sql"; a G7 table
+# carries the data, the cols and header and the options in the same attribute.
+sql_table_render_info <- function(tb) {
+  a <- attr(tb, "sql", exact = TRUE)
+  if (is.list(a) && !is.null(a$cols) && !is.null(a$data)) {
+    return(a)
+  }
+  cols <- attr(tb, "cols", exact = TRUE)
+  if (!is.data.frame(cols)) {
+    rlang::abort("the ODS table has no `cols`.", class = "sasonr_internal_error")
+  }
+  n <- nrow(cols)
+  rel_cols <- vector("list", n)
+  for (j in seq_len(n)) {
+    info <- cols$info[[j]] %||% list()
+    label <- cols$label[j]
+    if (is.na(label)) {
+      label <- NULL
+    }
+    rel_cols[[j]] <- list(
+      id = cols$name[j],
+      type = info$type %||% if (isTRUE(info$char)) "char" else "num",
+      len = info$len %||% NA_integer_,
+      disp = info$disp %||% cols$name[j],
+      label = label,
+      format = cols$format[[j]],
+      informat = info$informat
+    )
+  }
+  list(
+    cols = rel_cols,
+    data = tb,
+    number = isTRUE(a$number),
+    line = a$line %||% NULL,
+    linesize = as.integer(a$linesize %||% 132L)
+  )
+}
+
 # The cells of a query result: its headings, whether each column is on the
 # right (numbers) and the text of its values, column by column.  Headings
 # and values the HTML view does not cover fail loud.
@@ -68,7 +196,7 @@ sql_html_cells <- function(a) {
 
 # The HTML table of a query result (template base.sql).
 html_base_sql <- function(tb) {
-  a <- sql_html_cells(attr(tb, "sql", exact = TRUE))
+  a <- sql_html_cells(sql_table_render_info(tb))
   nc <- length(a$heads)
   nr <- if (nc) length(a$text[[1]]) else 0L
   rows <- seq_len(nr) + 1L
