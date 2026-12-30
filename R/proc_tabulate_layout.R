@@ -25,16 +25,6 @@
 # Work is linear in the number of cells: the cells are built as column
 # vectors, the body positions by findInterval().
 
-tab_layout_fail <- function(dest) {
-  what <- switch(
-    dest,
-    listing = "listing",
-    html = "HTML output",
-    rtf = "ODS RTF output"
-  )
-  function(x) abort_unsupported(paste0("the PROC TABULATE ", what, " of ", x))
-}
-
 # `dest`: "listing", "html" or "rtf".
 layout_tabulate <- function(tb, dest) {
   fail <- tab_layout_fail(dest)

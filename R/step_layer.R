@@ -235,6 +235,27 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
   invisible()
 }
 
+# The RTF render table of one ODS table: the procedure-specific layout is
+# built before the document writer is called; the writer draws the model.
+step_rtf_table <- function(tb) {
+  tpl <- attr(tb, "template", exact = TRUE)
+  m <- if (identical(tpl, "base.report")) {
+    layout_report(tb, "rtf")
+  } else if (identical(tpl, "base.tabulate")) {
+    layout_tabulate(tb, "rtf")
+  } else if (identical(tpl, "base.print")) {
+    layout_print(tb, "rtf")
+  } else {
+    NULL
+  }
+  list(
+    template = tpl,
+    by = attr(tb, "by", exact = TRUE),
+    table = attr(tb, "table", exact = TRUE),
+    render = m
+  )
+}
+
 # _LAST_ after ODS OUTPUT data sets, the end of the ODS OUTPUT requests, and
 # the step's tables in the ODS destinations (HTML, RTF).  The value: the
 # procedure output the HTML destination received (a list of 0 or 1).
@@ -324,7 +345,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
         nocenter = isTRUE(so$center_set) && !isTRUE(so$center),
         center = isTRUE(so$center_set) && isTRUE(so$center),
         escapechar = eng$session$ods_escapechar,
-        tables = env$.ods
+        tables = lapply(env$.ods, step_rtf_table)
       ))
     )
   }

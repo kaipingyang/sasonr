@@ -378,6 +378,138 @@ rtf_print_table <- function(m, style = ods_style("RTF"), keepn_rows = TRUE, rowq
   unlist(out[seq_len(k)], use.names = FALSE)
 }
 
+# The rows of a PROC REPORT table from its render model
+# (layout_report_rtf()), in style `style`.
+rtf_report_table <- function(m, style = ods_style("RTF")) {
+  cl <- m$cells
+  nr <- nrow(m$rows)
+  tbl <- rtf_table_attrs(style)
+  widths <- rtf_col_widths(m, style, function(what) {
+    abort_unsupported(paste0("an ODS RTF PROC REPORT table with ", what))
+  })
+  # a summary value as wide as the widest other value of its column: its
+  # italic advances are not measured
+  em <- which(cl$element == "DataEmphasis")
+  if (length(em)) {
+    one <- which(cl$c1 == cl$c0)
+    a <- ods_cell_style(m, style, c("measure", "bold"))
+    text <- render_join_lines(m$lines, cl$nline, " ")
+    cw <- rtf_cell_text_widths(text, a$measure == "word", a$bold)
+    other <- setdiff(one, em)
+    # the widest other value of each column (0 without one)
+    top <- numeric(nrow(m$cols))
+    o <- other[order(cl$c0[other], -cw[other], method = "radix")]
+    first <- o[!duplicated(cl$c0[o])]
+    top[cl$c0[first]] <- pmax(0, cw[first])
+    if (any(cw[em] >= top[cl$c0[em]] & nzchar(cl$value_chr[em]))) {
+      abort_unsupported(
+        "an ODS RTF PROC REPORT summary value as wide as the widest value of its column"
+      )
+    }
+  }
+  if (tbl$origin + sum(widths) > rtf_page_body) {
+    widths <- rtf_report_narrow(m, style, widths)
+  }
+  xs <- tbl$origin + cumsum(widths)
+  esc <- rtf_cell_texts(m)
+  lc <- cl$element == "LineContent"
+  esc[lc] <- gsub(" ", "\\~", esc[lc], fixed = TRUE)
+  a <- ods_cell_style(m, style, c("bg", rtf_par_attrs))
+  valign <- rtf_valign[cl$valign]
+  # all rows at once: the cells in row order (stable, so ascending within a
+  # row), the cell definitions and paragraphs vectorised over every cell, then
+  # placed into one preallocated vector: per row a \trowd line, its n cell
+  # definitions, its n paragraphs and the row end
+  ord <- order(cl$r0, method = "radix")
+  r0 <- cl$r0[ord]
+  nper <- tabulate(r0, nbins = nr)
+  start <- cumsum(c(0L, 2L + 2L * nper))
+  pos <- seq_along(ord) - (cumsum(nper) - nper)[r0]
+  header <- m$rows$header
+  ar <- lapply(a, `[`, ord)
+  defs <- rtf_cell_defs(
+    xs[cl$c1[ord]],
+    pos == 1L,
+    pos == nper[r0],
+    r0 == 1L,
+    r0 == nr,
+    valign[ord],
+    ar$bg,
+    tbl
+  )
+  pars <- rtf_cell_pars(
+    esc[ord],
+    header[r0] | r0 == nr - 1L,
+    ar,
+    cl$just[ord]
+  )
+  out <- character(start[nr + 1L])
+  rows <- seq_len(nr)
+  out[start[rows] + 1L] <- paste0("\\trowd\\trkeep", ifelse(header, "\\trhdr", ""), "\\trql")
+  out[start[r0] + 1L + pos] <- defs
+  out[start[r0] + 1L + nper[r0] + pos] <- pars
+  out[start[rows] + 2L + 2L * nper] <- "{\\row}"
+  out
+}
+
+# A REPORT table wider than the page (origin plus column widths above
+# rtf_page_body) is narrowed, its text wrapping in the narrower cells:
+# - the table loses R = round(1.01 * (its width - (rtf_page_body - 1)))
+#   twips (round half to even);
+# - a column keeps its width when that width is its least one: the widest
+#   word of its cells (headings bold) or the share of a LINE over it, and
+#   it is at most rtf_narrow_keep_max wide;
+# - the one other column loses R (it may be any column, and a single word).
+# Fails loud: no column to narrow; several columns to narrow (ODS does not
+# share R in proportion to their widths alone); a LINE wider than the page;
+# a column with blanks narrowed below its widest word.
+rtf_narrow_keep_max <- 4596
+
+rtf_report_narrow <- function(m, style, widths) {
+  fail <- function(what) {
+    abort_unsupported(paste0("an ODS RTF PROC REPORT table wider than the page ", what))
+  }
+  cells <- m$cells
+  ncol <- length(widths)
+  tbl <- ods_table_style(style, c("width_padding", "origin"))
+  pad <- tbl$width_padding
+  a <- ods_cell_style(m, style, "bold")
+  text <- render_join_lines(m$lines, cells$nline, " ")
+  word <- rtf_cell_text_widths(text, TRUE, a$bold)
+  span <- cells$c1 > cells$c0
+  # the least width of each column: its widest word, a LINE's share
+  least <- rep(pad, ncol)
+  one <- which(!span)
+  for (j in seq_len(ncol)) {
+    k <- one[cells$c0[one] == j]
+    least[j] <- max(least[j], pad + word[k])
+  }
+  for (i in which(span)) {
+    cols <- cells$c0[i]:cells$c1[i]
+    full <- rtf_cell_text_widths(text[i], FALSE, a$bold[i])
+    if (tbl$origin + pad + full > rtf_page_body) {
+      fail("with a LINE wider than the page")
+    }
+    least[cols] <- pmax(least[cols], pad + floor(full / length(cols)))
+  }
+  keep <- widths <= least & widths <= rtf_narrow_keep_max
+  slack <- widths > least
+  move <- which(!keep)
+  if (!length(move)) {
+    fail("whose columns cannot be narrowed")
+  }
+  if (length(move) > 1L) {
+    fail("with several columns to narrow")
+  }
+  r <- round(1.01 * (tbl$origin + sum(widths) - (rtf_page_body - 1)))
+  out <- widths
+  out[move] <- widths[move] - r
+  if (out[move] < pad || (slack[move] && out[move] < least[move])) {
+    fail("with a column narrowed below its widest word")
+  }
+  out
+}
+
 # The BY line: a paragraph in the style element Byline before its table.
 rtf_byline <- function(text, style) {
   a <- lapply(
@@ -407,7 +539,9 @@ rtf_byline <- function(text, style) {
 }
 
 #' Write the RTF document of the outputs collected while ODS RTF was open
-#' @param outputs List of list(proc, titles, tables).
+#' @param outputs List of list(proc, titles, tables); each table holds its
+#'   template, BY line, table identity and the render table built by the
+#'   procedure before this writer is called.
 #' @param file Path of the document.
 #' @noRd
 rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
@@ -427,14 +561,14 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
       body <- frame$body
     }
     for (tb in o$tables) {
-      tpl <- attr(tb, "template", exact = TRUE)
+      tpl <- tb$template
       if (identical(tpl, "base.report")) {
         if (
           bodytitle ||
             center ||
             !isTRUE(o$nocenter) ||
             k > 0L ||
-            !is.null(attr(tb, "by", exact = TRUE))
+            !is.null(tb$by)
         ) {
           abort_unsupported(paste0(
             "ODS RTF output of PROC REPORT other than one table under NOCENTER ",
@@ -444,7 +578,7 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
       } else if (!tpl %in% c("base.print", "base.tabulate")) {
         abort_unsupported(paste0("the ODS RTF output of PROC ", toupper(o$proc)))
       }
-      by <- attr(tb, "by", exact = TRUE)
+      by <- tb$by
       if ((bodytitle || center) && (k > 0L || !is.null(by) || !identical(tpl, "base.print"))) {
         abort_unsupported(paste0(
           "ODS RTF BODYTITLE or CENTER output other than one PROC PRINT table without BY groups"
@@ -456,7 +590,7 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
         prev <- last_tb
         if (
           identical(tpl, "base.tabulate") &&
-            identical(attr(prev, "table", exact = TRUE), attr(tb, "table", exact = TRUE)) &&
+            identical(prev$table, tb$table) &&
             identical(o_id, last_o)
         ) {
           if (frame$titled) {
@@ -475,7 +609,7 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
           )
         } else if (
           identical(tpl, "base.print") &&
-            identical(attr(prev, "template", exact = TRUE), "base.print") &&
+            identical(prev$template, "base.print") &&
             identical(o_id, last_o)
         ) {
           body <- c(body, "\\pard\\par\\par")
@@ -503,12 +637,12 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
         body <- c(body, rtf_bookmark(k))
       }
       rows <- if (identical(tpl, "base.report")) {
-        rtf_report_table(layout_report(tb, "rtf"), style)
+        rtf_report_table(tb$render, style)
       } else if (identical(tpl, "base.tabulate")) {
-        rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
+        rtf_tabulate_table(tb$render, rtf_widths_override(tb), style)
       } else {
         rtf_print_table(
-          layout_print(tb, "rtf"),
+          tb$render,
           style,
           keepn_rows = !bodytitle,
           rowq = if (center) "c" else "l"
