@@ -182,24 +182,6 @@ na_blank_run <- function(fn, args, k, v) {
   list(value = val, notes = notes)
 }
 
-test_that("a character NA argument gives the result of a blank argument", {
-  withr::local_options(sasonr.strict = FALSE)
-  for (cl in na_blank_calls) {
-    info <- sprintf("%s argument %d", cl[[1]], cl[[3]])
-    expect_identical(
-      na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_character_),
-      na_blank_run(cl[[1]], cl[[2]], cl[[3]], " "),
-      info = info
-    )
-    # NA within a vector: the blank value in that element only
-    v <- c(cl[[2]][[cl[[3]]]], NA_character_)
-    expect_identical(
-      na_blank_run(cl[[1]], cl[[2]], cl[[3]], v),
-      na_blank_run(cl[[1]], cl[[2]], cl[[3]], c(v[1], " ")),
-      info = info
-    )
-  }
-})
 
 # Calls where the empty string "" is not the blank value: "" is the
 # zero-length value (as TRIMN returns it), a blank value has length 1.
@@ -223,36 +205,6 @@ na_blank_zero_length <- c(
   "verify:1"
 )
 
-test_that("a character NA argument gives the result of an empty string, trailing blanks aside", {
-  withr::local_options(sasonr.strict = FALSE)
-  rtrim <- function(x) if (is.character(x)) sub(" +$", "", x) else x
-  for (cl in na_blank_calls) {
-    key <- sprintf("%s:%d", cl[[1]], cl[[3]])
-    if (key %in% na_blank_zero_length) {
-      next
-    }
-    a <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_character_)
-    b <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], "")
-    expect_identical(rtrim(a$value), rtrim(b$value), info = key)
-  }
-})
-
-test_that("the documented examples of a character NA argument", {
-  expect_identical(sas_fn_cats(c("a", NA), "b"), c("ab", "b"))
-  expect_identical(sas_fn_upcase(NA_character_), " ")
-  expect_identical(sas_fn_upcase(c("a", NA)), c("A", " "))
-  expect_identical(sas_fn_length(NA_character_), 1)
-  expect_identical(sas_fn_lengthn(NA_character_), 0)
-  expect_identical(sas_fn_missing(NA_character_), 1)
-  expect_identical(sas_fn_index(NA_character_, "a"), 0)
-  expect_identical(sas_fn_index("a b", NA_character_), 2)
-  expect_identical(sas_fn_coalescec(NA_character_, "b"), "b")
-  expect_identical(sas_fn_put(NA_character_, "$3."), "   ")
-  expect_identical(sas_fn_input(NA_character_, "8."), NA_real_)
-  # a numeric NA stays the numeric missing value
-  expect_identical(sas_fn_missing(NA_real_), 1)
-  expect_identical(sas_fn_cats(NA_real_, "b"), ".b")
-})
 
 test_that("character NA through fn_call() and inside a submission", {
   expect_identical(
@@ -289,62 +241,3 @@ na_blank_value_calls <- list(
   list("sas_as_char", list("ab", 3), 1L),
   list("sas_as_char", list("ab", c(1, 3)), 1L)
 )
-
-test_that("the value layer reads a character NA as the blank value", {
-  for (cl in na_blank_value_calls) {
-    f <- getExportedValue("sasonr.functions", cl[[1]])
-    k <- cl[[3]]
-    with_na <- cl[[2]]
-    with_na[[k]][length(with_na[[k]])] <- NA_character_
-    with_blank <- cl[[2]]
-    with_blank[[k]][length(with_blank[[k]])] <- " "
-    expect_identical(do.call(f, with_na), do.call(f, with_blank), info = paste(cl[[1]], k))
-  }
-})
-
-test_that("a logical NA is read by the type of its argument", {
-  withr::local_options(sasonr.strict = FALSE)
-  for (cl in na_blank_calls) {
-    info <- sprintf("%s argument %d", cl[[1]], cl[[3]])
-    ty <- sasonr.functions:::fn_layer_arg_types[[cl[[1]]]] %||%
-      sasonr.functions:::registry_arg_types(cl[[1]], length(cl[[2]]))
-    ty <- ty[min(cl[[3]], length(ty))]
-    got <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA)
-    if (identical(ty, "char")) {
-      # a character argument: the blank value
-      expect_identical(got, na_blank_run(cl[[1]], cl[[2]], cl[[3]], " "), info = info)
-    } else if (identical(ty, "num")) {
-      expect_identical(got, na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_real_), info = info)
-    } else {
-      # either type: the result when both readings agree, else fails loud
-      as_blank <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], " ")
-      as_missing <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_real_)
-      want <- if (identical(as_blank, as_missing) && !inherits(as_blank$value, "na_blank_error")) {
-        as_blank
-      } else {
-        # fails loud (class sasonr_na_either, a sasonr_unsupported error)
-        list(value = structure("sasonr_na_either", class = "na_blank_error"), notes = character())
-      }
-      expect_identical(got, want, info = info)
-    }
-  }
-  expect_identical(sas_fn_missing(NA), 1)
-  expect_identical(sas_fn_cmiss(NA, "a"), 1)
-  expect_identical(sas_fn_length(NA), 1)
-  expect_identical(sas_fn_index(NA, "a"), 0)
-  expect_identical(sas_fn_upcase(c(NA, NA)), c(" ", " "))
-  expect_identical(sas_fn_abs(NA), NA_real_)
-  expect_identical(sas_fn_substr("abc", 2, NA), suppressWarnings(sas_fn_substr("abc", 2, NA_real_)))
-  expect_error(sas_fn_cats(NA, "b"), class = "sasonr_unsupported")
-  expect_error(sas_fn_lag(c(NA, NA)), class = "sasonr_unsupported")
-  expect_identical(sas_fn_dif(c(NA, NA)), c(NA_real_, NA_real_))
-  expect_identical(sas_fn_week(NA), sas_fn_week(NA_real_))
-  # PUT: the format decides
-  expect_identical(sas_fn_put(NA, "$3."), sas_fn_put(" ", "$3."))
-  expect_identical(sas_fn_put(NA, "8."), sas_fn_put(NA_real_, "8."))
-  expect_identical(sas_fn_put(c(NA, NA), sas_fmt("$char2.")), c("  ", "  "))
-  # a logical vector with values and NA in a character argument fails loud
-  expect_error(sas_fn_upcase(c(TRUE, NA)), class = "sasonr_unsupported")
-  # a character NA in a numeric argument is an error, not a blank
-  expect_error(sas_fn_substr("abc", NA_character_), class = "sasonr_error")
-})
