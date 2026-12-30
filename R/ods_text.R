@@ -14,3 +14,9 @@ log_split_lines <- function(x, put = rep(FALSE, length(x))) {
   parts <- strsplit(x, "\n", fixed = TRUE)
   list(lines = unlist(parts) %||% character(), put = rep(put, lengths(parts)))
 }
+
+log_html_escape <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  gsub(">", "&gt;", x, fixed = TRUE)
+}
