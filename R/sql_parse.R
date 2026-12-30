@@ -1204,7 +1204,12 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
-    return(parse_prefix(p))
+    dt_value <- dt_constant_value(p)
+    k <- parse_sas_constant(p)
+    if (is.null(k)) {
+      sql_operand_error(p, t, line)
+    }
+    return(constant_operand(k, dt_value))
   }
   low <- tk_low(p)
   if (low == "not") {
@@ -1268,6 +1273,24 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
   }
   advance(p)
   list(node = "col", table = NULL, name = low, text = tk_val(p, -1L), line = line, col = col)
+}
+
+# A token that starts no operand of a PROC SQL expression (not a name,
+# constant, missing value, parenthesis or prefix operator).
+sql_operand_error <- function(p, t, line) {
+  v <- tk_val(p)
+  switch(
+    t,
+    str_macro = ,
+    macro = ,
+    macro_var = abort_unsupported(
+      paste0("macro reference ", v, " (macro language not implemented)"),
+      line
+    ),
+    namelit = abort_unsupported("name literals ('...'n)", line),
+    bitstr = abort_unsupported("bit-mask constants", line)
+  )
+  abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
 parse_sql_call <- function(p) {

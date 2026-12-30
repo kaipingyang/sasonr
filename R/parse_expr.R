@@ -465,18 +465,32 @@ parse_prefix_step <- function(p, min_bp = 1L) {
   abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
-# A constant operand: parse_sas_constant() (sasonr.lang) reads the token, its
-# value is computed here.  A date, time or datetime constant is checked before
-# the token is read.
+# A constant operand: parse_sas_constant() (sasonr.lang) reads the token,
+# constant_operand() computes its value.
 parse_constant_operand <- function(p) {
+  dt_value <- dt_constant_value(p)
+  constant_operand(parse_sas_constant(p), dt_value)
+}
+
+# The value of the date, time or datetime constant at the cursor, checked
+# before the token is read (a syntax error when it is invalid); NULL for other
+# tokens.
+dt_constant_value <- function(p) {
   t <- tk_type(p)
-  if (t %in% c("date", "time", "datetime")) {
-    val <- sas_parse_dt_literal(tk_val(p), t)
-    if (is.na(val)) {
-      abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
-    }
+  if (!t %in% c("date", "time", "datetime")) {
+    return(NULL)
   }
-  k <- parse_sas_constant(p)
+  val <- sas_parse_dt_literal(tk_val(p), t)
+  if (is.na(val)) {
+    abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+  }
+  val
+}
+
+# The expression node of a constant read by parse_sas_constant(), with its
+# value (`dt_value`: that of a date, time or datetime constant, from
+# dt_constant_value()).  The operands of the DATA step, WHERE and PROC SQL.
+constant_operand <- function(k, dt_value = NULL) {
   line <- k$line
   col <- k$col
   switch(
@@ -496,7 +510,7 @@ parse_constant_operand <- function(p) {
       value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
       line = line
     ),
-    list(node = "num", value = val, text = k$text, kind = k$kind, line = line, col = col)
+    list(node = "num", value = dt_value, text = k$text, kind = k$kind, line = line, col = col)
   )
 }
 

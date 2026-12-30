@@ -76,3 +76,25 @@ test_that("the format argument of PUT and INPUT comes from sasonr.lang", {
   expect_identical(e$fmt$text, "5.")
   expect_identical(e$align, "r")
 })
+
+test_that("PROC SQL reads its constants with parse_sas_constant()", {
+  q <- sas_parse("proc sql; select 1.5 as a, 'x' as b, '01jan1960'd as c, '41'x as d from t; quit;")
+  items <- q$steps[[2]]$stmt$query$items
+  expect_identical(
+    items[[1]]$expr,
+    list(node = "num", value = 1.5, text = "1.5", kind = "num", line = 1L, col = 18L)
+  )
+  expect_identical(items[[2]]$expr, list(node = "str", value = "x", line = 1L, col = 28L))
+  expect_identical(items[[3]]$expr$kind, "date")
+  expect_identical(items[[4]]$expr, list(node = "str", value = "A", line = 1L))
+  expect_error(
+    sas_parse("proc sql; select x from t where x = ; quit;"),
+    "unexpected ';' in expression",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("proc sql; select 'a'n from t; quit;"),
+    "name literals",
+    class = "sasonr_unsupported"
+  )
+})
