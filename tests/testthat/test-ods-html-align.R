@@ -30,11 +30,6 @@ align_cells <- function(r, summary) {
   )
 }
 
-test_that("html_align() writes the style element and the justification", {
-  expect_identical(html_align("header", "r b"), c("sas-header", "sas-r", "sas-b"))
-  expect_identical(html_align("data"), "sas-data")
-  expect_error(html_align("data", "x"), class = "sasonr_internal_error")
-})
 
 test_that("a one-way table: headers at the bottom, numbers on the right", {
   r <- sas_run(paste0(align_prog, "proc freq data=have; tables grp; run;"))
@@ -84,24 +79,4 @@ proc means data=have; class grp; var x; run;"
   expect_identical(cl$class[cl$text == "N Obs"], "sas-header sas-r sas-b")
   expect_identical(cl$class[cl$text == "a"], "sas-data sas-l sas-t")
   expect_identical(cl$tag[cl$text == "a"], "th")
-})
-
-test_that("the style sheet maps the classes to the alignment and the colours", {
-  css <- paste(readLines(system.file("css", "sasonr.css", package = "sasonr")), collapse = "\n")
-  rules <- c(
-    ".sasonr-output table.sas-table .sas-l { text-align: left; }",
-    ".sasonr-output table.sas-table .sas-c { text-align: center; }",
-    ".sasonr-output table.sas-table .sas-r { text-align: right; }",
-    ".sasonr-output table.sas-table .sas-t { vertical-align: top; }",
-    ".sasonr-output table.sas-table .sas-m { vertical-align: middle; }",
-    ".sasonr-output table.sas-table .sas-b { vertical-align: bottom; }",
-    "background-color: #edf2f9; border-color: #b0b7bb; }",
-    ".sasonr-output .sas-center table.sas-table, .sasonr-output .sas-center table.sas-layout { margin-left: auto; margin-right: auto; }"
-  )
-  for (rule in rules) {
-    expect_match(css, rule, fixed = TRUE)
-  }
-  # a cell is top-aligned unless its class says otherwise
-  expect_match(css, "text-align: left; vertical-align: top; }", fixed = TRUE)
-  expect_no_match(css, "font-style: italic", fixed = TRUE)
 })

@@ -82,8 +82,8 @@ test_that("the classes of the cells are worked out once per kind, not per cell",
   res <- sas_proc_print(df)
   n_align <- 0L
   n_cell <- 0L
-  orig_align <- html_align
-  orig_cell <- html_cell
+  orig_align <- sasonr.ods:::html_align
+  orig_cell <- sasonr.ods:::html_cell
   local_mocked_bindings(
     html_align = function(...) {
       n_align <<- n_align + 1L
@@ -92,7 +92,8 @@ test_that("the classes of the cells are worked out once per kind, not per cell",
     html_cell = function(...) {
       n_cell <<- n_cell + 1L
       orig_cell(...)
-    }
+    },
+    .package = "sasonr.ods"
   )
   doc <- sas_ods_html(res)
   expect_identical(lengths(regmatches(doc, gregexpr("<tr>", doc, fixed = TRUE))), 2001L)
