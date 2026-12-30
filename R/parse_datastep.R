@@ -44,8 +44,11 @@ parse_program <- function(
   steps <- list()
   # a chunk that continues an open PROC SQL (statements are executed one by one)
   if (sql_open) {
-    res <- parse_sql_stmts(p, parse_where = parse_where_expr)
-    res$steps <- sql_parse_global_steps(p, res$steps)
+    res <- parse_sql_stmts(
+      p,
+      parse_where = parse_where_expr,
+      parse_global = parse_global_stmt
+    )
     steps <- step_span(p, res$steps, 0L, 1L)
     sql_open <- res$open
   }
@@ -107,8 +110,11 @@ parse_program <- function(
       next
     }
     if (low == "proc" && is_kw(p, "sql", 1L)) {
-      res <- parse_sql_block(p, parse_where = parse_where_expr)
-      res$steps <- sql_parse_global_steps(p, res$steps)
+      res <- parse_sql_block(
+        p,
+        parse_where = parse_where_expr,
+        parse_global = parse_global_stmt
+      )
       steps <- c(steps, res$steps)
       sql_open <- res$open
       next
@@ -132,32 +138,6 @@ parse_program <- function(
     validate_sas_node(out)
   }
   out
-}
-
-# The SQL adapter parses the global statements the SQL parser returned as
-# token ranges (`sql_global` steps).  A range is read with the DATA step
-# global-statement parser, so the parsed statement and its errors are the
-# same as before the SQL parser stopped reading them.
-sql_parse_global_steps <- function(p, steps) {
-  for (i in seq_along(steps)) {
-    st <- steps[[i]]
-    if (!identical(st$type, "sql_global")) {
-      next
-    }
-    k <- seq.int(st$tok[1], st$tok[2])
-    toks <- data.frame(
-      type = p$type[k],
-      value = p$value[k],
-      line = p$line[k],
-      col = p$col[k],
-      stringsAsFactors = FALSE
-    )
-    q <- new_parser(toks)
-    q$resolved <- p$resolved
-    q$recover <- p$recover
-    steps[[i]] <- parse_global_stmt(q)
-  }
-  steps
 }
 
 # The source span of the steps `n0 + 1` ... that one pass of sas_parse()

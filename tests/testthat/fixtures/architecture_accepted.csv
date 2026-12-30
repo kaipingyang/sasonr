@@ -27,7 +27,6 @@ run.R,sas_translate,script.R,script_raw,engine,api
 macro_funcs.R,mac_parse_format,analyze.R,check_format,macro,analyze
 parse_datastep.R,parse_program,proc.R,parse_proc_step,parse,engine
 parse_datastep.R,parse_program,proc.R,parse_global_stmt,parse,engine
-parse_datastep.R,sql_parse_global_steps,proc.R,parse_global_stmt,parse,engine
 diag.R,sas_rt_iter_dump,input.R,input_buffer_lines,state,values
 log.R,log_bind_callbacks,script.R,script_record_put,state,api
 log.R,log_step_close,ods_output.R,ods_not_created_lines,state,engine

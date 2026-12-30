@@ -59,44 +59,19 @@ sql_proc_options <- c(
   "_method"
 )
 
-# A constant node of the SQL expression parser.  The date, time and datetime
-# value comes from sasonr.functions; the numeric and hexadecimal checks are
-# the SQL file's own, so the parser calls no core helper for a constant.
-sql_constant_operand <- function(k) {
-  line <- k$line
-  col <- k$col
-  switch(
-    k$kind,
-    num = list(
-      node = "num",
-      value = sas_num_literal(k$text, line),
-      text = k$text,
-      kind = "num",
-      line = line,
-      col = col
-    ),
-    str = list(node = "str", value = k$text, line = line, col = col),
-    missing = list(node = "missing", code = k$text, line = line, col = col),
-    hexstr = list(
-      node = "str",
-      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
-      line = line
-    ),
-    {
-      val <- sas_parse_dt_literal(k$text, k$kind)
-      if (is.na(val)) {
-        abort_syntax(paste0("invalid ", k$kind, " constant '", k$text, "'"), line)
-      }
-      list(
-        node = "num",
-        value = val,
-        text = k$text,
-        kind = k$kind,
-        line = line,
-        col = col
-      )
-    }
-  )
+# The date, time or datetime constant at the cursor, checked before the
+# token is read; NULL for other tokens.  The value comes from the functions
+# literal conversion; the node itself is built by constant_operand().
+sql_dt_constant_value <- function(p) {
+  t <- tk_type(p)
+  if (!t %in% c("date", "time", "datetime")) {
+    return(NULL)
+  }
+  val <- sas_parse_dt_literal(tk_val(p), t)
+  if (is.na(val)) {
+    abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+  }
+  val
 }
 
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
@@ -191,11 +166,11 @@ parse_sql_options <- function(p, line) {
 }
 
 # The PROC SQL statement and the statements that follow it.
-parse_sql_block <- function(p, parse_where = NULL) {
+parse_sql_block <- function(p, parse_where = NULL, parse_global = NULL) {
   line <- tk_line(p)
   advance(p, 2L)
   opts <- parse_sql_options(p, line)
-  res <- parse_sql_stmts(p, parse_where = parse_where)
+  res <- parse_sql_stmts(p, parse_where = parse_where, parse_global = parse_global)
   res$steps <- c(
     list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)),
     res$steps
@@ -204,7 +179,7 @@ parse_sql_block <- function(p, parse_where = NULL) {
 }
 
 # SQL statements up to QUIT, the next DATA/PROC statement or the end of text.
-parse_sql_stmts <- function(p, parse_where = NULL) {
+parse_sql_stmts <- function(p, parse_where = NULL, parse_global = NULL) {
   p$parse_where <- parse_where
   steps <- list()
   repeat {
@@ -233,18 +208,15 @@ parse_sql_stmts <- function(p, parse_where = NULL) {
     }
     low <- tk_low(p)
     if (grepl("^(title|footnote)", low) || low %in% c("options", "option", "filename", "libname")) {
-      # The adapter parses the statement: the SQL parser returns its tokens.
-      start <- p$pos
-      while (!at_eof(p) && tk_type(p) != "semi") {
-        advance(p)
+      if (!is.function(parse_global)) {
+        abort_unsupported(
+          "global statement in PROC SQL without a parse_global parser",
+          line
+        )
       }
-      end <- if (tk_type(p) == "semi") p$pos else p$n
-      if (tk_type(p) == "semi") {
-        advance(p)
-      }
-      steps[length(steps) + 1L] <- list(
-        list(type = "sql_global", tok = c(start, end), line = line)
-      )
+      n <- length(steps) + 1L
+      length(steps) <- n
+      steps[[n]] <- parse_global(p)
       next
     }
     st <- parse_sql_statement(p)
@@ -1256,11 +1228,12 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
+    dt_value <- sql_dt_constant_value(p)
     k <- parse_sas_constant(p)
     if (is.null(k)) {
       sql_operand_error(p, t, line)
     }
-    return(sql_constant_operand(k))
+    return(constant_operand(k, dt_value))
   }
   low <- tk_low(p)
   if (low == "not") {

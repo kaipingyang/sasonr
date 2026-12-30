@@ -1275,3 +1275,17 @@ test_that("global statements in PROC SQL stay global steps", {
   )
   expect_identical(prog$steps[[2]]$kind, "title")
 })
+
+test_that("a global statement error in PROC SQL is raised in source order", {
+  e <- tryCatch(
+    sas_parse("proc sql; options foo=1; select from; quit;"),
+    error = identity
+  )
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_match(conditionMessage(e), "system option FOO")
+
+  p <- new_parser(sas_lex("proc sql; title 'x'; quit;"))
+  e <- tryCatch(sasonr:::parse_sql_block(p), error = identity)
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_match(conditionMessage(e), "without a parse_global parser")
+})

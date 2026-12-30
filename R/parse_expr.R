@@ -487,33 +487,6 @@ dt_constant_value <- function(p) {
   val
 }
 
-# The expression node of a constant read by parse_sas_constant(), with its
-# value (`dt_value`: that of a date, time or datetime constant, from
-# dt_constant_value()).  The operands of the DATA step, WHERE and PROC SQL.
-constant_operand <- function(k, dt_value = NULL) {
-  line <- k$line
-  col <- k$col
-  switch(
-    k$kind,
-    num = list(
-      node = "num",
-      value = sas_num_literal(k$text, line),
-      text = k$text,
-      kind = "num",
-      line = line,
-      col = col
-    ),
-    str = list(node = "str", value = k$text, line = line, col = col),
-    missing = list(node = "missing", code = k$text, line = line, col = col),
-    hexstr = list(
-      node = "str",
-      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
-      line = line
-    ),
-    list(node = "num", value = dt_value, text = k$text, kind = k$kind, line = line, col = col)
-  )
-}
-
 # A semicolon where an operand is expected: the numbered ERRORs of the
 # places whose expecting lists are known -- the first operand of an
 # assignment's value (`w = ;`) or the right operand of `+` outside
