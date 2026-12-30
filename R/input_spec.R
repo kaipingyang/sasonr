@@ -77,7 +77,7 @@ input_spec_check_var <- function(self) {
         !nzchar(self@informat) ||
         !endsWith(self@informat, ".")
     ) {
-      return("`informat` must be one SAS informat name with its period, or NULL")
+      return("`informat` must be one informat name with its period, or NULL")
     }
     fmt <- tryCatch(sas_fmt(self@informat), error = function(e) NULL)
     if (is.null(fmt)) {
