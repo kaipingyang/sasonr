@@ -344,6 +344,35 @@ validate_sasonr_render_table <- function(x) {
   invisible(x)
 }
 
+# Display helpers ---------------------------------------------------------------
+
+# Display text of values (trimmed): formatted, else BEST12. / character value.
+proc_value_text <- function(x, info) {
+  if (is.character(x)) {
+    s <- if (is.null(info$fmt)) x else sas_fmt_apply(x, info$fmt)
+    return(trimws(chr_rtrim(s), which = "left") |> chr_rtrim())
+  }
+  trimws(sas_fmt_apply(x, info$fmt))
+}
+
+# Numeric values are right aligned unless a user-defined format turns them into
+# labels.
+proc_right_align <- function(info) {
+  !info$char && (is.null(info$fmt) || is.null(user_fmt(info$fmt$name, FALSE)))
+}
+
+# The failure of a TABULATE table in one destination: the message names the
+# destination; the layout builders and renderers use it.
+tab_layout_fail <- function(dest) {
+  what <- switch(
+    dest,
+    listing = "listing",
+    html = "HTML output",
+    rtf = "ODS RTF output"
+  )
+  function(x) abort_unsupported(paste0("the PROC TABULATE ", what, " of ", x))
+}
+
 # The lines of every cell, as a list (one element per cell). For renderers
 # that need them cell by cell; built in one pass.
 render_cell_lines <- function(x) {

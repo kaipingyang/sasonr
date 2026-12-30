@@ -136,6 +136,7 @@ ods_styles.R,ods
 ods_verbs.R,api
 listing_center.R,engine
 listing_pages.R,engine
+ods_text.R,state
 export.R,engine
 sashelp.R,engine
 run.R,engine

@@ -4938,7 +4938,13 @@ translate_step_code <- function(step, meta, level = "auto") {
       rlang::call2(
         "<-",
         quote(.lst),
-        rlang::call2("sas_rt_print_file", quote(.fput), quote(.titles), quote(.settings))
+        rlang::call2(
+          "sas_rt_print_file",
+          quote(.fput),
+          quote(.titles),
+          quote(.settings),
+          quote(sas_rt_print_n)
+        )
       )
     } else {
       rlang::call2("sas_rt_file_write", an$file$path, quote(.fput), mod = isTRUE(an$file$mod))

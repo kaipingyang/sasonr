@@ -210,15 +210,6 @@ proc_var_info <- function(st, vars) {
 
 # Values ------------------------------------------------------------------------
 
-# Display text of values (trimmed): formatted, else BEST12. / character value.
-proc_value_text <- function(x, info) {
-  if (is.character(x)) {
-    s <- if (is.null(info$fmt)) x else sas_fmt_apply(x, info$fmt)
-    return(trimws(chr_rtrim(s), which = "left") |> chr_rtrim())
-  }
-  trimws(sas_fmt_apply(x, info$fmt))
-}
-
 # Grouping key of values: formatted text when a format is attached, else the
 # value itself (character values without trailing blanks; numeric missing
 # values keep their special-missing identity).
@@ -464,10 +455,4 @@ render_table <- function(cols, gap = 4L, rule = TRUE) {
 
 table_width <- function(cols, gap) {
   sum(vapply(cols, function(c) vctrs::vec_cast(c$width, integer()), 1L)) + gap * (length(cols) - 1L)
-}
-
-# Numeric values are right aligned unless a user-defined format turns them into
-# labels.
-proc_right_align <- function(info) {
-  !info$char && (is.null(info$fmt) || is.null(user_fmt(info$fmt$name, FALSE)))
 }

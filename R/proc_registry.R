@@ -193,6 +193,20 @@ proc_registry_entry <- function(name) {
   e
 }
 
+# The title and label questions the ODS HTML layer asks of the PROC registry:
+# whether a procedure prints its title line, and the FREQ statistic labels.
+proc_label <- function(what, name = NULL) {
+  switch(
+    what,
+    proctitle = {
+      key <- proc_registry_key(name)
+      !identical(proc_registry[[key]]$proctitle, FALSE)
+    },
+    freq_labels = all_labels_freq,
+    abort_unsupported(paste0("unknown ODS label question: ", what))
+  )
+}
+
 # Whether procedure `name` (as written) has its procedure form (spec 12).
 proc_has_form <- function(name) {
   if (!rlang::is_string(name)) {

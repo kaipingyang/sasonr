@@ -25,6 +25,11 @@ NULL
     macro_unmask = function(x) mq_unmask(x),
     sashelp_has = sashelp_has
   )
+  # providers of the ODS layer: the HTML table renderers and PROC labels
+  ods_register("html_template", "print", html_base_print)
+  ods_register("html_template", "tabulate", html_base_tabulate)
+  ods_register("html_template", "sql", html_base_sql)
+  ods_register("proc_label", "lookup", proc_label)
   invisible()
 }
 

@@ -1851,7 +1851,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
   multi <- length(sp$vars) > 1
   has_label <- any(vapply(sp$vars, function(v) !is.null(info[[v]]$label), TRUE))
   by_nw <- means_by_count_width(df, sp, k)
-  stat_fmt <- function(s) {
+  stat_fmt <- function(s, vals) {
     list(
       engine = "means",
       stat = s,
@@ -1859,7 +1859,8 @@ means_tables <- function(df, sp, cells_by, print_types) {
       maxdec = sp$maxdec,
       alpha = sp$alpha,
       freq = !is.null(sp$freq),
-      count_width = by_nw
+      count_width = by_nw,
+      text = vapply(vals, function(x) means_stat_text(s, x, sp), "")
     )
   }
   tables <- list()
@@ -1907,11 +1908,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
         add_head(info[[v]]$disp, info[[v]]$disp, "class")
       }
       if (k > 0 && any(sel) && !sp$nonobs) {
-        x[["NObs"]] <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
+        vals <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
+        x[["NObs"]] <- vals
         cols[[n_cols <- n_cols + 1L]] <- ods_cols(
           "NObs",
           label = "N Obs",
-          format = list(list(engine = "count")),
+          format = list(list(
+            engine = "count",
+            text = ifelse(is.na(vals), ".", sprintf("%.0f", vals))
+          )),
           stat = "nobs"
         )
         add_head(c("N", "Obs"), "NObs", "stat")
@@ -1924,14 +1929,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
       for (v in sp$vars) {
         for (s in stats) {
           nm <- paste0(info[[v]]$disp, "_", means_autoname[[s]])
-          x[[nm]] <- vctrs::vec_c(
+          vals <- vctrs::vec_c(
             numeric(),
             !!!lapply(cells, function(c) as.numeric(c$stats[[v]][[s]]))
           )
+          x[[nm]] <- vals
           cols[[n_cols <- n_cols + 1L]] <- ods_cols(
             nm,
             label = paste(means_stat_heading(s, sp$alpha), collapse = " "),
-            format = list(stat_fmt(s)),
+            format = list(stat_fmt(s, vals)),
             var = v,
             stat = s,
             info = list(info[[v]])

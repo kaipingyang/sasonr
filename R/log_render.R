@@ -672,12 +672,6 @@ log_view_ansi <- function(ev, echo, compact = FALSE) {
   c(as.character(head), body %||% character())
 }
 
-log_html_escape <- function(x) {
-  x <- gsub("&", "&amp;", x, fixed = TRUE)
-  x <- gsub("<", "&lt;", x, fixed = TRUE)
-  gsub(">", "&gt;", x, fixed = TRUE)
-}
-
 log_html_class <- c(
   page = "sas-src",
   note = "sas-note",

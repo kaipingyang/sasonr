@@ -204,12 +204,13 @@ lst_console <- function(x) {
 #' PRINT."  What is not modelled fails loud: a line longer than LINESIZE, a
 #' page that would start or end with a blank line (FOOTNOTE lines:
 #' engine_add_listing()).
+#' @param sink Callback that records the number of written lines (the engine
+#'   passes [sas_rt_print_n()]).
 #' @export
 #' @keywords internal
-sas_rt_print_file <- function(lines, titles, settings) {
+sas_rt_print_file <- function(lines, titles, settings, sink) {
   lines <- log_split_lines(lines %||% character(), put = rep(TRUE, length(lines)))$lines
-  rt <- rt_diag()
-  rt$print_n <- length(lines)
+  sink(length(lines))
   if (!length(lines)) {
     return(character())
   }
