@@ -28,7 +28,7 @@ c y 2 80 8.5
 run;
 "
 
-tab_html_table <- function(r, k = 1L) sasonr:::render_html(r$ods[[k]])
+tab_html_table <- function(r, k = 1L) sasonr.ods:::render_html(r$ods[[k]])
 tab_html_part <- function(tb, open, close) {
   tb[seq(which(tb == open) + 1L, length.out = which(tb == close) - which(tb == open) - 1L)]
 }

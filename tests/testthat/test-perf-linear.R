@@ -543,7 +543,7 @@ test_that("lst_paginate() time grows linearly with the lines and pages", {
   expect_lt(t(40000) / max(t(10000), 0.05), 10)
   tc <- function(k) {
     x <- lst_lines(sprintf("%*s", seq_len(k) %% 30L, "x"))
-    min(replicate(2, system.time(lst_center(x, 80L))[["elapsed"]]))
+    min(replicate(2, system.time(sasonr.ods:::lst_center(x, 80L))[["elapsed"]]))
   }
   expect_lt(tc(8000) / max(tc(2000), 0.01), 10)
 })

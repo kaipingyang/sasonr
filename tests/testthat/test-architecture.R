@@ -276,8 +276,6 @@ test_that("the ods layer sits between codegen and engine (spec 14 section E)", {
     match(c("codegen", "ods", "engine"), arch_layer_order),
     match("codegen", arch_layer_order) + 0:2
   )
-  layers <- arch_read_csv("architecture_layers.csv")
-  expect_identical(layers$layer[layers$file == "ods_render_model.R"], "ods")
 })
 
 test_that("every file of R/ has a layer, and calls run from higher layers to lower ones", {

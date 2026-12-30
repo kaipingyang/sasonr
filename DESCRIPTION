@@ -27,6 +27,7 @@ Imports:
     rlang,
     S7 (>= 1.0.1),
     sasonr.lang (>= 0.0.0.9001),
+    sasonr.ods (>= 0.0.0.9000),
     stringi (>= 1.8.0),
     stringr,
     tibble,
@@ -54,5 +55,6 @@ URL: https://kaipingyang.github.io/sasonr/, https://github.com/kaipingyang/sason
 BugReports: https://github.com/kaipingyang/sasonr/issues
 Remotes:
     kaipingyang/sasonr.functions,
-    kaipingyang/sasonr.lang
+    kaipingyang/sasonr.lang,
+    kaipingyang/sasonr.ods
 Config/roxygen2/version: 8.1.2

@@ -4,6 +4,7 @@
 #' @useDynLib sasonr, .registration = TRUE
 #' @import sasonr.functions
 #' @import sasonr.lang
+#' @import sasonr.ods
 #' @noRd
 NULL
 
