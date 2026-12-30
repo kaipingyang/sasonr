@@ -641,7 +641,7 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
       if (!isTRUE(ses$executes)) {
         abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
       }
-      sas_fn_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], .work = sas_rt_active()$work)
+      sas_rt_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], work = sas_rt_active()$work)
     },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs

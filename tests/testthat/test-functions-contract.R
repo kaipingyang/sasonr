@@ -39,7 +39,8 @@ test_that("the generated calls keep the signatures they are built with", {
     sas_fn_index = c("x", "s", ".at"),
     sas_fn_trimn = c("x", ".at"),
     sas_fn_missing = c("x", ".at"),
-    sas_fn_exist = c("name", "type", ".work", ".at"),
+    sas_fn_symget = c("name", "symtab", ".at"),
+    sas_fn_exist = c("name", "type", "members", ".at"),
     sas_fn_prxparse = c("re", ".at", "session"),
     sas_cumsum = c("x", "init", ".by", ".when", ".at"),
     sas_retain = c("values", ".when", ".init"),
@@ -49,6 +50,14 @@ test_that("the generated calls keep the signatures they are built with", {
     f <- getExportedValue("sasonr.functions", n)
     expect_identical(names(formals(f)), signatures[[n]], info = n)
   }
+  expect_identical(
+    names(formals(getExportedValue("sasonr", "sas_rt_symget"))),
+    c("name", "symtab", ".at")
+  )
+  expect_identical(
+    names(formals(getExportedValue("sasonr", "sas_rt_exist"))),
+    c("name", "type", "work", ".at")
+  )
 })
 
 test_that("the generated call shapes reach the documented values", {

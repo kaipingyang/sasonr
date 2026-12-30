@@ -16,13 +16,6 @@ NULL
   # macro lookup/quoting and the SASHELP membership test
   fn_register(
     settings = function() .active$session,
-    macro_lookup = function(symtab, name) {
-      if (inherits(symtab, "sasonr_macro_session")) {
-        mv_get(symtab, name)
-      } else {
-        get0(name, envir = symtab, inherits = FALSE)
-      }
-    },
     macro_unmask = function(x) mq_unmask(x),
     sashelp_has = sashelp_has
   )
