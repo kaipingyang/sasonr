@@ -9,7 +9,6 @@
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
 file,layer
-ast_walk.R,base
 utils_core.R,base
 errors.R,engine
 session.R,state
