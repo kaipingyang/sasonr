@@ -414,35 +414,13 @@ parse_prefix_step <- function(p, min_bp = 1L) {
   col <- tk_col(p)
   switch(
     t,
-    num = {
-      advance(p)
-      return(list(
-        node = "num",
-        value = sas_num_literal(v, line),
-        text = v,
-        kind = "num",
-        line = line,
-        col = col
-      ))
-    },
-    str = {
-      advance(p)
-      return(list(node = "str", value = v, line = line, col = col))
-    },
+    num = ,
+    str = ,
     date = ,
     time = ,
-    datetime = {
-      val <- sas_parse_dt_literal(v, t)
-      if (is.na(val)) {
-        abort_syntax(paste0("invalid ", t, " constant '", v, "'"), line)
-      }
-      advance(p)
-      return(list(node = "num", value = val, text = v, kind = t, line = line, col = col))
-    },
-    missing = {
-      advance(p)
-      return(list(node = "missing", code = v, line = line, col = col))
-    },
+    datetime = ,
+    missing = ,
+    hexstr = return(parse_constant_operand(p)),
     str_macro = ,
     macro = ,
     macro_var = abort_unsupported(
@@ -485,6 +463,41 @@ parse_prefix_step <- function(p, min_bp = 1L) {
     expr_missing_operand(p, value_start, operand_of, line, col)
   }
   abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
+}
+
+# A constant operand: parse_sas_constant() (sasonr.lang) reads the token, its
+# value is computed here.  A date, time or datetime constant is checked before
+# the token is read.
+parse_constant_operand <- function(p) {
+  t <- tk_type(p)
+  if (t %in% c("date", "time", "datetime")) {
+    val <- sas_parse_dt_literal(tk_val(p), t)
+    if (is.na(val)) {
+      abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+    }
+  }
+  k <- parse_sas_constant(p)
+  line <- k$line
+  col <- k$col
+  switch(
+    k$kind,
+    num = list(
+      node = "num",
+      value = sas_num_literal(k$text, line),
+      text = k$text,
+      kind = "num",
+      line = line,
+      col = col
+    ),
+    str = list(node = "str", value = k$text, line = line, col = col),
+    missing = list(node = "missing", code = k$text, line = line, col = col),
+    hexstr = list(
+      node = "str",
+      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
+      line = line
+    ),
+    list(node = "num", value = val, text = k$text, kind = k$kind, line = line, col = col)
+  )
 }
 
 # A semicolon where an operand is expected: the numbered ERRORs of the
@@ -757,24 +770,23 @@ parse_constant <- function(p, what = "constant") {
     if (tk_type(p) != "num") abort_syntax(paste("expected a number in", what), line)
   }
   t <- tk_type(p)
-  v <- tk_val(p)
-  if (t == "num") {
-    advance(p)
-    return(list(
-      node = "num",
-      value = sign * sas_num_literal(v, line),
-      text = paste0(if (sign < 0) "-", v),
-      kind = "num",
-      line = line
+  # a hexadecimal constant is no constant of these lists
+  k <- if (t != "hexstr") parse_sas_constant(p)
+  if (!is.null(k)) {
+    v <- k$text
+    return(switch(
+      t,
+      num = list(
+        node = "num",
+        value = sign * sas_num_literal(v, line),
+        text = paste0(if (sign < 0) "-", v),
+        kind = "num",
+        line = line
+      ),
+      str = list(node = "str", value = v, line = line),
+      missing = list(node = "missing", code = v, line = line),
+      list(node = "num", value = sas_parse_dt_literal(v, t), text = v, kind = t, line = line)
     ))
-  }
-  if (t == "str") {
-    advance(p)
-    return(list(node = "str", value = v, line = line))
-  }
-  if (t %in% c("date", "time", "datetime")) {
-    advance(p)
-    return(list(node = "num", value = sas_parse_dt_literal(v, t), text = v, kind = t, line = line))
   }
   if (
     t == "dot" &&
@@ -788,9 +800,9 @@ parse_constant <- function(p, what = "constant") {
     advance(p, 2L)
     return(list(node = "missing", code = code, line = line))
   }
-  if (t == "missing" || t == "dot") {
+  if (t == "dot") {
     advance(p)
-    return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
+    return(list(node = "missing", code = ".", line = line))
   }
   abort_syntax(paste0("expected a ", what, " but found ", tok_desc(p)), line)
 }
