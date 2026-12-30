@@ -53,7 +53,7 @@ s |>
       df |>
         dplyr::mutate(g = "abc") |>
         sas_macro_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
-        sas_data_output("q", attrs = sas_attrs(g = sas_char(5, label = "G")))
+        sas_data_output("q", attrs = sas_attrs(g = sas_char(length = 5, label = "G")))
     }
   )
 # LENGTH g $5: the length of g

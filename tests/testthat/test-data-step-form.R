@@ -85,7 +85,7 @@ run;"
             sas_data_output(
               "adsl",
               attrs = sas_attrs(
-                agegr = sas_char(5, label = "Age group"),
+                agegr = sas_char(length = 5, label = "Age group"),
                 age = sas_num(format = "5.1")
               )
             ) |>
@@ -362,13 +362,13 @@ run;"
   # the new character variable needs its length
   expect_error(run_form(NULL), class = "sasonr_form_mismatch")
   # the label of AGE comes from the LABEL statement
-  expect_error(run_form(sas_attrs(g = sas_char(3))), class = "sasonr_form_mismatch")
+  expect_error(run_form(sas_attrs(g = sas_char(length = 3))), class = "sasonr_form_mismatch")
   expect_error(
-    run_form(sas_attrs(g = sas_char(4), age = sas_num(label = "Age"))),
+    run_form(sas_attrs(g = sas_char(length = 4), age = sas_num(label = "Age"))),
     class = "sasonr_form_mismatch"
   )
   expect_identical(
-    run_form(sas_attrs(g = sas_char(3), age = sas_num(label = "Age")))$g,
+    run_form(sas_attrs(g = sas_char(length = 3), age = sas_num(label = "Age")))$g,
     "abc"
   )
 })
@@ -683,7 +683,7 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
     sas_data_step(s, data = "q", set = "dm", \(df) {
       df |>
         dplyr::mutate(g = "abc") |>
-        sas_data_output("q", attrs = sas_attrs(g = sas_char(5, label = "G"))) |>
+        sas_data_output("q", attrs = sas_attrs(g = sas_char(length = 5, label = "G"))) |>
         sas_step()
     })
   })
@@ -695,7 +695,7 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
   expect_error(
     form_by_hand(pre_dm, \(s) {
       sas_data_step(s, data = "q", set = "dm", \(df) {
-        df |> sas_data_output("q", attrs = sas_attrs(age = sas_char(3))) |> sas_step()
+        df |> sas_data_output("q", attrs = sas_attrs(age = sas_char(length = 3))) |> sas_step()
       })
     }),
     class = "sasonr_form_mismatch"

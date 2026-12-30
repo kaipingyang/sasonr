@@ -153,6 +153,7 @@ reference:
   - sas_dataset
   - sas_syntax
   - sas_src
+  - sas_var_spec
 - subtitle: Arrays and DO loops
   contents:
   - sas_do_seq

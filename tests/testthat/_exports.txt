@@ -202,3 +202,5 @@ public sas_report_define
 public sas_report_line
 public sas_report_options
 public sas_report_rbreak
+public sas_input_spec
+public sas_var_spec
