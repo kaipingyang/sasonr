@@ -7,6 +7,44 @@
 # destination (`ODS HTML;` / `ODS HTML CLOSE;`, open by default) into one
 # document styled by inst/css/sasonr.css.
 
+# Providers of the ODS layer: the core registers its HTML table renderers and
+# its PROC label lookup at load time; the ODS files only look them up.
+.ods_providers <- new.env(parent = emptyenv())
+
+#' Register an ODS provider
+#'
+#' The core package registers its table renderers and its PROC label lookup
+#' when it is loaded. This is not a user interface.
+#'
+#' @param kind The provider kind (`html_template` or `proc_label`).
+#' @param name The provider name.
+#' @param fn The provider function.
+#' @return Invisibly, `fn`.
+#' @export
+#' @keywords internal
+ods_register <- function(kind, name, fn) {
+  if (!rlang::is_string(kind) || !rlang::is_string(name) || !is.function(fn)) {
+    abort_unsupported("an ODS provider needs a kind, a name and a function")
+  }
+  e <- .ods_providers[[kind]]
+  if (is.null(e)) {
+    e <- new.env(parent = emptyenv())
+    .ods_providers[[kind]] <- e
+  }
+  e[[name]] <- fn
+  invisible(fn)
+}
+
+# The registered provider `kind`/`name`; fails loud when none is registered.
+ods_provider <- function(kind, name) {
+  e <- .ods_providers[[kind]]
+  fn <- if (is.null(e)) NULL else e[[name]]
+  if (!is.function(fn)) {
+    abort_unsupported(paste0("the ODS provider ", kind, "/", name, " is not registered"))
+  }
+  fn
+}
+
 html_escape <- function(x) {
   x <- log_html_escape(x)
   gsub("\"", "&quot;", x, fixed = TRUE)
@@ -75,12 +113,9 @@ html_align <- function(role, align = character()) {
   c(paste0("sas-", role), if (length(tokens)) paste0("sas-", tokens))
 }
 
-# HTML templates of the tables that are not drawn from their columns (the
-# MEANS layout below): the template name of a table picks its renderer.
+# HTML templates owned by ODS: the template name of a table picks its
+# renderer. The core's PRINT, TABULATE and SQL renderers are providers.
 html_templates <- list(
-  base.tabulate = function(tb) html_base_tabulate(tb),
-  base.print = function(tb) html_base_print(tb),
-  base.sql = function(tb) html_base_sql(tb),
   base.freq.oneway = function(tb) html_freq_oneway(tb),
   base.freq.crosstab = function(tb) html_freq_crosstab(tb),
   base.freq.list = function(tb) html_freq_list(tb),
@@ -96,6 +131,12 @@ html_templates <- list(
   base.freq.binomial = function(tb) html_freq_binomial(tb),
   base.freq.onewaychisq = function(tb) html_freq_onewaychisq(tb),
   base.freq.nlevels = function(tb) html_freq_nlevels(tb)
+)
+# The templates whose renderer the core registers as an ODS provider.
+html_provider_templates <- c(
+  base.print = "print",
+  base.tabulate = "tabulate",
+  base.sql = "sql"
 )
 # the templates without an HTML view (sas_ods_html() fails loud on them)
 html_undrawn <- c(
@@ -198,7 +239,7 @@ html_freq_crosstab <- function(tb) {
       r1 = 1L,
       c0 = 1L,
       c1 = 1L,
-      text = unname(all_labels_freq[shown]),
+      text = unname(ods_provider("proc_label", "lookup")("freq_labels")[shown]),
       kind = "header",
       align = "l t"
     )),
@@ -863,9 +904,13 @@ render_html_grid <- function(cells, nrow, nhead, summary) {
 #' @noRd
 render_html <- function(table) {
   validate_sasonr_ods_table(table)
-  tpl <- html_templates[[attr(table, "template", exact = TRUE) %||% ""]]
+  template <- attr(table, "template", exact = TRUE) %||% ""
+  tpl <- html_templates[[template]]
   if (!is.null(tpl)) {
     return(tpl(table))
+  }
+  if (template %in% names(html_provider_templates)) {
+    return(ods_provider("html_template", html_provider_templates[[template]])(table))
   }
   cols <- attr(table, "cols", exact = TRUE)
   header <- attr(table, "header", exact = TRUE)
@@ -997,11 +1042,7 @@ render_html <- function(table) {
 # Whether a procedure writes its title line ("The MEANS Procedure"): not
 # when its PROC registry entry says so (PROC TABULATE).
 html_proctitle <- function(proc) {
-  key <- tolower(proc)
-  if (key %in% names(proc_registry_alias)) {
-    key <- proc_registry_alias[[key]]
-  }
-  !identical(proc_registry[[key]]$proctitle, FALSE)
+  ods_provider("proc_label", "lookup")("proctitle", proc)
 }
 
 # One procedure output: the titles and the procedure title once, per BY group
