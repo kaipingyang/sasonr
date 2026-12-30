@@ -28,7 +28,8 @@ parse_program <- function(
   resolved = FALSE,
   sql_open = FALSE,
   recover = FALSE,
-  dd_open = NULL
+  dd_open = NULL,
+  allow_named_input = FALSE
 ) {
   toks <- if (is.data.frame(code)) code else sas_lex(code)
   # (the column replaced only when a token changes: replacing a column of
@@ -39,6 +40,7 @@ parse_program <- function(
   p <- new_parser(toks)
   p$resolved <- resolved
   p$recover <- recover
+  p$allow_named_input <- allow_named_input
   steps <- list()
   # a chunk that continues an open PROC SQL (statements are executed one by one)
   if (sql_open) {
@@ -1793,7 +1795,11 @@ parse_input_var <- function(p, line) {
   }
   advance(p)
   if (is_op(p, "=")) {
-    abort_unsupported("named INPUT (var=)", line)
+    if (!isTRUE(p$allow_named_input)) {
+      abort_unsupported("named INPUT (var=)", line)
+    }
+    item$named <- TRUE
+    advance(p)
   }
   item <- parse_input_modifiers(p, item)
   if (is_op(p, "$") && !is_format_ahead(p)) {
@@ -1831,6 +1837,12 @@ parse_input_var <- function(p, line) {
   }
   if (!is.null(item$fmt)) {
     item$char <- item$char || item$fmt$char
+  }
+  if (isTRUE(item$named) && identical(item$mode, "column")) {
+    abort_unsupported("named INPUT with a column range", line)
+  }
+  if (isTRUE(item$named)) {
+    item$mode <- "named"
   }
   item
 }

@@ -8,9 +8,32 @@
 \usage{
 sas_attrs(...)
 
-sas_char(length = NULL, label = NULL, format = NULL, informat = NULL)
+sas_char(
+  length = NULL,
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  cols = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+)
 
-sas_num(label = NULL, format = NULL, informat = NULL, length = NULL)
+sas_num(
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  length = NULL,
+  cols = NULL,
+  decimals = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+)
 }
 \arguments{
 \item{...}{\code{variable = sas_char()} or \code{variable = sas_num()}, named by the
@@ -19,16 +42,28 @@ output variables (by their names before a rename).}
 \item{length}{The length: 1 to 32767 for a character variable, 3 to 8 for a
 numeric one.}
 
-\item{label}{The variable label.}
+\item{informat}{The informat, as text.}
 
 \item{format}{The format, as text (for example \code{"5.1"}).}
 
-\item{informat}{The informat, as text.}
+\item{label}{The variable label.}
+
+\item{cols}{The column range \code{c(first, last)}.}
+
+\item{modifier}{The INPUT modifier: \code{""}, \code{":"}, \code{"&"} or \code{"~"}.}
+
+\item{line}{The input line: an integer (\verb{#n}) or \code{"+k"} (\code{/}).}
+
+\item{at, skip}{The column pointer \verb{@n} or \code{+n}.}
+
+\item{after}{The text of \verb{@'text'}.}
+
+\item{decimals}{The number of decimals of a column input item.}
 }
 \value{
 \code{sas_attrs()}: an attribute list for \code{attrs} of
-\code{\link[=sas_data_output]{sas_data_output()}}. \code{sas_char()}, \code{sas_num()}: the attributes of one
-variable.
+\code{\link[=sas_data_output]{sas_data_output()}}. \code{sas_char()}, \code{sas_num()}: a \code{sas_var_spec}
+descriptor.
 }
 \description{
 \code{sas_attrs()} gives the attributes that the LENGTH, FORMAT, INFORMAT,
@@ -59,7 +94,7 @@ s |>
         dplyr::mutate(g = "abc") |>
         sas_data_output(
           "q",
-          attrs = sas_attrs(g = sas_char(5, label = "G"), age = sas_num(label = "Age"))
+          attrs = sas_attrs(g = sas_char(length = 5, label = "G"), age = sas_num(label = "Age"))
         )
     }
   )
@@ -74,5 +109,6 @@ sas_work(s, trim = FALSE)$q$g[1]
 # "abc  "
 }
 \seealso{
-\code{\link[=sas_data_output]{sas_data_output()}}, \link{sas_step_verbs} for \code{sas_data_step()}.
+\code{\link[=sas_data_output]{sas_data_output()}}, \code{\link[=sas_input_spec]{sas_input_spec()}}, \link{sas_step_verbs} for
+\code{sas_data_step()}.
 }

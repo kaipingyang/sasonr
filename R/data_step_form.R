@@ -653,10 +653,17 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
 #' @param label The variable label.
 #' @param format The format, as text (for example `"5.1"`).
 #' @param informat The informat, as text.
+#' @param cols The column range `c(first, last)`.
+#' @param decimals The number of decimals of a column input item.
+#' @param modifier The INPUT modifier: `""`, `":"`, `"&"` or `"~"`.
+#' @param line The input line: an integer (`#n`) or `"+k"` (`/`).
+#' @param at,skip The column pointer `@n` or `+n`.
+#' @param after The text of `@'text'`.
 #' @return `sas_attrs()`: an attribute list for `attrs` of
-#'   [sas_data_output()]. `sas_char()`, `sas_num()`: the attributes of one
-#'   variable.
-#' @seealso [sas_data_output()], [sas_step_verbs] for `sas_data_step()`.
+#'   [sas_data_output()]. `sas_char()`, `sas_num()`: a `sas_var_spec`
+#'   descriptor.
+#' @seealso [sas_data_output()], [sas_input_spec()], [sas_step_verbs] for
+#'   `sas_data_step()`.
 #' @examples
 #' s <- sas_session(work = list(dm = data.frame(age = c(45, 70))))
 #' s |>
@@ -668,7 +675,7 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
 #'         dplyr::mutate(g = "abc") |>
 #'         sas_data_output(
 #'           "q",
-#'           attrs = sas_attrs(g = sas_char(5, label = "G"), age = sas_num(label = "Age"))
+#'           attrs = sas_attrs(g = sas_char(length = 5, label = "G"), age = sas_num(label = "Age"))
 #'         )
 #'     }
 #'   )
@@ -691,16 +698,88 @@ sas_attrs <- function(...) {
       class = "sasonr_error"
     )
   }
-  if (!all(vapply(a, inherits, NA, "sasonr_var_attr"))) {
+  ok <- vapply(
+    a,
+    function(v) {
+      S7::S7_inherits(v, sas_var_spec)
+    },
+    NA
+  )
+  if (!all(ok)) {
     rlang::abort("`sas_attrs()` takes `sas_char()` or `sas_num()` values.", class = "sasonr_error")
   }
+  a <- lapply(a, function(v) {
+    if (!is.null(v@name)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `name`.",
+        class = "sasonr_error"
+      )
+    }
+    if (!is.null(v@cols)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `cols`.",
+        class = "sasonr_error"
+      )
+    }
+    if (!is.null(v@decimals)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `decimals`.",
+        class = "sasonr_error"
+      )
+    }
+    if (nzchar(v@modifier)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `modifier`.",
+        class = "sasonr_error"
+      )
+    }
+    if (
+      !is.null(v@line) ||
+        !is.null(v@at) ||
+        !is.null(v@skip) ||
+        !is.null(v@after) ||
+        (is.list(v@pointers) && length(v@pointers) > 0L)
+    ) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not an input pointer.",
+        class = "sasonr_error"
+      )
+    }
+    if (isTRUE(v@named)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `named`.",
+        class = "sasonr_error"
+      )
+    }
+    structure(
+      list(
+        type = v@type,
+        len = v@length,
+        label = v@label,
+        format = v@format,
+        informat = v@informat
+      ),
+      class = "sasonr_var_attr"
+    )
+  })
   names(a) <- tolower(nm)
   structure(a, class = "sasonr_attrs")
 }
 
 #' @rdname sas_attrs
 #' @export
-sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL) {
+sas_char <- function(
+  length = NULL,
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  cols = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+) {
   if (
     !is.null(length) &&
       (!is.numeric(length) ||
@@ -714,31 +793,56 @@ sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL
       class = "sasonr_error"
     )
   }
-  new_ds_var_attr("char", length, label, format, informat)
+  sas_var_spec(
+    type = "char",
+    length = length,
+    informat = informat,
+    format = format,
+    label = label,
+    cols = cols,
+    decimals = NULL,
+    modifier = modifier,
+    line = line,
+    at = at,
+    skip = skip,
+    after = after
+  )
 }
 
 #' @rdname sas_attrs
 #' @export
-sas_num <- function(label = NULL, format = NULL, informat = NULL, length = NULL) {
+sas_num <- function(
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  length = NULL,
+  cols = NULL,
+  decimals = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+) {
   if (
     !is.null(length) &&
       (!is.numeric(length) || length(length) != 1L || is.na(length) || length < 3 || length > 8)
   ) {
     rlang::abort("`length` of `sas_num()` must be a number from 3 to 8.", class = "sasonr_error")
   }
-  new_ds_var_attr("num", length, label, format, informat)
-}
-
-new_ds_var_attr <- function(type, len, label, format, informat) {
-  structure(
-    list(
-      type = type,
-      len = if (!is.null(len)) as.integer(len),
-      label = label,
-      format = format,
-      informat = informat
-    ),
-    class = "sasonr_var_attr"
+  sas_var_spec(
+    type = "num",
+    length = length,
+    informat = informat,
+    format = format,
+    label = label,
+    cols = cols,
+    decimals = decimals,
+    modifier = modifier,
+    line = line,
+    at = at,
+    skip = skip,
+    after = after
   )
 }
 

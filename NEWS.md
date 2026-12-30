@@ -15,6 +15,20 @@
 * Breaking: The internal `fmt_apply()` is now `sas_fmt_apply()`, with the BEST fast path
   `sas_fmt_best()` folded into it. Scripts translated by an earlier version
   that call the old internal names must be generated again.
+* Breaking: `sas_char()` and `sas_num()` now return the new S7
+  `sas_var_spec` descriptors. Their signatures follow spec 25:
+  `sas_char(length, informat, format, label, cols, modifier, line, at, skip,
+  after)` and `sas_num(informat, format, label, length, cols, decimals,
+  modifier, line, at, skip, after)`. The `name` argument is gone; the name
+  comes from the INPUT list or the `sas_attrs()` argument. A descriptor
+  carries the INPUT fields `length`, `informat`, `cols`, `decimals`,
+  `modifier` and the positioning controls; `sas_attrs()` uses only `length`,
+  `format`, `informat` and `label` and refuses the INPUT-only fields.
+  The new `sas_input_spec` S7 class holds an ordered descriptor list, its
+  `format()` returns the SAS INPUT item-list text, and `sas_input_spec(text)`
+  parses that text back to the same object.
+* Breaking: old `sasonr_var_attr` values in `sas_attrs()` are removed. Pass
+  `sas_char()`/`sas_num()` descriptors to `sas_attrs()`.
 
 ## sasonr 0.1.3.9004
 
