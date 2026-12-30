@@ -98,3 +98,103 @@ test_that("PROC SQL reads its constants with parse_sas_constant()", {
     class = "sasonr_unsupported"
   )
 })
+
+test_that("sas_lex() returns the token table the core parser reads", {
+  expect_true(from_lang(sas_lex))
+  toks <- sas_lex("x = 12;")
+  expect_s3_class(toks, "tbl_df")
+  expect_identical(names(toks), c("type", "value", "line", "col"))
+  expect_identical(toks$type, c("name", "op", "num", "semi"))
+  expect_identical(toks$value, c("x", "=", "12", ";"))
+  expect_identical(toks$line, rep(1L, 4L))
+  expect_identical(toks$col, c(1L, 3L, 5L, 7L))
+
+  loss <- sas_lex("x = 1; /* c */", lossless = TRUE)
+  expect_identical(
+    names(loss),
+    c("id", "kind", "text", "value", "line", "col", "end_line", "end_col")
+  )
+  expect_true("comment" %in% loss$kind)
+  expect_identical(paste0(loss$text, collapse = ""), "x = 1; /* c */")
+})
+
+test_that("the token cursor reads the token table through sasonr.lang", {
+  for (f in list(
+    new_parser,
+    advance,
+    at_eof,
+    tk_type,
+    tk_low,
+    tk_val,
+    tk_line,
+    tk_col,
+    tk_int,
+    tk_adjacent,
+    is_op,
+    is_kw,
+    expect_type,
+    expect_semi,
+    expect_kw,
+    tok_desc
+  )) {
+    expect_true(from_lang(f))
+  }
+
+  p <- new_parser(sas_lex("data x;\n  run;"))
+  expect_true(is.environment(p))
+  expect_identical(tk_type(p), "name")
+  expect_identical(tk_low(p), "data")
+  expect_identical(tk_val(p), "data")
+  expect_identical(tk_line(p), 1L)
+  expect_identical(tk_col(p), 1L)
+  expect_true(is_kw(p, "data"))
+  expect_identical(tok_desc(p), "'data'")
+  advance(p)
+  expect_identical(tk_low(p), "x")
+  expect_identical(tk_line(p), 1L)
+  expect_identical(tk_col(p), 6L)
+  advance(p)
+  expect_type(p, "semi")
+  expect_identical(tk_low(p), "run")
+  expect_identical(tk_line(p), 2L)
+  expect_kw(p, "run")
+  expect_semi(p)
+  expect_true(at_eof(p))
+  expect_identical(tk_type(p), "eof")
+  expect_identical(tok_desc(p), "end of program")
+
+  p <- new_parser(sas_lex("x=12;"))
+  expect_true(is_op(p, "=", 1L))
+  expect_true(tk_int(p, 2L))
+  expect_true(tk_adjacent(p, 0L, 1L))
+  expect_false(tk_adjacent(p, 0L, 2L))
+
+  p <- new_parser(sas_lex(""))
+  expect_true(at_eof(p))
+  expect_identical(tk_line(p), NA_integer_)
+  expect_identical(tk_col(p), NA_integer_)
+})
+
+test_that("the data set option syntax comes from sasonr.lang", {
+  for (f in list(parse_ds_options, parse_varlist_item, parse_rename_pairs)) {
+    expect_true(from_lang(f))
+  }
+  p <- new_parser(sas_lex(
+    "(keep=x y rename=(a=b) in=ina where=(x > 1) firstobs=2 obs=max)"
+  ))
+  o <- parse_ds_options(p, "input", parse_where = parse_where_expr)
+  expect_identical(o$keep[[1]]$name, "x")
+  expect_identical(o$keep[[2]]$name, "y")
+  expect_identical(o$rename, c(a = "b"))
+  expect_identical(o$in_var, "ina")
+  expect_identical(o$where$node, "compare")
+  expect_equal(o$firstobs, 2)
+  expect_equal(o$obs, 2^63 - 1)
+  expect_true(at_eof(p))
+
+  e <- tryCatch(
+    parse_ds_options(new_parser(sas_lex("(where=(x > 1))")), "input"),
+    error = identity
+  )
+  expect_s3_class(e, "sasonr_unsupported")
+})
