@@ -26,6 +26,7 @@ Imports:
     R6 (>= 2.4.0),
     rlang,
     S7 (>= 1.0.1),
+    sasonr.lang,
     stringi (>= 1.8.0),
     stringr,
     tibble,
@@ -51,5 +52,7 @@ Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 URL: https://kaipingyang.github.io/sasonr/, https://github.com/kaipingyang/sasonr
 BugReports: https://github.com/kaipingyang/sasonr/issues
-Remotes: kaipingyang/sasonr.functions
+Remotes:
+    kaipingyang/sasonr.functions,
+    kaipingyang/sasonr.lang
 Config/roxygen2/version: 8.1.2

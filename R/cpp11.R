@@ -12,10 +12,6 @@ dsir_cfg_cpp <- function(stmts, ctx, want_ir) {
   .Call(`_sasonr_dsir_cfg_cpp`, stmts, ctx, want_ir)
 }
 
-lex_cpp <- function(text, first_line, lossless) {
-  .Call(`_sasonr_lex_cpp`, text, first_line, lossless)
-}
-
 cparse_build_cpp <- function(r, value, value_to, paylen, n, ptype, pvalue, plow, pline, pcol) {
   .Call(`_sasonr_cparse_build_cpp`, r, value, value_to, paylen, n, ptype, pvalue, plow, pline, pcol)
 }
