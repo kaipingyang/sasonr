@@ -750,21 +750,6 @@ log_line_kinds <- function(lines, put = rep(FALSE, length(lines))) {
   kinds
 }
 
-# Lines as the text log shows them: each element split at "\n".  An element
-# of PUT output (`put`) is always written: an empty element is an empty line
-# and a trailing "\n" ends with an empty line (a PUT line whose values are
-# blank).  An empty element of a message is no line (an empty line inside an
-# element is kept).  No element is NA (an internal error).
-log_split_lines <- function(x, put = rep(FALSE, length(x))) {
-  x <- as.character(x)
-  if (anyNA(x)) {
-    rlang::abort("log_split_lines(): an NA log line.", .internal = TRUE)
-  }
-  x[put] <- paste0(x[put], "\n")
-  parts <- strsplit(x, "\n", fixed = TRUE)
-  list(lines = unlist(parts) %||% character(), put = rep(put, lengths(parts)))
-}
-
 # Record lines of mixed kinds (the step buffer `.log`, the NOTEs of a PROC
 # DATASETS step): one event per message and one per run of PUT lines that
 # follow each other, in order (a message between PUT lines ends the run; the
