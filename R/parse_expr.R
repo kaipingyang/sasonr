@@ -3,7 +3,7 @@
 # the rules of conditions and prefix operators come from the operator table of
 # operators.R (shared with the PROC SQL parser, sql_parse.R).
 
-# Parser state ------------------------------------------------------------
+# Parser bookkeeping ------------------------------------------------------
 
 parser_saw <- function(p, name) {
   if (!is.null(p$seen)) {
