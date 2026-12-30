@@ -9,7 +9,6 @@
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
 file,layer
-ast_walk.R,base
 utils_core.R,base
 errors.R,engine
 session.R,state
@@ -39,7 +38,6 @@ sort_heap.R,values
 operators.R,values
 layout.R,values
 lex.R,lex
-lex_lossless.R,lex
 cpp11.R,lex
 source_map.R,lex
 macro.R,macro

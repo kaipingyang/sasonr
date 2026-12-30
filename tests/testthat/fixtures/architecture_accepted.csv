@@ -24,11 +24,8 @@ run.R,sas_run,session_api.R,check_session,engine,api
 run.R,sas_translate,script.R,script_dynamic,engine,api
 run.R,sas_translate,script.R,script_defer_rest,engine,api
 run.R,sas_translate,script.R,script_raw,engine,api
-macro_eval.R,mac_eval,parse_expr.R,is_op,macro,parse
-macro_funcs.R,mac_parse_format,parse_expr.R,new_parser,macro,parse
 macro_funcs.R,mac_parse_format,parse_datastep.R,is_format_ahead,macro,parse
 macro_funcs.R,mac_parse_format,parse_datastep.R,parse_format,macro,parse
-macro_funcs.R,mac_parse_format,parse_expr.R,at_eof,macro,parse
 macro_funcs.R,mac_parse_format,analyze.R,check_format,macro,analyze
 parse_datastep.R,parse_program,proc.R,parse_proc_step,parse,engine
 parse_datastep.R,parse_program,proc.R,parse_global_stmt,parse,engine
@@ -41,10 +38,6 @@ notes.R,stmt_assigns_all_own,input.R,input_var_names,state,values
 notes.R,stmt_assigns_all,classify.R,stmts_collect,state,analyze
 notes.R,uninit_vars,input.R,input_var_names,state,values
 session.R,session_set_last,macro.R,mac_set_last,state,macro
-operators.R,sas_op_check,parse_expr.R,tok_desc,values,parse
-operators.R,sas_op_check,parse_expr.R,tk_line,values,parse
-operators.R,sas_prefix_op,parse_expr.R,tok_desc,values,parse
-operators.R,sas_prefix_op,parse_expr.R,tk_line,values,parse
 proc_api.R,proc_ir_via_call,script.R,copy_call_of_ir,engine,api
 proc_copy.R,copy_plan_apply,session_api.R,check_session,engine,api
 proc_copy.R,copy_plan_apply,script.R,script_submit,engine,api

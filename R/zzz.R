@@ -1,8 +1,9 @@
 # Loading the package: the IDE layer subscribes to the session events
-# (ide_hooks.R). The compiled code (src/) is the lexer (src/lex.cpp).
+# (ide_hooks.R). The lexer is in sasonr.lang.
 
 #' @useDynLib sasonr, .registration = TRUE
 #' @import sasonr.functions
+#' @import sasonr.lang
 #' @noRd
 NULL
 
