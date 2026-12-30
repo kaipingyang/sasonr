@@ -1,7 +1,7 @@
 # The core test kept from test-chr-distinct.R: pad_char_columns() is a core helper.
 
 test_that("pad_char_columns() equals sas_as_char() at the longest value", {
-  old_pad <- function(x) sas_as_char(x, meta_default(x))
+  old_pad <- function(x) sas_as_char(x, descriptor_default(x))
   cols <- list(
     rep(c("ab", "c", NA, ""), 10),
     rep(c("ab  ", "c   "), 20),

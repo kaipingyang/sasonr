@@ -213,7 +213,7 @@ freq_layout_of <- function(cols, ds_opts, line, name) {
     d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m$vars)), m$vars))
     m <- proc_out_options(d0, m, ds_opts, line, name, warned = TRUE)$meta
   }
-  layout_from_meta(m)
+  descriptor_from_meta(m)
 }
 
 # The layouts of the OUT= data sets and the OUTPUT statement data set, after
@@ -265,7 +265,7 @@ S7::method(proc_execute, freq_ir) <- function(ir, data, ...) {
   lay <- proc_plan(ir, layout_of_input(data, sp$info))
   res <- freq_compute(data, sp)
   for (nm in names(res$data)) {
-    layout_assert(lay[[nm]], res$data[[nm]]$data, res$data[[nm]]$meta, nm, sp$line)
+    descriptor_assert(lay[[nm]], res$data[[nm]]$data, res$data[[nm]]$meta, nm, sp$line)
   }
   res
 }

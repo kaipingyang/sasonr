@@ -169,7 +169,7 @@ sx_eval <- function(ent, env, cs) {
     cols[[j]] <- if (is.integer(x)) as.double(x) else x
   }
   lens <- if (ent$need_len) {
-    vapply(cols, function(x) if (is.character(x)) meta_default(x) else 8L, 1L)
+    vapply(cols, function(x) if (is.character(x)) descriptor_default(x) else 8L, 1L)
   }
   code <- sx_code(ent, types, lens)
   ev <- new.env(parent = asNamespace("sasonr"))

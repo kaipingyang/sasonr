@@ -1,6 +1,6 @@
 cfg_meta <- list(
-  a = meta_from_df(data.frame(g = c("A", "A", "B"), v = c(1, 2, 3))),
-  b = meta_from_df(data.frame(g = c("A", "B"), w = c(10, 20)))
+  a = descriptor_from_df(data.frame(g = c("A", "A", "B"), v = c(1, 2, 3))),
+  b = descriptor_from_df(data.frame(g = c("A", "B"), w = c(10, 20)))
 )
 cfg_of <- function(code, meta = cfg_meta) {
   x <- dsir_lower(sas_analyze(sas_parse(code)$steps[[1]], meta))

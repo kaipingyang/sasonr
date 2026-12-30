@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Breaking: the data set descriptor class moved to `sasonr.functions` and is
+  now `sas_descriptor`. The helpers that went with it are `descriptor_assert()`,
+  `descriptor_from_meta()`, `descriptor_known()`, `descriptor_meta()`,
+  `descriptor_default()` and `descriptor_from_df()`; `descriptor_abort()` keeps
+  the layout-mismatch condition. The undetermined and partial layout classes
+  stay in the core. Scripts that call an old internal name must be updated.
+
 * The function layer moved to the new package `sasonr.functions`, which
   `sasonr` now depends on. `library(sasonr)` attaches the function-layer
   exports as before; the function and format registries and their

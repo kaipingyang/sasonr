@@ -293,7 +293,7 @@ ide_conn_sashelp_vars <- function(mem) {
   }
   if (!is.null(f$rds)) {
     d <- readRDS(f$rds)
-    cv <- contents_vars(meta_from_df(d))
+    cv <- contents_vars(descriptor_from_df(d))
     return(list(name = names(d), type = cv$type, len = cv$len, format = cv$fmt, label = cv$label))
   }
   m <- utils::read.csv(f$meta, stringsAsFactors = FALSE, colClasses = "character")

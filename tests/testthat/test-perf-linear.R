@@ -385,7 +385,7 @@ test_that("sas_analyze() time grows linearly with the DO loops of a step", {
     }))
     sas_parse(paste(c("data b; set a;", body, "run;"), collapse = "\n"))$steps[[1]]
   }
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = descriptor_from_df(data.frame(x = c(1, 2))))
   t <- function(n) {
     st <- step(n)
     min(replicate(2, system.time(sas_analyze(st, meta))[["elapsed"]]))
@@ -589,7 +589,7 @@ test_that("a PROC SQL SELECT's time grows linearly with its columns", {
 test_that("classify_step() plans the sums", {
   # every sum and retained variable scanned every statement for its
   # assignments and reads: 400 sum statements took 30 s to classify
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = descriptor_from_df(data.frame(x = c(1, 2))))
   an_of <- function(n) {
     code <- paste(
       c(
@@ -610,7 +610,7 @@ test_that("classify_step() time grows linearly with sum and RETAIN statements", 
   skip_if_not_perf()
   # every sum and retained variable scanned every statement for its
   # assignments and reads: 400 sum statements took 30 s to classify
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = descriptor_from_df(data.frame(x = c(1, 2))))
   an_of <- function(n) {
     code <- paste(
       c(

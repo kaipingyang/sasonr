@@ -220,7 +220,7 @@ engine_sql <- function(eng, st) {
         eng,
         st$table,
         src[0, , drop = FALSE],
-        eng$session$meta[[st$source]] %||% meta_from_df(src)
+        eng$session$meta[[st$source]] %||% descriptor_from_df(src)
       )
       sql_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
@@ -513,7 +513,7 @@ sql_stmt_create <- function(eng, st) {
   } else {
     tb$meta$sortedby <- sb
   }
-  layout_assert(planned, tb$data, tb$meta, st$table, st$line)
+  descriptor_assert(planned, tb$data, tb$meta, st$table, st$line)
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
   # (the values fetched without trailing blanks: the result form and a later
   # registration of the member take them instead of trimming again)
@@ -640,7 +640,7 @@ sql_target <- function(eng, name, line) {
   if (is.null(d)) {
     abort_runtime(sql_ds_missing_text(name), line)
   }
-  list(data = d, meta = eng$session$meta[[name]] %||% meta_from_df(d))
+  list(data = d, meta = eng$session$meta[[name]] %||% descriptor_from_df(d))
 }
 
 # Coerce new values to a target column.
@@ -728,7 +728,7 @@ sql_noexec_check <- function(eng, st) {
     if (is.null(d)) {
       return(NULL)
     }
-    m <- eng$session$meta[[st$table]] %||% meta_from_df(d)
+    m <- eng$session$meta[[st$table]] %||% descriptor_from_df(d)
     is_char <- function(v) {
       identical(m$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num"), "char")
     }
