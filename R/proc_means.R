@@ -759,7 +759,7 @@ means_step_spec <- function(step, meta, last) {
 }
 
 # Every statistic the step computes (printed table and OUTPUT data sets) is
-# checked against the PROC statistics registry (proc_stats_registry.R).
+# checked against the sasonr.functions PROC statistics registry.
 means_stat_gate <- function(spec, line) {
   out_stats <- lapply(spec$outputs, function(o) {
     st <- vapply(o$specs, `[[`, "", "stat")
