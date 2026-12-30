@@ -985,7 +985,7 @@ parse_sql_modify_col <- function(p) {
 
 # The Pratt loop of PROC SQL expressions: binding powers, chains and the
 # rules of conditions and prefix operators come from the operator table of
-# operators.R (context "sql"; shared with the DATA step parser).
+# sasonr.lang (context "sql"; shared with the DATA step parser).
 parse_sql_expr <- function(p, min_bp = 1L) {
   lhs <- parse_sql_prefix(p, min_bp)
   last_cmp <- FALSE

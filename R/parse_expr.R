@@ -1,7 +1,7 @@
 # Pratt (precedence-climbing) expression parser for SAS expressions of the
 # DATA step and of WHERE.  Binding powers, associativity, comparison chains and
 # the rules of conditions and prefix operators come from the operator table of
-# operators.R (shared with the PROC SQL parser, sql_parse.R).
+# sasonr.lang (operators.R there; shared with the PROC SQL parser, sql_parse.R).
 
 # Parser bookkeeping ------------------------------------------------------
 
