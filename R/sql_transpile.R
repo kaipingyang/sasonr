@@ -273,7 +273,7 @@ sqt_table <- function(src, eng, line) {
   dict <- sql_dict_name(src$libref, name)
   df <- NULL
   if (!is.null(dict)) {
-    dd <- sql_dict_data(eng, dict, line)
+    dd <- sql_dict_data(eng$tables_lookup(), dict, line)
     d <- dd$data
     m <- dd$meta
     key <- paste0(".dict.", dict)

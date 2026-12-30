@@ -184,6 +184,63 @@ sql_tree_scan <- function(x) {
   out
 }
 
+# Interim table lookup for DICTIONARY before the SQL result class: the WORK
+# members and SQL views, with their descriptors.  G6 replaces this adapter.
+# It is built only when a query reads a dictionary table.
+sql_tables_lookup <- function(eng) {
+  s <- eng$session
+  data_nms <- work_members(s)
+  view_nms <- names(s$views)
+  nms <- unique(c(data_nms, view_nms))
+  nms <- nms[order(toupper(nms), method = "radix")]
+  n <- length(nms)
+  libname <- rep("WORK", n)
+  memname <- toupper(nms)
+  memtype <- character(n)
+  nobs <- numeric(n)
+  memlabel <- character(n)
+  typemem <- character(n)
+  descs <- vector("list", n)
+  for (i in seq_len(n)) {
+    nm <- nms[i]
+    if (nm %in% view_nms) {
+      res <- sql_to_duck(eng, s$views[[nm]], NA_integer_)
+      tb <- sql_rel_to_table(eng, res, NA_integer_)
+      m <- tb$meta
+      memtype[i] <- "VIEW"
+      nobs[i] <- NA_real_
+    } else {
+      m <- s$meta[[nm]]
+      memtype[i] <- "DATA"
+      d <- get0(nm, envir = s$work, inherits = FALSE)
+      nobs[i] <- nrow(d)
+    }
+    descs[[i]] <- sql_dict_descriptor(m, "WORK", nm)
+    memlabel[i] <- m$memlabel %||% ""
+    typemem[i] <- m$typemem %||% ""
+  }
+  members <- tibble::tibble(
+    libname = libname,
+    memname = memname,
+    memtype = memtype,
+    nobs = nobs,
+    memlabel = memlabel,
+    typemem = typemem,
+    descriptor = descs
+  )
+  f <- function(name) {
+    nm <- tolower(sub("^work[.]", "", name, ignore.case = TRUE))
+    v <- s$views[[nm]]
+    if (!is.null(v)) {
+      res <- sql_to_duck(eng, v, NA_integer_)
+      return(sql_rel_to_table(eng, res, NA_integer_)$data)
+    }
+    get0(nm, envir = s$work, inherits = FALSE)
+  }
+  attr(f, "members") <- members
+  f
+}
+
 # Execute one SQL statement.
 engine_sql <- function(eng, st) {
   rt <- rt_diag()
@@ -202,6 +259,7 @@ engine_sql <- function(eng, st) {
     timing_mark(tm, "read")
   }
   sql_mono_gate(eng, st)
+  eng$tables_lookup <- function() sql_tables_lookup(eng)
   switch(
     st$kind,
     select = sql_stmt_select(eng, st),
