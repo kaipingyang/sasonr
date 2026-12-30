@@ -50,7 +50,7 @@ terminal with colours; \code{options(sasonr.log_style = "plain")} turns it off.
 \item \code{"html"}: one string, a \verb{<div class="sas-log">} with a \verb{<details>} block
 per step and the lines in \verb{<span>} elements of the classes \code{sas-note},
 \code{sas-warning}, \code{sas-error}, \code{sas-put} and \code{sas-src} (source lines). The
-style sheet is \code{system.file("css", "sasonr.css", package = "sasonr")};
+style sheet is \code{system.file("css", "sasonr.css", package = "sasonr.ods")};
 the HTML has no inline styles.
 }
 

@@ -38,7 +38,7 @@ test_that("proc_input() reads the first registered input role: COMPARE's BASE=",
 test_that("proc_listing_titles() heads a listing with the TITLE lines of the settings", {
   # the listing file lines of a step listing (FORMDLIM='', the first output)
   pg <- function(x) {
-    sasonr:::lst_text(sasonr:::lst_paginate(
+    sasonr.ods:::lst_text(sasonr.ods:::lst_paginate(
       x,
       list(formdlim = "", linesize = 132L, center = FALSE),
       TRUE

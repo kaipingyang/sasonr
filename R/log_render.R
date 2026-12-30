@@ -743,7 +743,7 @@ log_view_html <- function(ev, echo, compact = FALSE) {
 #' * `"html"`: one string, a `<div class="sas-log">` with a `<details>` block
 #'   per step and the lines in `<span>` elements of the classes `sas-note`,
 #'   `sas-warning`, `sas-error`, `sas-put` and `sas-src` (source lines). The
-#'   style sheet is `system.file("css", "sasonr.css", package = "sasonr")`;
+#'   style sheet is `system.file("css", "sasonr.css", package = "sasonr.ods")`;
 #'   the HTML has no inline styles.
 #'
 #' Every view shows the program lines with their line numbers (`echo = FALSE`: the
