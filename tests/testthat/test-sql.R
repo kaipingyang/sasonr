@@ -1252,3 +1252,26 @@ test_that("SORTSEQ=ASCII orders as the default; other sequences fail loud", {
     )
   }
 })
+
+test_that("PROC SQL takes the WHERE= expression parser at the same token", {
+  code <- "proc sql; select * from a(where=(x > 1)); quit;"
+  p <- new_parser(sas_lex(code))
+  e <- tryCatch(sasonr:::parse_sql_block(p), error = identity)
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_match(conditionMessage(e), "WHERE= without a parse_where expression parser")
+
+  p <- new_parser(sas_lex(code))
+  res <- sasonr:::parse_sql_block(p, parse_where = sasonr:::parse_where_expr)
+  expect_false(res$open)
+  where <- res$steps[[2]]$stmt$query$from[[1]]$options$where
+  expect_identical(where$node, "compare")
+})
+
+test_that("global statements in PROC SQL stay global steps", {
+  prog <- sas_parse("proc sql; title 'sql title'; select * from a; quit;")
+  expect_identical(
+    vapply(prog$steps, `[[`, "", "type"),
+    c("sql_begin", "global", "sql", "sql_end")
+  )
+  expect_identical(prog$steps[[2]]$kind, "title")
+})

@@ -59,6 +59,46 @@ sql_proc_options <- c(
   "_method"
 )
 
+# A constant node of the SQL expression parser.  The date, time and datetime
+# value comes from sasonr.functions; the numeric and hexadecimal checks are
+# the SQL file's own, so the parser calls no core helper for a constant.
+sql_constant_operand <- function(k) {
+  line <- k$line
+  col <- k$col
+  switch(
+    k$kind,
+    num = list(
+      node = "num",
+      value = sas_num_literal(k$text, line),
+      text = k$text,
+      kind = "num",
+      line = line,
+      col = col
+    ),
+    str = list(node = "str", value = k$text, line = line, col = col),
+    missing = list(node = "missing", code = k$text, line = line, col = col),
+    hexstr = list(
+      node = "str",
+      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
+      line = line
+    ),
+    {
+      val <- sas_parse_dt_literal(k$text, k$kind)
+      if (is.na(val)) {
+        abort_syntax(paste0("invalid ", k$kind, " constant '", k$text, "'"), line)
+      }
+      list(
+        node = "num",
+        value = val,
+        text = k$text,
+        kind = k$kind,
+        line = line,
+        col = col
+      )
+    }
+  )
+}
+
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
 # LOOPS= take an integer constant: another token (2.5, -1, abc) is the syntax
 # ERROR 22-322 with the expecting list below (the same for both statements),
@@ -151,11 +191,11 @@ parse_sql_options <- function(p, line) {
 }
 
 # The PROC SQL statement and the statements that follow it.
-parse_sql_block <- function(p) {
+parse_sql_block <- function(p, parse_where = NULL) {
   line <- tk_line(p)
   advance(p, 2L)
   opts <- parse_sql_options(p, line)
-  res <- parse_sql_stmts(p)
+  res <- parse_sql_stmts(p, parse_where = parse_where)
   res$steps <- c(
     list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)),
     res$steps
@@ -164,7 +204,8 @@ parse_sql_block <- function(p) {
 }
 
 # SQL statements up to QUIT, the next DATA/PROC statement or the end of text.
-parse_sql_stmts <- function(p) {
+parse_sql_stmts <- function(p, parse_where = NULL) {
+  p$parse_where <- parse_where
   steps <- list()
   repeat {
     if (at_eof(p)) {
@@ -192,7 +233,18 @@ parse_sql_stmts <- function(p) {
     }
     low <- tk_low(p)
     if (grepl("^(title|footnote)", low) || low %in% c("options", "option", "filename", "libname")) {
-      steps <- c(steps, list(parse_global_stmt(p)))
+      # The adapter parses the statement: the SQL parser returns its tokens.
+      start <- p$pos
+      while (!at_eof(p) && tk_type(p) != "semi") {
+        advance(p)
+      }
+      end <- if (tk_type(p) == "semi") p$pos else p$n
+      if (tk_type(p) == "semi") {
+        advance(p)
+      }
+      steps[length(steps) + 1L] <- list(
+        list(type = "sql_global", tok = c(start, end), line = line)
+      )
       next
     }
     st <- parse_sql_statement(p)
@@ -363,7 +415,7 @@ parse_sql_select <- function(p) {
     # FROM and a name right after the comma of the select list: FROM is read
     # as a column, so the name after it is ERROR 79-322
     if (is_kw(p, "from") && tk_type(p, 1L) == "name") {
-      abort_syntax_numbered(
+      lang_abort_syntax_numbered(
         "Expecting a FROM. (ERROR 79-322)",
         tk_line(p, 1L),
         tk_col(p, 1L),
@@ -611,7 +663,7 @@ parse_sql_source <- function(p) {
       member = tn$member,
       role = "input"
     )
-    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input")
+    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input", p$parse_where)
   }
   if (is_kw(p, "as")) {
     advance(p)
@@ -1204,12 +1256,11 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
-    dt_value <- dt_constant_value(p)
     k <- parse_sas_constant(p)
     if (is.null(k)) {
       sql_operand_error(p, t, line)
     }
-    return(constant_operand(k, dt_value))
+    return(sql_constant_operand(k))
   }
   low <- tk_low(p)
   if (low == "not") {
