@@ -985,7 +985,7 @@ parse_sql_modify_col <- function(p) {
 
 # The Pratt loop of PROC SQL expressions: binding powers, chains and the
 # rules of conditions and prefix operators come from the operator table of
-# operators.R (context "sql"; shared with the DATA step parser).
+# sasonr.lang (context "sql"; shared with the DATA step parser).
 parse_sql_expr <- function(p, min_bp = 1L) {
   lhs <- parse_sql_prefix(p, min_bp)
   last_cmp <- FALSE
@@ -1204,7 +1204,12 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
-    return(parse_prefix(p))
+    dt_value <- dt_constant_value(p)
+    k <- parse_sas_constant(p)
+    if (is.null(k)) {
+      sql_operand_error(p, t, line)
+    }
+    return(constant_operand(k, dt_value))
   }
   low <- tk_low(p)
   if (low == "not") {
@@ -1234,7 +1239,18 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     if (low %in% c("put", "input")) {
       # the first argument is an SQL expression (columns, table.column)
       advance(p, 2L)
-      return(parse_put_input_call(p, low, line, col, arg_parser = function(p) parse_sql_expr(p)))
+      arg <- parse_sql_expr(p)
+      f <- parse_put_input_format(p, low, line)
+      return(list(
+        node = "call",
+        name = low,
+        args = list(arg),
+        fmt = f$fmt,
+        qq = f$qq,
+        align = f$align,
+        line = line,
+        col = col
+      ))
     }
     return(parse_sql_call(p))
   }
@@ -1257,6 +1273,24 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
   }
   advance(p)
   list(node = "col", table = NULL, name = low, text = tk_val(p, -1L), line = line, col = col)
+}
+
+# A token that starts no operand of a PROC SQL expression (not a name,
+# constant, missing value, parenthesis or prefix operator).
+sql_operand_error <- function(p, t, line) {
+  v <- tk_val(p)
+  switch(
+    t,
+    str_macro = ,
+    macro = ,
+    macro_var = abort_unsupported(
+      paste0("macro reference ", v, " (macro language not implemented)"),
+      line
+    ),
+    namelit = abort_unsupported("name literals ('...'n)", line),
+    bitstr = abort_unsupported("bit-mask constants", line)
+  )
+  abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
 parse_sql_call <- function(p) {

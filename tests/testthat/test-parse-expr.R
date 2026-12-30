@@ -65,7 +65,7 @@ test_that("macro references fail loud", {
   expect_error(sas_parse_expr("&x + 1"), class = "sasonr_unsupported")
 })
 
-# The operator table (operators.R): DATA step, WHERE and PROC SQL
+# The operator table (operators.R of sasonr.lang): DATA step, WHERE and PROC SQL
 pw <- function(code) px(code, where = TRUE)
 psql <- function(code) {
   p <- new_parser(sas_lex(code))
