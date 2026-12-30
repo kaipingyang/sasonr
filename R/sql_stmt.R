@@ -214,7 +214,7 @@ engine_sql <- function(eng, st) {
     create_like = {
       src <- get0(st$source, envir = eng$session$work, inherits = FALSE)
       if (is.null(src)) {
-        abort_runtime(ds_missing_text(st$source), st$line)
+        abort_runtime(sql_ds_missing_text(st$source), st$line)
       }
       sql_store(
         eng,
@@ -328,7 +328,12 @@ sql_stmt_select <- function(eng, st) {
   if (!isTRUE(eng$sql_opts$noprint) && n > 0) {
     engine_add_listing(
       eng,
-      sas_sql_listing(res, eng$session$titles, number = isTRUE(eng$sql_opts$number)),
+      sas_sql_listing(
+        res,
+        eng$session$titles,
+        number = isTRUE(eng$sql_opts$number),
+        options = list(linesize = eng$session$options$linesize %||% 132L)
+      ),
       st$line,
       proc = "sql"
     )
@@ -633,7 +638,7 @@ sql_stmt_create_cols <- function(eng, st) {
 sql_target <- function(eng, name, line) {
   d <- get0(name, envir = eng$session$work, inherits = FALSE)
   if (is.null(d)) {
-    abort_runtime(ds_missing_text(name), line)
+    abort_runtime(sql_ds_missing_text(name), line)
   }
   list(data = d, meta = eng$session$meta[[name]] %||% meta_from_df(d))
 }
@@ -701,7 +706,7 @@ sql_noexec_check <- function(eng, st) {
     e
   }
   no_file <- function(nm) {
-    e <- err(ds_missing_text(nm))
+    e <- err(sql_ds_missing_text(nm))
     e$sql_missing <- TRUE
     e
   }

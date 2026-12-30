@@ -50,8 +50,8 @@ freq_output_kw <- c(
 )
 
 # Every statistic request (TABLES options, EXACT, OUTPUT keywords) goes
-# through the PROC statistics registry (inst/registry/proc_stats.csv, rows with
-# proc FREQ; proc_stat_check(), the same strict gate as every other PROC
+# through the sasonr.functions PROC statistics registry (rows with proc FREQ;
+# proc_stat_check(), the same strict gate as every other PROC
 # statistic and function).  CHISQ, FISHER, EXACT FISHER, BINOMIAL, ALPHA and the
 # crosstab cell statistics are supported (values and listing); the others are
 # unsupported and fail loud with sasonr.strict = TRUE.

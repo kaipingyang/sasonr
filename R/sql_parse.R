@@ -59,6 +59,21 @@ sql_proc_options <- c(
   "_method"
 )
 
+# The date, time or datetime constant at the cursor, checked before the
+# token is read; NULL for other tokens.  The value comes from the functions
+# literal conversion; the node itself is built by constant_operand().
+sql_dt_constant_value <- function(p) {
+  t <- tk_type(p)
+  if (!t %in% c("date", "time", "datetime")) {
+    return(NULL)
+  }
+  val <- sas_parse_dt_literal(tk_val(p), t)
+  if (is.na(val)) {
+    abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+  }
+  val
+}
+
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
 # LOOPS= take an integer constant: another token (2.5, -1, abc) is the syntax
 # ERROR 22-322 with the expecting list below (the same for both statements),
@@ -151,11 +166,11 @@ parse_sql_options <- function(p, line) {
 }
 
 # The PROC SQL statement and the statements that follow it.
-parse_sql_block <- function(p) {
+parse_sql_block <- function(p, parse_where = NULL, parse_global = NULL) {
   line <- tk_line(p)
   advance(p, 2L)
   opts <- parse_sql_options(p, line)
-  res <- parse_sql_stmts(p)
+  res <- parse_sql_stmts(p, parse_where = parse_where, parse_global = parse_global)
   res$steps <- c(
     list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)),
     res$steps
@@ -164,7 +179,8 @@ parse_sql_block <- function(p) {
 }
 
 # SQL statements up to QUIT, the next DATA/PROC statement or the end of text.
-parse_sql_stmts <- function(p) {
+parse_sql_stmts <- function(p, parse_where = NULL, parse_global = NULL) {
+  p$parse_where <- parse_where
   steps <- list()
   repeat {
     if (at_eof(p)) {
@@ -192,7 +208,15 @@ parse_sql_stmts <- function(p) {
     }
     low <- tk_low(p)
     if (grepl("^(title|footnote)", low) || low %in% c("options", "option", "filename", "libname")) {
-      steps <- c(steps, list(parse_global_stmt(p)))
+      if (!is.function(parse_global)) {
+        abort_unsupported(
+          "global statement in PROC SQL without a parse_global parser",
+          line
+        )
+      }
+      n <- length(steps) + 1L
+      length(steps) <- n
+      steps[[n]] <- parse_global(p)
       next
     }
     st <- parse_sql_statement(p)
@@ -363,7 +387,7 @@ parse_sql_select <- function(p) {
     # FROM and a name right after the comma of the select list: FROM is read
     # as a column, so the name after it is ERROR 79-322
     if (is_kw(p, "from") && tk_type(p, 1L) == "name") {
-      abort_syntax_numbered(
+      lang_abort_syntax_numbered(
         "Expecting a FROM. (ERROR 79-322)",
         tk_line(p, 1L),
         tk_col(p, 1L),
@@ -611,7 +635,7 @@ parse_sql_source <- function(p) {
       member = tn$member,
       role = "input"
     )
-    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input")
+    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input", p$parse_where)
   }
   if (is_kw(p, "as")) {
     advance(p)
@@ -1204,7 +1228,7 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
-    dt_value <- dt_constant_value(p)
+    dt_value <- sql_dt_constant_value(p)
     k <- parse_sas_constant(p)
     if (is.null(k)) {
       sql_operand_error(p, t, line)

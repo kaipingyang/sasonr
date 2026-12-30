@@ -1272,7 +1272,7 @@ gen_call <- function(e, cx) {
     # EXIST(member <, type>): the generated DATA step environment carries the
     # WORK library (`work`, see engine_eval()); SASHELP from the store of R/sashelp.R
     a2 <- if (length(e$args) > 1) g(e$args[[2]]) else quote(NULL)
-    return(rlang::call2("sas_fn_exist", g(e$args[[1]]), a2, rlang::sym("work")))
+    return(rlang::call2("sas_rt_exist", g(e$args[[1]]), a2, rlang::sym("work")))
   }
   args <- unlist(
     lapply(e$args, function(a) {
@@ -1335,7 +1335,11 @@ gen_call <- function(e, cx) {
     args <- c(args, list(.whole = TRUE))
   }
   if (e$name == "symget") {
-    args <- c(list(rlang::sym(".symtab")), args)
+    at <- if (!is.null(e$col) && cx$mode == "row") cg_at(e$line, e$col) else list()
+    return(cg_call(
+      "sas_rt_symget",
+      c(args, list(rlang::sym(".symtab")), at)
+    ))
   }
   if (fn_direct_ok(e, args, in_sql, inexact)) {
     # the wrapper itself: it runs the same policy step as fn_call()

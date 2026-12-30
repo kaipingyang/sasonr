@@ -487,33 +487,6 @@ dt_constant_value <- function(p) {
   val
 }
 
-# The expression node of a constant read by parse_sas_constant(), with its
-# value (`dt_value`: that of a date, time or datetime constant, from
-# dt_constant_value()).  The operands of the DATA step, WHERE and PROC SQL.
-constant_operand <- function(k, dt_value = NULL) {
-  line <- k$line
-  col <- k$col
-  switch(
-    k$kind,
-    num = list(
-      node = "num",
-      value = sas_num_literal(k$text, line),
-      text = k$text,
-      kind = "num",
-      line = line,
-      col = col
-    ),
-    str = list(node = "str", value = k$text, line = line, col = col),
-    missing = list(node = "missing", code = k$text, line = line, col = col),
-    hexstr = list(
-      node = "str",
-      value = hex_to_str(k$text, line, paste0("'", k$text, "'x")),
-      line = line
-    ),
-    list(node = "num", value = dt_value, text = k$text, kind = k$kind, line = line, col = col)
-  )
-}
-
 # A semicolon where an operand is expected: the numbered ERRORs of the
 # places whose expecting lists are known -- the first operand of an
 # assignment's value (`w = ;`) or the right operand of `+` outside
@@ -698,35 +671,6 @@ parse_call <- function(p) {
     break
   }
   list(node = "call", name = name, args = args, line = line, col = col)
-}
-
-# Variable-list items shared by OF lists and KEEP/DROP/RETAIN statements.
-parse_varlist_item <- function(p) {
-  nm <- tk_low(p)
-  if (tk_type(p, 1L) == "lbrace" && is_op(p, "*", 2L) && tk_type(p, 3L) == "rbrace") {
-    advance(p, 4L)
-    return(list(kind = "array", name = nm))
-  }
-  if (is_op(p, "-", 1L) && is_op(p, "-", 2L) && tk_type(p, 3L) == "name") {
-    to <- tk_low(p, 3L)
-    advance(p, 4L)
-    return(list(kind = "pos_range", from = nm, to = to))
-  }
-  if (is_op(p, "-", 1L) && tk_type(p, 2L) == "name") {
-    to <- tk_low(p, 2L)
-    text <- tk_val(p)
-    advance(p, 3L)
-    return(list(kind = "range", from = nm, to = to, text = text))
-  }
-  if (is_op(p, ":", 1L) && tk_adjacent(p, 0L, 1L)) {
-    advance(p, 2L)
-    return(list(kind = "prefix", prefix = nm))
-  }
-  advance(p)
-  if (nm %in% c("_numeric_", "_character_", "_all_")) {
-    return(list(kind = "special", name = nm))
-  }
-  list(kind = "name", name = nm, text = tk_val(p, -1L))
 }
 
 parse_of_list <- function(p) {
@@ -966,17 +910,4 @@ expr_to_sexpr <- function(e) {
     array_ref = paste0("(aref ", e$name, " ", s(e$index[[1]]), ")"),
     e$node
   )
-}
-
-# A numeric constant; values outside the double range and subnormal values
-# are an error.
-sas_num_literal <- function(v, line = NULL) {
-  val <- as.numeric(v)
-  if (is.infinite(val)) {
-    abort_syntax(paste0("Invalid number ", v), line)
-  }
-  if (val != 0 && abs(val) < .Machine$double.xmin) {
-    abort_syntax(paste0("Invalid number ", v), line)
-  }
-  val
 }

@@ -266,7 +266,7 @@ sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
     assign(name, e, envir = reg)
     sql <- session$sql
     sql$reg_live <- sql$reg_live + 1L
-    env_append_vec(sql, "reg_queue", name)
+    sql_env_append_vec(sql, "reg_queue", name)
   }
   new <- setdiff(vars, names(e$cols))
   if (length(new) == 0L && !is.null(e$phys)) {

@@ -135,7 +135,8 @@ test_that("a PROC statistic follows its registered level", {
   )
   local_mocked_bindings(
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
-    proc_stat_precision = function(proc, stat, condition = "default") "E2"
+    proc_stat_precision = function(proc, stat, condition = "default") "E2",
+    .package = "sasonr.functions"
   )
   withr::local_options(sasonr.strict = TRUE)
   expect_error(proc_stat_check("MEANS", "SKEWNESS"), class = "sasonr_strict_error")
@@ -147,7 +148,8 @@ test_that("the registries read without a precision column give no level", {
   local_mocked_bindings(
     sas_proc_stat_registry = function() {
       data.frame(proc = "MEANS", statistic = "N", condition = "default", status = "supported")
-    }
+    },
+    .package = "sasonr.functions"
   )
-  expect_identical(proc_stat_precision("MEANS", "N"), NA_character_)
+  expect_identical(sasonr.functions:::proc_stat_precision("MEANS", "N"), NA_character_)
 })

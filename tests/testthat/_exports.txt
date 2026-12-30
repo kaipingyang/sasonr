@@ -170,6 +170,8 @@ internal sas_rt_step_state
 internal sas_rt_stop_step
 internal sas_rt_symput
 internal sas_rt_symdel
+internal sas_rt_symget
+internal sas_rt_exist
 internal sas_rt_trunc_chars
 internal sas_rt_update_at_end
 internal sas_rt_update_reader

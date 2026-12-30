@@ -2,6 +2,26 @@
 # back end (join candidate pairs and grouped aggregation), and the SQL
 # report (listing).
 
+# SQL-local copies of two small helpers: these have no shared semantics with
+# the core, and the SQL package carries them when it moves.
+sql_ds_missing_text <- function(name) {
+  full <- ifelse(grepl(".", name, fixed = TRUE), toupper(name), paste0("WORK.", toupper(name)))
+  paste0("File ", full, ".DATA does not exist.")
+}
+
+sql_env_append_vec <- function(env, name, value) {
+  x <- env[[name]]
+  env[[name]] <- NULL
+  n <- length(x)
+  if (is.null(x)) {
+    x <- value
+  } else {
+    x[n + seq_along(value)] <- value
+  }
+  env[[name]] <- x
+  invisible()
+}
+
 # Expression helpers ------------------------------------------------------------
 
 #' @export
@@ -859,7 +879,7 @@ sql_name_lines <- function(h, width) {
 
 #' PROC SQL report for a query result (as written to the listing)
 #' @keywords internal
-sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
+sas_sql_listing <- function(rel, titles = character(), number = FALSE, options = list()) {
   cols <- rel$cols
   d <- rel$data
   hdrs <- vapply(cols, function(c) c$label %||% c$disp %||% "", "")
@@ -930,7 +950,8 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
   }
   # a report wider than the line: the character columns are narrowed by a
   # rule not supported (fail loud)
-  if (sum(widths) + 2L * (length(widths) - 1L) > rt_linesize()) {
+  linesize <- options$linesize %||% 132L
+  if (sum(widths) + 2L * (length(widths) - 1L) > linesize) {
     abort_unsupported(
       "a PROC SQL report wider than LINESIZE (the narrowing of its columns is not implemented)"
     )
