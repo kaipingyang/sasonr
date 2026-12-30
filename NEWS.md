@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Breaking: `sas_proc_sql()` now returns a `sas_sql_result` S7 object
+  instead of `sasonr_proc_result`. `$out`, `$listing`, `$messages`,
+  `$macros` and the other procedure-result fields are gone; use
+  `@tables`, `@descriptors`, `@ods`, `@events`, `@into`, `@counts`,
+  `@status`, `@removed`, `@views`, `@last` and `@state`. The SELECT
+  reports are ODS tables in `@ods`; `sas_ods_listing()` renders them.
+
 * Breaking: the data set descriptor class moved to `sasonr.functions` and is
   now `sas_descriptor`. The helpers that went with it are `descriptor_assert()`,
   `descriptor_from_meta()`, `descriptor_known()`, `descriptor_meta()`,

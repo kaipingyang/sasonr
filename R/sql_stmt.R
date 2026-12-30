@@ -216,12 +216,12 @@ sql_tree_scan <- function(x) {
   out
 }
 
-# Interim table lookup for DICTIONARY before the SQL result class: the WORK
-# members and SQL views, with their descriptors.  G6 replaces this adapter.
-# It is built only when a query reads a dictionary table.
+# Table lookup for SQL execution and DICTIONARY: the WORK members, the
+# permanent-library members loaded into WORK under their LIB.MEMBER keys and
+# the SQL views, with their descriptors.
 sql_tables_lookup <- function(eng) {
   s <- eng$s
-  data_nms <- work_members(s)
+  data_nms <- sort(ls(s$work, sorted = FALSE), method = "shell")
   view_nms <- names(s$views)
   nms <- unique(c(data_nms, view_nms))
   nms <- nms[order(toupper(nms), method = "radix")]
@@ -239,15 +239,24 @@ sql_tables_lookup <- function(eng) {
       res <- sql_to_duck(eng, s$views[[nm]], NA_integer_)
       tb <- sql_rel_to_table(eng, res, NA_integer_)
       m <- tb$meta
+      libname[i] <- "WORK"
+      memname[i] <- toupper(nm)
       memtype[i] <- "VIEW"
       nobs[i] <- NA_real_
     } else {
+      if (grepl(".", nm, fixed = TRUE)) {
+        libname[i] <- toupper(sub("[.].*$", "", nm))
+        memname[i] <- toupper(sub("^[^.]*[.]", "", nm))
+      } else {
+        libname[i] <- "WORK"
+        memname[i] <- toupper(nm)
+      }
       m <- s$meta[[nm]]
       memtype[i] <- "DATA"
       d <- get0(nm, envir = s$work, inherits = FALSE)
       nobs[i] <- nrow(d)
     }
-    descs[[i]] <- sql_dict_descriptor(m, "WORK", nm)
+    descs[[i]] <- sql_dict_descriptor(m, libname[i], memname[i])
     memlabel[i] <- m$memlabel %||% ""
     typemem[i] <- m$typemem %||% ""
   }
@@ -267,7 +276,17 @@ sql_tables_lookup <- function(eng) {
       res <- sql_to_duck(eng, v, NA_integer_)
       return(sql_rel_to_table(eng, res, NA_integer_)$data)
     }
-    get0(nm, envir = s$work, inherits = FALSE)
+    d <- get0(nm, envir = s$work, inherits = FALSE)
+    m <- s$meta[[nm]]
+    if (!is.null(d) && !is.null(m)) {
+      attr(d, "sasonr.sort_trust") <- isTRUE(m$sort_trust)
+      attr(d, "sasonr.sortedby_unknown") <- isTRUE(m$sortedby_unknown)
+      if (!is.null(m$memlabel) && nzchar(m$memlabel)) {
+        attr(d, "label") <- m$memlabel
+      }
+      if (!is.null(m$typemem) && nzchar(m$typemem)) attr(d, "sasonr.typemem") <- m$typemem
+    }
+    d
   }
   attr(f, "members") <- members
   f
@@ -655,6 +674,9 @@ sql_stmt_create <- function(eng, st) {
   }
   descriptor_assert(planned, tb$data, tb$meta, st$table, st$line)
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
+  if (isTRUE(eng$pure) && !is.null(tb$out)) {
+    eng$changed[[st$table]]$out <- tb$out
+  }
   # (the values fetched without trailing blanks: the result form and a later
   # registration of the member take them instead of trimming again)
   if (!is.null(tb$out) && !isTRUE(eng$pure)) {

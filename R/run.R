@@ -1179,7 +1179,7 @@ engine_exec_steps <- function(eng, text, line) {
       )
       eng$phase <- "sql"
       if (eng$execute) {
-        engine_sql(eng, step$stmt)
+        sql_adapter_step(eng, step$stmt)
       } else {
         # sas_translate(): the layouts of the tables the statement makes
         # (sql_layout.R), kept with the step

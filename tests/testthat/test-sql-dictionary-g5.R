@@ -121,7 +121,7 @@ test_that("DICTIONARY reads the table list through the procedure form", {
     "create table c as select memname, name, type, length, label from dictionary.columns where libname='WORK';",
     tables = list(work.have = have)
   )
-  out <- res@out$c
+  out <- res@tables$c
   expect_identical(out$memname, c("HAVE", "HAVE"), ignore_attr = TRUE)
   expect_identical(out$name, c("g", "id"), ignore_attr = TRUE)
   expect_identical(out$type, c("char", "num"), ignore_attr = TRUE)

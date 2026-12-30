@@ -301,24 +301,21 @@ sql_form_tables <- function(tables) {
 #' @param .settings The settings the statements read (LINESIZE, CENTER, the
 #'   user formats, the TITLE lines that head the report, ...):
 #'   [sas_settings()].
-#' @return A `sasonr_proc_result`, the result of the other procedures:
+#' @return A `sas_sql_result` S7 object:
 #'
 #'   | part | content |
 #'   |---|---|
-#'   | `res@out` | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
-#'   | [sas_ods_listing()] | the reports of the SELECT statements (`res$listing`) |
-#'   | [sas_log()] | the NOTEs and WARNINGs of the statements (`res$messages`) |
-#'   | `res$macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
-#'   | `res$plan` | reserved; `NULL` |
-#'   | `res$call` | the call |
-#'
-#'   A view is returned as the table it gives when the statements end; a view
-#'   that cannot be read then (a table it reads was dropped) stops with an
-#'   "unsupported" error. The SELECT reports are listing lines in
-#'   `res$listing` ([sas_ods_listing()]), not ODS tables: `res@ods`,
-#'   `as_tibble()` and `tidy()` apply to ODS tables only, so for a PROC SQL
-#'   result they stop with an error that points to [sas_ods_listing()] and
-#'   `res@out`.
+#'   | `res@tables` | the tables created or changed (CREATE TABLE, INSERT, UPDATE, ...), as data frames |
+#'   | `res@descriptors` | the `sas_descriptor` of each table in `res@tables` |
+#'   | `res@ods` | the printed SELECT results as ODS tables (SQL report layout); [sas_ods_listing()] renders them |
+#'   | `res@events` | the NOTEs, WARNINGs and ERRORs in order (`stmt`, `line`, `level`, `id`, `args`, `text`) |
+#'   | `res@into` | the macro values set (`INTO :`, SQLOBS, SQLRC, ...), a named character vector |
+#'   | `res@counts` | the rows of each statement (for SQLOBS) |
+#'   | `res@status` | `ok`, `syntax`, `runtime`, `missing_table` or `unclassified` |
+#'   | `res@removed` | the tables and views dropped |
+#'   | `res@views` | the final query of each view defined or redefined (named list) |
+#'   | `res@last` | `_LAST_` after the block (or `NULL`) |
+#'   | `res@state` | what crosses a cut: the PROC SQL options and the MONOTONIC carry |
 #' @examples
 #' adsl <- data.frame(
 #'   USUBJID = c("01", "02", "03", "04"),
@@ -331,8 +328,8 @@ sql_form_tables <- function(tables) {
 #'      from adsl group by arm;",
 #'   tables = list(adsl = adsl)
 #' )
-#' res@out$old
-#' res$macros
+#' res@tables$old
+#' res@into
 #' # the report of a SELECT statement
 #' res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
 #' sas_ods_listing(res)
@@ -359,7 +356,58 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   inputs <- sql_form_tables(tables)
-  sql_form_run(sql, inputs, opts, .settings, call)
+  tmp <- proc_form_import(inputs)
+  on.exit(tmp$close(), add = TRUE)
+  eng_tmp <- new.env(parent = emptyenv())
+  eng_tmp$s <- tmp
+  lookup <- sql_tables_lookup(eng_tmp)
+  prog <- parse_program(sql_step_text(sql, opts), resolved = TRUE)
+  types <- vapply(prog$steps, `[[`, "", "type")
+  if (any(!types %in% c("sql_begin", "sql", "sql_end"))) {
+    abort_unsupported(
+      "a non-SQL statement in the SQL text of sas_proc_sql()",
+      1L
+    )
+  }
+  stmts <- lapply(prog$steps[types == "sql"], `[[`, "stmt")
+  exec_opts <- c(
+    opts,
+    list(
+      notes = TRUE,
+      step_notes = isTRUE(getOption("sasonr.step_notes", TRUE)),
+      linesize = .settings$linesize,
+      catch_errors = FALSE
+    )
+  )
+  res <- sas_sql_execute(
+    stmts,
+    lookup,
+    options = exec_opts,
+    settings = .settings,
+    con = tmp$sql
+  )
+  tabs <- lapply(seq_along(res@tables), function(i) {
+    d <- chr_rtrim_cols(res@tables[[i]])
+    disp <- res@descriptors[[i]]@disp
+    if (length(disp) == ncol(d)) {
+      names(d) <- disp
+    }
+    d
+  })
+  names(tabs) <- names(res@tables)
+  new_sas_sql_result(
+    tables = tabs,
+    descriptors = res@descriptors,
+    ods = res@ods,
+    events = res@events,
+    into = res@into,
+    counts = res@counts,
+    status = res@status,
+    removed = res@removed,
+    views = res@views,
+    last = res@last,
+    state = res@state
+  )
 }
 
 # Run the statements on the data frames `inputs` in a scratch session with

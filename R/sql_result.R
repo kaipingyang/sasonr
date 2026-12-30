@@ -314,3 +314,16 @@ sql_result_descriptor <- function(cols) {
     sortedby = NULL
   )
 }
+
+# The ERROR line of a SQL statement condition, as the core log renders it.
+sql_error_text <- function(e) {
+  msg <- conditionMessage(e)
+  msg <- sub("^(Syntax error|Runtime error): ", "", msg)
+  msg <- sub(" \\(SAS line [0-9]+\\)$", "", msg)
+  code <- regmatches(msg, regexpr("\\(ERROR [0-9]+-[0-9]+\\)$", msg))
+  if (length(code) == 1L) {
+    msg <- trimws(sub("\\(ERROR [0-9]+-[0-9]+\\)$", "", msg))
+    return(paste0("ERROR ", gsub("[^0-9-]", "", code), ": ", msg))
+  }
+  paste0("ERROR: ", msg)
+}

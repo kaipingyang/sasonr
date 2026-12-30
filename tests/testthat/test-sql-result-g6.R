@@ -109,5 +109,5 @@ test_that("a missing table is an error event with status missing_table", {
   expect_identical(res@counts, 0)
   expect_identical(nrow(res@events), 1L)
   expect_identical(res@events$level, "error")
-  expect_match(res@events$text, "File WORK.NOSUCH.DATA does not exist", fixed = TRUE)
+  expect_match(res@events$text, "ERROR: File WORK.NOSUCH.DATA does not exist", fixed = TRUE)
 })

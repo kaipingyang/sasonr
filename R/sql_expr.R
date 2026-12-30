@@ -642,6 +642,24 @@ sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
   rt$notes <- character()
   log_places_reset(rt)
   v <- eval(lang, env)
+  if (isTRUE(ctx$eng$pure)) {
+    st <- .fn_state$diag
+    n_events <- st$event_n %||% 0L
+    if (n_events) {
+      new_notes <- character(n_events)
+      for (k in seq_len(n_events)) {
+        rec <- st$event_buf[[k]]
+        line <- paste0(rec$info$severity, ": ", fn_message_body(rec))
+        if (!is.na(rec$info$wrap_indent)) {
+          line <- log_wrap(line, indent = rec$info$wrap_indent)
+        }
+        new_notes[[k]] <- line
+      }
+      rt$notes <- c(rt$notes, new_notes)
+      st$event_n <- 0L
+      st$event_buf <- list()
+    }
+  }
   if (is.null(acc)) {
     sql_function_notes(rt$notes, ctx)
     sql_count_notes(

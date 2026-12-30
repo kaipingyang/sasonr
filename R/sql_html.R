@@ -260,6 +260,14 @@ sql_html_output <- function(eng, res, line) {
   }
   tables <- if (is.null(res)) {
     list()
+  } else if (inherits(res, "sasonr_ods_table")) {
+    list(res)
+  } else if (
+    is.list(res) &&
+      (length(res) == 0L ||
+        all(vapply(res, inherits, logical(1), "sasonr_ods_table")))
+  ) {
+    res
   } else {
     list(sql_html_table(res, number = isTRUE(eng$sql_opts$number), line = line))
   }

@@ -611,18 +611,43 @@ sas_sql_execute <- function(
     if (length(tp) && !is.na(tp) && nzchar(tp)) {
       m$typemem <- tp
     }
-    s$meta[[key]] <- m
     d <- lookup(key, mem)
     if (!is.null(d)) {
+      if (isTRUE(attr(d, "sasonr.sort_trust", exact = TRUE))) {
+        m$sort_trust <- TRUE
+      }
+      if (isTRUE(attr(d, "sasonr.sortedby_unknown", exact = TRUE))) {
+        m$sortedby_unknown <- TRUE
+      }
+      lab <- attr(d, "label", exact = TRUE)
+      if (!is.null(lab) && is.character(lab) && length(lab) == 1L && nzchar(lab)) {
+        m$memlabel <- lab
+      }
+      tp <- attr(d, "sasonr.typemem", exact = TRUE)
+      if (!is.null(tp) && is.character(tp) && length(tp) == 1L && nzchar(tp)) {
+        m$typemem <- tp
+      }
       assign(key, tibble::as_tibble(d), envir = s$work)
     }
+    s$meta[[key]] <- m
   }
   eng <- new.env(parent = emptyenv())
   eng$pure <- TRUE
   eng$s <- s
   eng$tables <- tables
   eng$tables_lookup <- function() eng$tables
-  eng$sql_opts <- options[setdiff(names(options), c("notes", "step_notes", "linesize", "state"))]
+  eng$sql_opts <- options[setdiff(
+    names(options),
+    c(
+      "notes",
+      "step_notes",
+      "linesize",
+      "yearcutoff",
+      "nosqlremerge",
+      "state",
+      "catch_errors"
+    )
+  )]
   eng$notes <- !identical(options$notes, FALSE)
   eng$step_notes <- !identical(options$step_notes, FALSE)
   eng$sql_mono_carry <- isTRUE(options$state$mono_carry %||% options$mono_carry)
@@ -651,6 +676,18 @@ sas_sql_execute <- function(
     d$prx_cache <- list()
     d
   })
+  old_sink <- as.list(.fn_sink)
+  old_diag <- .fn_state$diag
+  fn_sink_use()
+  .fn_state$diag <- eng$diag
+  on.exit(
+    {
+      fn_sink_use(old_sink)
+      .fn_state$diag <- old_diag
+    },
+    add = TRUE
+  )
+  caught_error <- NULL
   for (i in seq_along(stmts)) {
     st <- stmts[[i]]
     eng$stmt_no <- i
@@ -664,6 +701,10 @@ sas_sql_execute <- function(
       sasonr_runtime_error = function(e) e
     )
     if (!is.null(err)) {
+      if (identical(options$catch_errors, FALSE)) {
+        stop(err)
+      }
+      caught_error <- err
       kind <- if (isTRUE(err$sql_missing)) {
         "missing_table"
       } else if (inherits(err, "sasonr_syntax_error")) {
@@ -678,7 +719,7 @@ sas_sql_execute <- function(
         eng,
         id = "error",
         level = "error",
-        text = conditionMessage(err),
+        text = sql_error_text(err),
         line = err$sas_line %||% eng$sql_line
       )
       if (identical(kind, "missing_table")) {
@@ -702,10 +743,19 @@ sas_sql_execute <- function(
         next
       }
       tables_out[[nm]] <- tibble::as_tibble(d)
+      attr(tables_out[[nm]], "label") <- m$memlabel %||% NULL
+      attr(tables_out[[nm]], "sasonr.typemem") <- m$typemem %||% NULL
+      attr(tables_out[[nm]], "sasonr.sortedby_unknown") <- isTRUE(m$sortedby_unknown)
+      attr(tables_out[[nm]], "sasonr.sort_trust") <- isTRUE(m$sort_trust)
+      attr(tables_out[[nm]], "sasonr.unordered") <- nm %in% s$unordered
+      out <- eng$changed[[nm]]$out %||% NULL
+      if (!is.null(out)) {
+        attr(tables_out[[nm]], "sql.work_out") <- out
+      }
       descriptors_out[[nm]] <- descriptor_from_meta(m)
     }
   }
-  new_sas_sql_result(
+  out <- new_sas_sql_result(
     tables = tables_out,
     descriptors = descriptors_out,
     ods = eng$ods,
@@ -718,4 +768,8 @@ sas_sql_execute <- function(
     last = eng$last,
     state = list(options = eng$sql_opts, mono_carry = isTRUE(eng$sql_mono_carry))
   )
+  if (!is.null(caught_error)) {
+    attr(out, "sql_error_condition") <- caught_error
+  }
+  out
 }

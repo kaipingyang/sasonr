@@ -126,6 +126,7 @@ sql_duck_expr.R,engine
 sql_stmt.R,engine
 sql_html.R,engine
 sql_result.R,engine
+sql_adapter.R,engine
 ods_output.R,engine
 ods_verbs.R,api
 ods_reexports.R,api
