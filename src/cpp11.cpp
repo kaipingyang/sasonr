@@ -54,6 +54,14 @@ extern "C" SEXP _sasonr_sas7bdat_read_cpp(SEXP path, SEXP ncol, SEXP sel, SEXP m
     return cpp11::as_sexp(sas7bdat_read_cpp(cpp11::as_cpp<cpp11::decay_t<std::string>>(path), cpp11::as_cpp<cpp11::decay_t<int>>(ncol), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(sel), cpp11::as_cpp<cpp11::decay_t<cpp11::doubles>>(miss)));
   END_CPP11
 }
+// sas7bdat_write.cpp
+void sas7bdat_write_cpp(cpp11::list cols, cpp11::strings names, cpp11::integers widths, cpp11::strings formats, cpp11::strings informats, cpp11::strings labels, cpp11::strings path, double created, bool utf8_session);
+extern "C" SEXP _sasonr_sas7bdat_write_cpp(SEXP cols, SEXP names, SEXP widths, SEXP formats, SEXP informats, SEXP labels, SEXP path, SEXP created, SEXP utf8_session) {
+  BEGIN_CPP11
+    sas7bdat_write_cpp(cpp11::as_cpp<cpp11::decay_t<cpp11::list>>(cols), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(names), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(widths), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(formats), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(informats), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(labels), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(path), cpp11::as_cpp<cpp11::decay_t<double>>(created), cpp11::as_cpp<cpp11::decay_t<bool>>(utf8_session));
+    return R_NilValue;
+  END_CPP11
+}
 // tree_walk.cpp
 SEXP list_field_values_cpp(SEXP x, SEXP field);
 extern "C" SEXP _sasonr_list_field_values_cpp(SEXP x, SEXP field) {
@@ -87,6 +95,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_sasonr_parse_expr_cpp",        (DL_FUNC) &_sasonr_parse_expr_cpp,         8},
     {"_sasonr_parse_stmt_cpp",        (DL_FUNC) &_sasonr_parse_stmt_cpp,         7},
     {"_sasonr_sas7bdat_read_cpp",     (DL_FUNC) &_sasonr_sas7bdat_read_cpp,      4},
+    {"_sasonr_sas7bdat_write_cpp",    (DL_FUNC) &_sasonr_sas7bdat_write_cpp,     9},
     {"_sasonr_tree_has_string_cpp",   (DL_FUNC) &_sasonr_tree_has_string_cpp,    2},
     {NULL, NULL, 0}
 };

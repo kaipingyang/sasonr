@@ -1,0 +1,25 @@
+# The vendored ReadStat sas7bdat writer (src/readstat, MIT) is built into a
+# static library that the package's own C++ files link with.
+READSTAT_OBJECTS = \
+  readstat/readstat_bits.o \
+  readstat/readstat_convert.o \
+  readstat/readstat_error.o \
+  readstat/readstat_malloc.o \
+  readstat/readstat_value.o \
+  readstat/readstat_variable.o \
+  readstat/readstat_writer.o \
+  readstat/sas/ieee.o \
+  readstat/sas/readstat_sas.o \
+  readstat/sas/readstat_sas7bdat_write.o \
+  readstat/sas/readstat_sas_rdc.o \
+  readstat/sas/readstat_sas_rle.o \
+  readstat/sas/readstat_xport_parse_format.o
+
+PKG_CPPFLAGS = -Ireadstat
+PKG_LIBS = readstat/libreadstat.a
+
+$(SHLIB): readstat/libreadstat.a
+
+readstat/libreadstat.a: $(READSTAT_OBJECTS)
+	$(AR) -rc $@ $(READSTAT_OBJECTS)
+	$(RANLIB) $@

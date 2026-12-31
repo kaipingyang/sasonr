@@ -18,8 +18,10 @@
 # Data Access, with its NOTE at every step that reads it.
 #
 # Writing (lib_flush(), after each step): every member key the step created or
-# replaced is written to <directory>/<member>.sas7bdat with
-# haven::write_sas() (haven 2.6.0.9000 or later), which keeps the values, the variable names and order,
+# replaced is written to <directory>/<member>.sas7bdat by the included
+# writer (sas7bdat_write.cpp: the ReadStat sas7bdat writer that haven uses,
+# its rows filled straight from the columns; the same bytes as
+# haven::write_sas()), which keeps the values, the variable names and order,
 # the types, character lengths, formats, informats and variable labels. A
 # member whose attributes the file cannot hold (a numeric length below 8, a
 # data set label, a special data set type) fails loud. The sort information of
@@ -1117,9 +1119,6 @@ haven_writes_sas <- function() {
 # to `f` through a temporary file in the same directory.
 lib_write_sas7bdat <- function(d, m, f, key) {
   what <- toupper(key)
-  if (!haven_writes_sas()) {
-    abort_unsupported(paste0("writing ", what, " (needs haven 2.6.0.9000 or later)"))
-  }
   if (nzchar(m@memlabel)) {
     abort_unsupported(paste0("the data set label of ", what, " in a .sas7bdat file"))
   }
@@ -1146,51 +1145,57 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   }
   # (non-ASCII names, labels and values: the file is written in UTF-8, the
   # encoding of the session, GETOPTION(ENCODING))
-  vmeta <- new.env(parent = emptyenv())
+  # The values go to the writer as they are: numeric columns as doubles with
+  # their missing values coded (lib_haven_num()), character columns without
+  # attributes; the writer drops the trailing blanks of each value and pads
+  # it to the width (sas7bdat_write.cpp).
   cols <- lapply(seq_along(m@names), function(j) {
-    v <- m@names[[j]]
-    x <- d[[v]]
+    x <- d[[m@names[[j]]]]
     if (m@types[[j]] == "char") {
-      # (the trailing blanks off: each distinct value trimmed once; a
-      # column without attributes is not copied)
       if (!is.null(attributes(x))) {
         attributes(x) <- NULL
       }
-      x <- chr_rtrim(x)
+      if (!is.character(x)) {
+        x <- as.character(x)
+      }
+      x
     } else {
-      x <- lib_haven_num(x)
+      lib_haven_num(x)
     }
-    fmt <- m@formats[[j]]
-    inf <- m@informats[[j]]
-    # the writer splits "NAMEw.d" into name, width and decimals; a format
-    # without decimals is given without its period ("DATE9", "$CHAR12")
-    ftext <- function(f) if (!is.null(f)) sub("[.]$", "", toupper(f$text))
-    fm <- ftext(fmt)
-    im <- ftext(inf)
-    w <- as.integer(m@lengths[[j]])
-    # (one meta object per distinct format, informat and width: variables
-    # share them, and each S7 constructor call validates its properties)
-    mk <- paste(fm %||% "\001", im %||% "\001", w, sep = "\002")
-    hm <- vmeta[[mk]]
-    if (is.null(hm)) {
-      hm <- haven::meta_var_sas(format = fm, informat = im, width = w)
-      vmeta[[mk]] <- hm
-    }
-    attr(x, "haven_meta") <- hm
-    lab <- m@labels[[j]]
-    if (!is.null(lab)) {
-      attr(x, "label") <- lab
-    }
-    x
   })
-  names(cols) <- m@disp
-  df <- tibble::new_tibble(cols, nrow = nrow(d))
-  attr(df, "haven_meta") <- haven::meta_df_sas(table_name = toupper(lib_key_mem(key)))
+  # the writer splits "NAMEw.d" into name, width and decimals; a format
+  # without decimals is given without its period ("DATE9", "$CHAR12")
+  ftext <- function(f) {
+    if (is.null(f)) NA_character_ else enc2utf8(sub("[.]$", "", toupper(f$text)))
+  }
+  fm <- vapply(m@formats, ftext, "", USE.NAMES = FALSE)
+  im <- vapply(m@informats, ftext, "", USE.NAMES = FALSE)
+  lab <- vapply(
+    m@labels,
+    function(l) if (is.null(l)) NA_character_ else enc2utf8(l),
+    "",
+    USE.NAMES = FALSE
+  )
+  w <- as.integer(m@lengths)
+  nms <- enc2utf8(as.character(m@disp))
   tmp <- tempfile(tmpdir = dirname(f), fileext = ".sas7bdat.tmp")
   on.exit(unlink(tmp))
-  tryCatch(haven::write_sas(df, tmp), error = function(e) {
-    abort_unsupported(paste0("writing ", what, ": ", conditionMessage(e)))
-  })
+  tryCatch(
+    sas7bdat_write_cpp(
+      cols,
+      nms,
+      w,
+      fm,
+      im,
+      lab,
+      normalizePath(tmp, mustWork = FALSE),
+      NA_real_,
+      isTRUE(l10n_info()[["UTF-8"]])
+    ),
+    error = function(e) {
+      abort_unsupported(paste0("writing ", what, ": ", conditionMessage(e)))
+    }
+  )
   if (!file.rename(tmp, f)) {
     abort_unsupported(paste0("writing ", what, " (the file cannot be replaced)"))
   }
