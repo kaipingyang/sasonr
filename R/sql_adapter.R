@@ -339,7 +339,7 @@ sql_adapter_step <- function(eng, st, tables = NULL) {
 # member the translation has not written.
 sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
   s <- eng$session %||% eng$s
-  refs <- unique(tolower(as.character(refs)))
+  refs <- unique(as.character(refs))
   n <- length(refs)
   libname <- memname <- memtype <- memlabel <- typemem <- character(n)
   nobs <- rep(NA_real_, n)
@@ -416,6 +416,18 @@ sql_layout_adapter <- function(
   header = identical(st$kind %||% "", "create_table")
 ) {
   s <- eng$session %||% eng$s
+  # (CREATE TABLE ... AS forgets the target before its inputs are built: the
+  # target's old layout is not a layout of the query, and a library target
+  # is marked written before a header lookup)
+  if (identical(st$kind %||% "", "create_table")) {
+    for (x in st$table) {
+      s$meta[[x]] <- NULL
+      if (lib_is_key(x)) {
+        eng$lib_written <- union(eng$lib_written %||% character(), x)
+      }
+    }
+  }
+  m_like <- if (identical(st$kind %||% "", "create_like")) s$meta[[st$source]]
   plan <- sql_session_layout_plan(eng, st, header = header)
   for (x in plan@forget) {
     s$meta[[x]] <- NULL
@@ -424,7 +436,9 @@ sql_layout_adapter <- function(
     }
   }
   made <- list()
-  if (length(plan@table) == 1L && descriptor_known(plan@descriptor)) {
+  if (identical(plan@kind, "create_like")) {
+    s$meta[[plan@table]] <- m_like
+  } else if (length(plan@table) == 1L && descriptor_known(plan@descriptor)) {
     m <- descriptor_meta(plan@descriptor)
     if (!is.null(m[["sortedby", exact = TRUE]])) {
       m$sort_trust <- TRUE

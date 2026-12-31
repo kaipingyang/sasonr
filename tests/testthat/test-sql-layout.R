@@ -236,6 +236,42 @@ test_that("the adapter applies the plan to the session metadata", {
   expect_identical(s$last, "b")
 })
 
+test_that("CREATE TABLE AS forgets its target before planning", {
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  withr::defer(sas_session_close(s))
+  eng <- new.env(parent = emptyenv())
+  eng$session <- s
+  eng$lib_written <- character()
+  st <- g8_layout_stmt("proc sql; create table a as select * from a; quit;")
+  made <- sasonr:::sql_layout_adapter(eng, st)
+  expect_null(s$meta$a)
+  expect_length(made, 0L)
+
+  st2 <- g8_layout_stmt(
+    "proc sql; create table foo.x as select * from foo.x; quit;"
+  )
+  made2 <- sasonr:::sql_layout_adapter(eng, st2)
+  expect_true("foo.x" %in% eng$lib_written)
+  expect_length(made2, 0L)
+})
+
+test_that("CREATE TABLE LIKE copies the source metadata exactly", {
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  withr::defer(sas_session_close(s))
+  s$meta$a$memlabel <- "Source label"
+  s$meta$a$typemem <- "Source type"
+  s$meta$a$sort_trust <- TRUE
+  s$meta$a$sortedby_unknown <- TRUE
+  old <- s$meta$a
+  eng <- new.env(parent = emptyenv())
+  eng$session <- s
+  eng$lib_written <- character()
+  st <- g8_layout_stmt("proc sql; create table b like a; quit;")
+  made <- sasonr:::sql_layout_adapter(eng, st)
+  expect_identical(s$meta$b, old)
+  expect_length(made, 0L)
+})
+
 test_that("INTO: keeps only the steps whose text reads its macro variables", {
   code <- "
 data a; input g x; datalines;

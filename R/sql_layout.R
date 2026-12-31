@@ -121,24 +121,24 @@ sql_layout_query <- function(q, inputs, ids) {
   by_id <- stats::setNames(cols, vapply(cols, function(c) c$id, ""))
   out <- vector("list", length(items))
   for (k in seq_along(items)) {
-    s <- shape$cols[[k]]
-    src <- if (!is.null(s$src_id)) by_id[[s$src_id]]
+    sc <- shape$cols[[k]]
+    src <- if (!is.null(sc$src_id)) by_id[[sc$src_id]]
     if (!is.null(src)) {
       type <- src$type
-      len <- s$len %||% src$len
+      len <- sc$len %||% src$len
     } else {
-      if (is.null(s$type)) {
+      if (is.null(sc$type)) {
         return(NULL)
       }
-      type <- s$type
+      type <- sc$type
       if (type == "char") {
         # (a length PROC SQL takes from the values, rule "first" or "max")
-        if (!identical(s$len_rule, "fixed")) {
+        if (!identical(sc$len_rule, "fixed")) {
           return(NULL)
         }
-        len <- s$len %||% items[[k]]$length
+        len <- sc$len %||% items[[k]]$length
       } else {
-        len <- s$len %||% 8L
+        len <- sc$len %||% 8L
       }
     }
     if (length(len) != 1L || is.na(len)) {
@@ -146,14 +146,14 @@ sql_layout_query <- function(q, inputs, ids) {
     }
     col <- list(
       id = sql_layout_id(ids),
-      name = s$name,
-      disp = s$disp,
+      name = sc$name,
+      disp = sc$disp,
       quals = character(),
       type = type,
       len = len
     )
     for (a in c("format", "informat", "label")) {
-      if (!is.null(s[[a]])) col[[a]] <- s[[a]]
+      if (!is.null(sc[[a]])) col[[a]] <- sc[[a]]
     }
     out[[k]] <- col
   }

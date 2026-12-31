@@ -143,7 +143,7 @@ test_that("the SQL layout planner reads no session", {
     readLines(file.path(pkg_r_dir(), "sql_layout.R"), warn = FALSE),
     collapse = "\n"
   )
-  expect_false(grepl("\\b(eng|ses)\\$", src))
+  expect_false(grepl("\\b(eng|ses|s)\\$", src))
   expect_false(grepl("session_set_last|lib_header_meta|lib_is_key|lib_written", src))
 })
 
