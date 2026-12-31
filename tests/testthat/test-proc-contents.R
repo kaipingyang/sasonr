@@ -38,8 +38,8 @@ test_that("PROC CONTENTS variable table (alphabetic and VARNUM) and OUT=", {
   expect_equal(m$VARNUM, c(3, 2, 1))
   expect_equal(m$NPOS, c(0, 28, 8))
   expect_equal(m$FORMATL, c(3, 0, 0))
-  expect_equal(res$meta$meta$disp[["memname"]], "MEMNAME")
-  expect_equal(length(res$meta$meta$vars), 41L)
+  expect_equal(descriptor_value(res$meta$meta, "disp", "memname"), "MEMNAME")
+  expect_equal(length(res$meta$meta@names), 41L)
 })
 
 test_that("PROC DATASETS: MODIFY attributes, RENAME, CHANGE, DELETE, APPEND, KILL", {
@@ -57,9 +57,9 @@ proc datasets lib=work nolist;
 quit;"
   ))
   m <- res$meta$d
-  expect_equal(m$formats$years$text, "F6.2")
-  expect_equal(m$labels$city, "Town")
-  expect_null(m$labels$name)
+  expect_equal(descriptor_value(m, "formats", "years")$text, "F6.2")
+  expect_equal(descriptor_value(m, "labels", "city"), "Town")
+  expect_null(descriptor_value(m, "labels", "name"))
   expect_equal(names(res$work$d), c("name", "city", "years"))
   expect_equal(res$work$e2$x, c(1, 2))
   expect_false("e" %in% names(res$work))
@@ -73,9 +73,9 @@ test_that("first appearance in FORMAT / ATTRIB fixes character length and stored
   res <- sas_run(
     "data d; format nm $char10.; nm = 'hi'; attrib SITEID length=$4; SITEID = 'S1'; length XA1-XA2 $3; run;"
   )
-  expect_equal(res$meta$d$len$nm, 10L)
-  expect_equal(res$meta$d$disp$siteid, "SITEID")
-  expect_equal(res$meta$d$disp$xa2, "XA2")
+  expect_equal(descriptor_value(res$meta$d, "lengths", "nm"), 10L)
+  expect_equal(descriptor_value(res$meta$d, "disp", "siteid"), "SITEID")
+  expect_equal(descriptor_value(res$meta$d, "disp", "xa2"), "XA2")
   expect_error(sas_run("data b; a = 'x'; length a 8; run;"), class = "sasonr_syntax_error")
 })
 

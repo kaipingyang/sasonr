@@ -247,7 +247,7 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
       entry <- get0(nm, envir = cache, inherits = FALSE)
       if (is.null(entry) || !identical(entry$addr, addr)) {
         desc <- sql_dict_descriptor(m, libname[i], memname[i])
-        md <- if (descriptor_known(m)) m else meta_descriptor(m)
+        md <- m
         entry <- list(
           addr = addr,
           desc = desc,

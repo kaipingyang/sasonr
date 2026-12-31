@@ -106,7 +106,7 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(res$obs, list(read = 4L, used = 4L, excluded = 0L))
   work <- new.env()
   expect_identical(
-    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    sasonr:::sas_rt_store(work, res$out),
     list(diffs = sas_meta(s1)$diffs)
   )
   expect_identical(get("diffs", envir = work), get("diffs", envir = s1$work))
@@ -180,7 +180,7 @@ test_that("PROC SORT then COMPARE with ID and BY: the sorted COMPARE= data set i
   s <- cf_session()
   invisible(sas_run(pre, session = s))
   s |> sas_proc_step(sas_proc_compare(base = "bsrt", compare = "csrt", id = id))
-  expect_false(is.null(sas_meta(s)$csrt$sortedby))
+  expect_false(is.null(sas_meta(s)$csrt@sortedby))
 })
 
 test_that("VAR and WITH, data set options on BASE=: the step equals the program", {

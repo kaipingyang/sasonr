@@ -116,7 +116,7 @@ test_that("KEEP=, DROP= and RENAME= on outputs, and the RENAME statement", {
   r3 <- sas_run(paste0(pre, code), level = "L3")
   expect_identical(r$work, r3$work)
   expect_identical(r$meta, r3$meta)
-  expect_identical(r$meta$b$labels$xx, "X lab")
+  expect_identical(descriptor_value(r$meta$b, "labels", "xx"), "X lab")
   expect_match(dom_script(paste0(pre, code)), 'rename = c(cc = "c", xx = "x")', fixed = TRUE)
   txt <- dom_script("data a b(rename = (x = xx)); set have; run;")
   expect_match(txt, 'rename = list(b = c(xx = "x"))', fixed = TRUE)
@@ -136,8 +136,8 @@ test_that("KEEP=, DROP= and RENAME= on outputs, and the RENAME statement", {
       }
     )
   expect_identical(names(sas_work(s)$a), c("id", "Xnew"))
-  expect_identical(sas_meta(s)$a$labels$xnew, "X value")
-  expect_identical(sas_meta(s)$a$disp$xnew, "Xnew")
+  expect_identical(descriptor_value(sas_meta(s)$a, "labels", "xnew"), "X value")
+  expect_identical(descriptor_value(sas_meta(s)$a, "disp", "xnew"), "Xnew")
   expect_error(
     s |>
       sas_data_step(data = "a", set = "have", \(df) sas_data_output(df, rename = c(z = "nope"))),

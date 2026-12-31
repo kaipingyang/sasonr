@@ -81,7 +81,7 @@ test_that("BY, ID and VAR: the step's products equal the program's, and the proc
     )
   work <- new.env()
   expect_identical(
-    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    sasonr:::sas_rt_store(work, res$out),
     list(wide = sas_meta(r$s1)$wide)
   )
   expect_identical(get("wide", envir = work), get("wide", envir = r$s1$work))
@@ -126,7 +126,7 @@ test_that("PREFIX=, SUFFIX=, NAME=, LABEL=, IDLABEL, COPY and LET in both forms"
     )),
     "proc transpose data=labs out=w2 delimiter=_;\n  by subj;\n  id param visit;\n  idlabel pname;\n  var aval;\n  label aval = 'Value';\nrun;"
   )
-  expect_identical(sas_meta(r$s1)$w2$labels[["alt_1"]], "Alanine")
+  expect_identical(descriptor_value(sas_meta(r$s1)$w2, "labels", "alt_1"), "Alanine")
   expect_identical(sas_work(r$s1)$w2[["_LABEL_"]], c("Value", "Value"))
   r <- tf_expect_same_step(
     quote(sas_proc_transpose(

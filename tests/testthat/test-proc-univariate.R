@@ -15,7 +15,7 @@ test_that("OUTPUT OUT= writes the statistics in a fixed column order with their 
   expect_identical(s$q1, 25)
   m <- r$meta$s
   expect_identical(
-    unname(unlist(m$labels[c("n", "q1")])),
+    unname(unlist(descriptor_lookup(m, "labels", c("n", "q1")))),
     c("number of nonmissing values, v", "the lower quartile, v")
   )
 })
@@ -65,7 +65,7 @@ test_that("several analysis variables, BY and CLASS: columns by statistic then v
     "proc univariate data=a noprint; class g; var a; output out=o mean=cm median=md; run;"
   ))
   expect_identical(as.character(r$work$o$g), c("x", "y"))
-  expect_identical(r$meta$o$memlabel, "Selected Summary Statistics (Percentile Definition=5)")
+  expect_identical(r$meta$o@memlabel, "Selected Summary Statistics (Percentile Definition=5)")
 })
 
 test_that("WEIGHT: weighted mean and a two-pass corrected sum of squares, by VARDEF=", {
@@ -91,7 +91,7 @@ test_that("PCTLPTS= with PCTLPRE= and PCTLNAME=: names, order and labels", {
     "proc univariate data=d noprint; var a b; output out=o pctlpts=2.5 33 pctlpre=a_ b_; run;"
   ))
   expect_identical(names(r$work$o), c("a_2_5", "b_2_5", "a_33", "b_33"))
-  expect_identical(r$meta$o$labels[["a_2_5"]], "the   2.5000 percentile, a")
+  expect_identical(descriptor_value(r$meta$o, "labels", "a_2_5"), "the   2.5000 percentile, a")
   r <- sas_run(paste0(
     d,
     "proc univariate data=d noprint; var a; output out=o pctlpts=10 90 pctlpre=p_ pctlname=lo hi; run;"

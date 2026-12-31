@@ -880,16 +880,6 @@ proc_meta <- function(st, vars, out_names = vars) {
     informats = infs,
     labels = labs
   )
-  # (the field order of the metadata lists this function used to return)
-  attr(m, "sasonr_meta_order") <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "disp",
-    "labels",
-    "informats"
-  )
   m
 }
 
@@ -1002,11 +992,6 @@ translate_proc_code <- function(step, meta, last = NULL) {
       )
       # sort information sasonr wrote itself (sql_order_input_sorted())
       m@sort_validated <- TRUE
-      attr(m, "sasonr_meta_order") <- c(
-        attr(m, "sasonr_meta_order", exact = TRUE),
-        "sortedby",
-        "sort_trust"
-      )
     }
     res_meta <- stats::setNames(list(m), out$name)
     return(list(

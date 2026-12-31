@@ -126,8 +126,8 @@ test_that("column modifiers before AS alias", {
     "proc sql;\n  create table t as select y format=8.2 as y2 from have;\nquit;\n"
   ))
   expect_identical(names(res$work$t), "y2")
-  expect_identical(res$meta$t$formats$y2$text, "8.2")
-  expect_identical(res$meta$t$labels$y2, "Y value")
+  expect_identical(descriptor_value(res$meta$t, "formats", "y2")$text, "8.2")
+  expect_identical(descriptor_value(res$meta$t, "labels", "y2"), "Y value")
 })
 
 test_that("a two-line heading of a number splits where the longer line is shortest", {

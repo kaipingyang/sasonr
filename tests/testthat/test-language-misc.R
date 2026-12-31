@@ -70,12 +70,12 @@ data b; label Zed = 'z' Alpha = 'a'; input Alpha Zed; datalines;
 1 2
 ;"
   )
-  expect_equal(unname(unlist(res$meta$a$disp)), c("Score1", "Score2", "Song1", "Song2"))
+  expect_equal(res$meta$a@disp, c("Score1", "Score2", "Song1", "Song2"))
   # LABEL fixes the position of the variables it names first
-  expect_equal(unname(unlist(res$meta$b$disp)), c("Zed", "Alpha"))
+  expect_equal(res$meta$b@disp, c("Zed", "Alpha"))
   # a variable named only in LABEL is not created
   res <- sas_run("data c; label q = 'only a label'; x = 1; run;")
-  expect_equal(res$meta$c$vars, "x")
+  expect_equal(res$meta$c@names, "x")
 })
 
 test_that("%ELSE %IF ... %THEN %DO chains inside a macro", {

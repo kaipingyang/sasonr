@@ -387,29 +387,12 @@ meta_from_columns <- function(df) {
     sort_known = !unknown,
     sort_validated = FALSE
   )
-  ord <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "disp",
-    "labels",
-    "informats",
-    if (nzchar(m@memlabel)) "memlabel",
-    if (!isTRUE(m@sort_known)) {
-      "sortedby_unknown"
-    } else if (!is.null(m@sortedby)) {
-      "sortedby"
-    },
-    if (nzchar(m@typemem)) "typemem"
-  )
-  attr(m, "sasonr_meta_order") <- ord
   m
 }
 
 #' @noRd
 descriptor_empty <- function() {
-  m <- new_descriptor(
+  new_descriptor(
     names = character(),
     disp = character(),
     types = character(),
@@ -418,8 +401,6 @@ descriptor_empty <- function() {
     informats = list(),
     labels = list()
   )
-  attr(m, "sasonr_meta_order") <- c("vars", "type", "len", "formats", "disp")
-  m
 }
 
 # The values of descriptor property `prop` for the variables `vars`, in that
@@ -458,55 +439,9 @@ descriptor_subset <- function(m, keep) {
     sort_known = m@sort_known,
     sort_validated = m@sort_validated
   )
-  for (a in c("sasonr_meta_order", "sasonr_meta_extra")) {
-    v <- attr(m, a, exact = TRUE)
-    if (!is.null(v)) attr(d, a) <- v
+  pl <- attr(m, "partial_layout", exact = TRUE)
+  if (!is.null(pl)) {
+    attr(d, "partial_layout") <- pl
   }
   d
-}
-
-# Transitional bridges for the files not converted yet (removed in step 6).
-#' @noRd
-meta_descriptor <- function(m) {
-  if (descriptor_known(m)) {
-    return(m)
-  }
-  d <- descriptor_from_meta(m)
-  attr(d, "sasonr_meta_order") <- names(m)
-  known <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "informats",
-    "labels",
-    "disp",
-    "memlabel",
-    "typemem",
-    "sortedby",
-    "sortedby_unknown",
-    "sort_trust"
-  )
-  extra <- m[setdiff(names(m), known)]
-  if (length(extra)) {
-    attr(d, "sasonr_meta_extra") <- extra
-  }
-  d
-}
-
-#' @noRd
-meta_list <- function(m) {
-  if (!descriptor_known(m)) {
-    return(m)
-  }
-  out <- descriptor_meta(m)
-  extra <- attr(m, "sasonr_meta_extra", exact = TRUE)
-  if (length(extra)) {
-    out[names(extra)] <- extra
-  }
-  ord <- attr(m, "sasonr_meta_order", exact = TRUE)
-  if (!is.null(ord)) {
-    out <- out[intersect(ord, names(out))]
-  }
-  out
 }

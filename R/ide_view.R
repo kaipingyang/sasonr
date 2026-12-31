@@ -256,7 +256,7 @@ ide_view_result_source <- function(x, member) {
   dsn <- names(x$work) %||% character()
   mem <- ide_view_pick(dsn, member, "program result")
   d <- x$work[[mem]]
-  m <- meta_descriptor(x$meta[[mem]])
+  m <- x$meta[[mem]]
   list(
     cols = unname(as.list(d)),
     vars = ide_view_meta_vars(m),
@@ -268,7 +268,7 @@ ide_view_result_source <- function(x, member) {
 ide_view_proc_source <- function(x, member) {
   mem <- ide_view_pick(names(x$out) %||% character(), member, "procedure result")
   o <- x$out[[mem]]
-  m <- meta_descriptor(o$meta)
+  m <- o$meta
   list(
     cols = lapply(m@names, function(v) o$data[[v]]),
     vars = ide_view_meta_vars(m),

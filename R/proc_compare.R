@@ -1012,17 +1012,6 @@ compare_out_store <- function(d, typemem = "COMP", memlabel = "") {
   m <- proc_out_meta(cols)
   m@typemem <- typemem
   m@memlabel <- memlabel
-  attr(m, "sasonr_meta_order") <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "informats",
-    "labels",
-    "disp",
-    "typemem",
-    "memlabel"
-  )
   list(data = d, meta = m)
 }
 

@@ -270,14 +270,9 @@ lib_write_xpt <- function(session, lib, keys) {
     g <- back[[i]]
     # (a transport file records no sort information)
     meta <- g$meta
-    old_order <- attr(meta, "sasonr_meta_order", exact = TRUE)
-    if (is.null(old_order)) {
-      old_order <- names(meta_list(meta))
-    }
     meta@sort_validated <- FALSE
     meta@sortedby <- NULL
     meta@sort_known <- FALSE
-    attr(meta, "sasonr_meta_order") <- c(old_order, "sortedby_unknown")
     assign(k, g$data, envir = session$work)
     session$meta[[k]] <- meta
     session$lib_files[[k]] <- list(path = f, sig = sig, ceda = FALSE, data = g$data, meta = meta)

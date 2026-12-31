@@ -173,7 +173,6 @@ sql_adapter_apply <- function(eng, res, st) {
         if (!is.null(tp) && is.character(tp) && length(tp) == 1L && nzchar(tp)) {
           m@typemem <- tp
         }
-        attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
         s$meta[[nm]] <- m
         out <- attr(d, "sql.work_out", exact = TRUE)
         attr(d, "label") <- NULL
@@ -378,7 +377,7 @@ sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
     if (is.null(m)) {
       next
     }
-    lay <- tryCatch(meta_descriptor(m), error = function(e) NULL)
+    lay <- if (descriptor_known(m)) m else NULL
     if (is.null(lay)) {
       next
     }
@@ -390,9 +389,8 @@ sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
       memname[i] <- toupper(nm)
     }
     memtype[i] <- "DATA"
-    mm <- meta_descriptor(m)
-    memlabel[i] <- mm@memlabel %||% ""
-    typemem[i] <- mm@typemem %||% ""
+    memlabel[i] <- m@memlabel
+    typemem[i] <- m@typemem
     descs[i] <- list(lay)
     keep[i] <- TRUE
   }
@@ -459,7 +457,6 @@ sql_layout_adapter <- function(
       m@sortedby <- NULL
       m@sort_known <- FALSE
     }
-    attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
     s$meta[[plan@table]] <- m
     if (identical(plan@kind, "create_table")) {
       made <- stats::setNames(list(m), plan@table)

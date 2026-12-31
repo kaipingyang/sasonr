@@ -676,9 +676,7 @@ transpose_compute <- function(df, sp, settings) {
   data <- tibble::as_tibble(data)
   res <- proc_out_options(data, proc_out_meta(cols), sp$out_opts, sp$line)
   if (is.null(sp$plan)) {
-    attr(res$meta, "sasonr_meta_extra") <- list(
-      partial_layout = transpose_partial_layout(sp)
-    )
+    attr(res$meta, "partial_layout") <- transpose_partial_layout(sp)
   }
   out <- list()
   out[[sp$out]] <- res

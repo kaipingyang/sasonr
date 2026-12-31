@@ -651,7 +651,7 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
       )
   })
   expect_same_products(r)
-  expect_identical(sas_meta(r$form)$q$len$g, 3L)
+  expect_identical(descriptor_value(sas_meta(r$form)$q, "lengths", "g"), 3L)
   # a LABEL statement on an input variable: only the label is written, its
   # format comes from the input
   pre <- "data dm;\n  input age;\n  format age 5.1;\n  datalines;\n45\n;\nrun;"
@@ -688,8 +688,8 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
     })
   })
   m <- sas_meta(s)$q
-  expect_identical(m$len$g, 5L)
-  expect_identical(m$labels$g, "G")
+  expect_identical(descriptor_value(m, "lengths", "g"), 5L)
+  expect_identical(descriptor_value(m, "labels", "g"), "G")
   expect_identical(sas_work(s, trim = FALSE)$q$g[1], "abc  ")
   # the type of sas_attrs() must be the column's
   expect_error(

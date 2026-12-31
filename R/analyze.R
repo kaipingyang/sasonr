@@ -3009,16 +3009,6 @@ out_meta <- function(an) {
       labels = labs,
       memlabel = memlabel
     )
-    attr(r, "sasonr_meta_order") <- c(
-      "vars",
-      "type",
-      "len",
-      "formats",
-      "disp",
-      "labels",
-      "informats",
-      if (nzchar(memlabel)) "memlabel"
-    )
     res[[k]] <- r
     nms[[k]] <- o$name
   }

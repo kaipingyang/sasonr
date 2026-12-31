@@ -96,7 +96,7 @@ check_session <- function(session) {
 #' @param scope `"global"` (user-defined global macro variables) or
 #'   `"automatic"` (automatic macro variables such as `SYSCC`).
 #' @return `sas_work()`: named list of tibbles. `sas_meta()`: named list of
-#'   variable metadata. `sas_macro_vars()`: named list of character values.
+#'   `sas_descriptor` objects. `sas_macro_vars()`: named list of character values.
 #'   `sas_work_add()`, `sas_session_close()`:
 #'   the session, invisibly.
 #' @examples
@@ -136,9 +136,7 @@ sas_work_add <- function(session, work, attrs = c("error", "keep", "columns")) {
 sas_meta <- function(session) {
   check_session(session)
   dsn <- work_members(session)
-  # (the accessor keeps the documented meta-list shape; the session holds
-  # descriptors, converted here at the boundary)
-  lapply(session$meta[intersect(dsn, names(session$meta))], meta_list)
+  session$meta[intersect(dsn, names(session$meta))]
 }
 
 #' @rdname sas_session_accessors

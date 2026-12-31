@@ -995,41 +995,22 @@ lib_finish <- function(
     labels = unname(labs),
     memlabel = memlabel
   )
-  attr(m, "sasonr_meta_order") <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "disp",
-    "labels",
-    "informats",
-    if (nzchar(memlabel)) "memlabel"
-  )
   list(data = tibble::as_tibble(df), meta = m, ceda = ceda)
 }
 
 # `m` (a descriptor from the reader) with the sort information `sort` of the
-# file recorded and the old meta field order kept for the bridge.
+# file recorded.
 lib_meta_sort <- function(m, sort) {
-  old_order <- attr(m, "sasonr_meta_order", exact = TRUE)
-  if (is.null(old_order)) {
-    old_order <- names(meta_list(m))
-  }
   status <- sort$status
   if (identical(status, "sorted")) {
     m@sortedby <- sort$sortedby
     m@sort_known <- TRUE
     m@sort_validated <- TRUE
-    extra <- "sortedby"
   } else if (!identical(status, "unsorted")) {
     m@sort_validated <- FALSE
     m@sortedby <- NULL
     m@sort_known <- FALSE
-    extra <- "sortedby_unknown"
-  } else {
-    extra <- character()
   }
-  attr(m, "sasonr_meta_order") <- c(old_order, extra)
   m
 }
 

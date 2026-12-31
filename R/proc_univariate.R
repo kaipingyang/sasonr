@@ -475,17 +475,6 @@ univ_out_meta <- function(spec, x) {
     "Selected Summary Statistics",
     if (pct) paste0(" (Percentile Definition=", spec$pctldef, ")")
   )
-  attr(m, "sasonr_meta_order") <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "informats",
-    "labels",
-    "disp",
-    "typemem",
-    "memlabel"
-  )
   m
 }
 

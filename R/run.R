@@ -3342,10 +3342,7 @@ engine_result <- function(eng) {
       listing = lst_text(eng$listing),
       ods = freq_ods_strict(eng$ods),
       work = out[dsn],
-      meta = lapply(
-        eng$session$meta[intersect(dsn, names(eng$session$meta))],
-        meta_list
-      ),
+      meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
       unordered = intersect(eng$session$unordered, dsn),
       translation = structure(
         list(

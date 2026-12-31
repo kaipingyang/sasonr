@@ -495,7 +495,6 @@ proc_form_import <- function(inputs, trusted = FALSE) {
       m@sort_known <- TRUE
       m@sort_validated <- FALSE
     }
-    attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
     tmp$meta[[tolower(nm)]] <- m
   }
   tmp
@@ -747,7 +746,7 @@ proc_form_of_step <- function(pf, name, df, spec, settings, inputs_read = NULL) 
   obs <- df[[".obs"]]
   df[[".obs"]] <- NULL
   inputs <- stats::setNames(
-    list(meta_to_columns(tibble::as_tibble(df), meta_descriptor(inp$meta))),
+    list(meta_to_columns(tibble::as_tibble(df), inp$meta)),
     main
   )
   twice <- FALSE
@@ -828,7 +827,7 @@ proc_form_member <- function(s, member, meta, line) {
   if (is.null(d) || is.null(meta)) {
     abort_unsupported(paste0("data set WORK.", toupper(member), " does not exist"), line)
   }
-  m <- meta_descriptor(meta)
+  m <- meta
   m@sort_validated <- FALSE
   m@sortedby <- NULL
   m@sort_known <- TRUE
@@ -1106,7 +1105,7 @@ NULL
 # trailing blanks, the metadata as column attributes (`res@out`, `res@ods`).
 out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
-  m <- meta_descriptor(o$meta)
+  m <- o$meta
   for (v in names(d)) {
     if (is.character(d[[v]])) {
       d[[v]] <- chr_rtrim(sas_as_char(d[[v]], m@lengths[[match(v, m@names)]]))

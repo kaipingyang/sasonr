@@ -30,12 +30,21 @@ data z;
 run;
 '
 
-freq_layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp", "sortedby")
+freq_layout_fields <- c(
+  "names",
+  "types",
+  "lengths",
+  "formats",
+  "informats",
+  "labels",
+  "disp",
+  "sortedby"
+)
 
 freq_planned <- function(code) {
   planned <- list()
   for (st in sas_translate(code)$steps) {
-    planned[names(st$meta)] <- lapply(st$meta, meta_list)
+    planned[names(st$meta)] <- st$meta
   }
   planned
 }
@@ -46,16 +55,20 @@ test_that("proc_plan() of PROC FREQ gives the layouts the run makes", {
   expect_identical(r$status, "ok")
   planned <- suppressWarnings(freq_planned(freq_layout_code))
   for (n in c("o1", "o2", "o3", "o4", "o5", "z")) {
-    expect_identical(planned[[n]][freq_layout_fields], r$meta[[n]][freq_layout_fields], label = n)
+    expect_identical(
+      S7::props(planned[[n]])[freq_layout_fields],
+      S7::props(r$meta[[n]])[freq_layout_fields],
+      label = n
+    )
   }
-  expect_identical(r$meta$o1$vars, c("g", "count", "percent", "cum_freq", "cum_pct"))
-  expect_identical(r$meta$o2$vars, c("g", "h", "n", "pct_row", "pct_col"))
+  expect_identical(r$meta$o1@names, c("g", "count", "percent", "cum_freq", "cum_pct"))
+  expect_identical(r$meta$o2@names, c("g", "h", "n", "pct_row", "pct_col"))
   expect_identical(
-    r$meta$o3$labels,
+    Filter(Negate(is.null), stats::setNames(r$meta$o3@labels, r$meta$o3@names)),
     list(x = "Ex", count = "Frequency Count", percent = "Percent of Total Frequency")
   )
-  expect_identical(r$meta$o4$vars, c("g", "h", "x", "count", "percent"))
-  expect_identical(r$meta$o5$vars, c("g", "n", "nmiss"))
+  expect_identical(r$meta$o4@names, c("g", "h", "x", "count", "percent"))
+  expect_identical(r$meta$o5@names, c("g", "n", "nmiss"))
 })
 
 test_that("the PROC FREQ plan leaves data-dependent layouts undetermined", {

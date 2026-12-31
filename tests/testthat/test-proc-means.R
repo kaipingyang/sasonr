@@ -60,7 +60,7 @@ test_that("OUTPUT OUT= with CLASS: _TYPE_ numbering, _FREQ_, missing class value
   expect_equal(o$`_FREQ_`, c(3, 2, 1, 2, 1, 1, 1, 1))
   expect_equal(o$m, c(20, 20, 20, 15, 30, 10, 20, 30))
   expect_equal(o$g, c("", "", "", "A", "B", "A", "A", "B"))
-  expect_equal(res$meta$o$disp[["_type_"]], "_TYPE_")
+  expect_equal(descriptor_value(res$meta$o, "disp", "_type_"), "_TYPE_")
 })
 
 test_that("CLASS / MISSING, NWAY, TYPES and WAYS select the combinations", {
@@ -121,7 +121,7 @@ test_that("default OUT= is the _STAT_ long form; AUTONAME and empty names", {
   ))
   expect_equal(res$work$o$`_STAT_`, c("N", "MIN", "MAX", "MEAN", "STD"))
   expect_equal(names(res$work$o), c("_TYPE_", "_FREQ_", "_STAT_", "x", "w"))
-  expect_equal(res$meta$a$disp[["x_mean"]], "x_Mean")
+  expect_equal(descriptor_value(res$meta$a, "disp", "x_mean"), "x_Mean")
   expect_equal(names(res$work$b), c("_TYPE_", "_FREQ_", "x", "w"))
 })
 

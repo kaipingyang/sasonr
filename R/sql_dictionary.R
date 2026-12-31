@@ -214,34 +214,10 @@ sql_dict_members <- function(tables) {
   members
 }
 
-# One member's descriptor: a sas_descriptor, or the metadata list form
-# converted to one (the named-list normal form uses descriptor_from_df()).
+# One member's descriptor.
 sql_dict_descriptor <- function(desc, libname, memname) {
   if (descriptor_known(desc)) {
     return(desc)
-  }
-  if (is.list(desc) && !is.null(desc$vars)) {
-    vars <- desc$vars
-    miss <- vars[vapply(
-      vars,
-      function(v) is.null(desc$type[[v]]) || is.null(desc$len[[v]]) || is.na(desc$len[[v]]),
-      logical(1)
-    )]
-    if (length(miss)) {
-      rlang::abort(
-        paste0(
-          "DICTIONARY: variable ",
-          miss[1],
-          " of ",
-          toupper(libname),
-          ".",
-          toupper(memname),
-          " has no type or length"
-        ),
-        class = "sasonr_internal_error"
-      )
-    }
-    return(descriptor_from_meta(desc))
   }
   rlang::abort(
     paste0("DICTIONARY: ", toupper(libname), ".", toupper(memname), " has no metadata"),

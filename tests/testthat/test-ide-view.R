@@ -77,7 +77,10 @@ test_that("values are written with their formats, as PUT() writes them", {
     c("visit", "wt"),
     function(n) {
       x <- sas_work(s)$trial[[n]]
-      paste(trimws(sas_fmt_apply(x, sas_meta(s)$trial$formats[[n]])), collapse = "|")
+      paste(
+        trimws(sas_fmt_apply(x, descriptor_value(sas_meta(s)$trial, "formats", n))),
+        collapse = "|"
+      )
     },
     ""
   )

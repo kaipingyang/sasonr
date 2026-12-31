@@ -42,8 +42,8 @@ test_that("MODIFY ends at RUN; a MODIFY with more text on its line splits the ec
     dsrg_head,
     "proc datasets nolist;\n  modify a; label x='L'; run;\n  modify a; format x 8.2; run;\nquit;\n"
   ))
-  expect_identical(r$meta$a$labels$x, "L")
-  expect_identical(r$meta$a$formats$x$text, "F8.2")
+  expect_identical(descriptor_value(r$meta$a, "labels", "x"), "L")
+  expect_identical(descriptor_value(r$meta$a, "formats", "x")$text, "F8.2")
   expect_identical(
     echo_from(r, 5)[1:8],
     c(
@@ -66,7 +66,7 @@ test_that("a MODIFY statement that does not start its line leaves the echo out",
     "no source echo",
     fixed = TRUE
   )
-  expect_identical(r$meta$a$labels$x, "L")
+  expect_identical(descriptor_value(r$meta$a, "labels", "x"), "L")
 })
 
 test_that("macro statements between RUN groups see the state after the earlier group", {

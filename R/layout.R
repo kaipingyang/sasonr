@@ -15,7 +15,7 @@
 # sas_translate() calls proc_plan() only: the steps that read an output data set
 # translate before the program runs.  The session keeps metadata lists
 # (`vars`, `type`, `len`, `formats`, `informats`, `labels`, `disp`,
-# `sortedby`); descriptor_from_meta() and descriptor_meta() convert.  The
+# `sortedby`); session metadata is stored as descriptors.  The
 # descriptor class itself lives in sasonr.functions.
 
 # A layout that depends on the values read (TRANSPOSE ID, ...): `reason` says

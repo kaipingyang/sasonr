@@ -34,12 +34,21 @@ quit;
 data after; set s1; w = dbl + 1; run;
 "
 
-sql_layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp", "sortedby")
+sql_layout_fields <- c(
+  "names",
+  "types",
+  "lengths",
+  "formats",
+  "informats",
+  "labels",
+  "disp",
+  "sortedby"
+)
 
 sql_planned <- function(tr) {
   out <- list()
   for (st in tr$steps) {
-    if (identical(st$level, "SQL")) out[names(st$meta)] <- lapply(st$meta, meta_list)
+    if (identical(st$level, "SQL")) out[names(st$meta)] <- st$meta
   }
   out
 }
@@ -52,19 +61,23 @@ test_that("CREATE TABLE layouts planned without rows equal the tables made", {
   r <- sas_run(sql_layout_code)
   expect_identical(r$status, "ok")
   for (t in names(plan)) {
-    expect_identical(plan[[t]][sql_layout_fields], r$meta[[t]][sql_layout_fields], info = t)
+    expect_identical(
+      S7::props(plan[[t]])[sql_layout_fields],
+      S7::props(r$meta[[t]])[sql_layout_fields],
+      info = t
+    )
   }
   # computed columns, CASE, functions, LENGTH=, CALCULATED, labels, formats
-  expect_identical(plan$s1$vars, c("grp", "name", "tot", "dbl", "size", "uname", "n2"))
-  expect_identical(plan$s1$len$size, 5L)
-  expect_identical(plan$s1$len$uname, 12L)
-  expect_identical(plan$s1$len$n2, 2L)
-  expect_identical(plan$s1$labels$tot, "Total")
+  expect_identical(plan$s1@names, c("grp", "name", "tot", "dbl", "size", "uname", "n2"))
+  expect_identical(descriptor_value(plan$s1, "lengths", "size"), 5L)
+  expect_identical(descriptor_value(plan$s1, "lengths", "uname"), 12L)
+  expect_identical(descriptor_value(plan$s1, "lengths", "n2"), 2L)
+  expect_identical(descriptor_value(plan$s1, "labels", "tot"), "Total")
   # same-named columns of a join: the first is kept
-  expect_identical(plan$s3$vars, c("name", "grp", "x", "y", "z"))
-  expect_identical(plan$s3$len$name, 12L)
+  expect_identical(plan$s3@names, c("name", "grp", "x", "y", "z"))
+  expect_identical(descriptor_value(plan$s3, "lengths", "name"), 12L)
   # a UNION: the longer of the two lengths
-  expect_identical(plan$s4$len$name, 12L)
+  expect_identical(descriptor_value(plan$s4, "lengths", "name"), 12L)
 })
 
 test_that("a step reading a CREATE TABLE result translates before the run", {
@@ -91,7 +104,7 @@ data v; set k; run;
   tr <- sas_translate(code)
   plan <- sql_planned(tr)
   expect_null(plan$t)
-  expect_identical(plan$k$len$s, 20L)
+  expect_identical(descriptor_value(plan$k, "lengths", "s"), 20L)
   sc <- sas_script(tr)
   # only the step that reads T is kept as SAS text
   why <- vapply(sc, function(n) n$why %||% "", "")
@@ -99,7 +112,7 @@ data v; set k; run;
   expect_identical(sum(kinds == "deferred"), 1L)
   expect_match(why[kinds == "deferred"], "layout is known only at run time")
   r <- sas_run(code)
-  expect_identical(r$meta$t$len$w, 4L)
+  expect_identical(descriptor_value(r$meta$t, "lengths", "w"), 4L)
 })
 
 test_that("proc_plan() of a CREATE TABLE IR is undetermined without input layouts", {
@@ -346,7 +359,7 @@ test_that("a LIBNAME member read by PROC SQL has the layout of its file's header
   tr <- sas_translate(code)
   plan <- sql_planned(tr)
   r <- sas_run(code)
-  expect_identical(plan$t[sql_layout_fields], r$meta$t[sql_layout_fields])
+  expect_identical(S7::props(plan$t)[sql_layout_fields], S7::props(r$meta$t)[sql_layout_fields])
   kinds <- vapply(sas_script(tr), `[[`, "", "kind")
   expect_false("deferred" %in% kinds)
   # the header gives what a full read records

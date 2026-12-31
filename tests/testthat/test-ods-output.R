@@ -17,10 +17,10 @@ test_that("ODS OUTPUT Summary without CLASS writes one row of <var>_<Statistic> 
   expect_identical(r$work$s$x_Mean, 2.5)
   expect_identical(r$work$s$x_Sum, 10)
   m <- r$meta$s
-  expect_identical(unname(unlist(m$disp)), c("x_Mean", "x_Sum"))
-  expect_identical(unname(unlist(m$labels)), c("Mean", "Sum"))
-  expect_identical(unname(vapply(m$formats, `[[`, "", "name")), c("best", "best"))
-  expect_identical(unname(unlist(m$type)), c("num", "num"))
+  expect_identical(m@disp, c("x_Mean", "x_Sum"))
+  expect_identical(unname(unlist(m@labels)), c("Mean", "Sum"))
+  expect_identical(unname(vapply(m@formats, function(f) f$name, "")), c("best", "best"))
+  expect_identical(m@types, c("num", "num"))
 })
 
 test_that("with CLASS the class variable and NObs come before the statistics", {
@@ -30,12 +30,12 @@ test_that("with CLASS the class variable and NObs come before the statistics", {
   expect_identical(r$work$s$NObs, c(2, 2))
   expect_identical(r$work$s$x_Mean, c(1.5, 3.5))
   m <- r$meta$s
-  expect_identical(m$disp$nobs, "NObs")
-  expect_identical(m$labels$nobs, "N Obs")
-  expect_null(m$labels$grp)
-  expect_null(m$formats$grp)
-  expect_identical(m$type$grp, "char")
-  expect_identical(m$len$grp, 8L)
+  expect_identical(descriptor_value(m, "disp", "nobs"), "NObs")
+  expect_identical(descriptor_value(m, "labels", "nobs"), "N Obs")
+  expect_null(descriptor_value(m, "labels", "grp"))
+  expect_null(descriptor_value(m, "formats", "grp"))
+  expect_identical(descriptor_value(m, "types", "grp"), "char")
+  expect_identical(descriptor_value(m, "lengths", "grp"), 8L)
 })
 
 test_that("BY groups are concatenated with the BY variable first", {
@@ -112,11 +112,11 @@ oo2_run <- function(code) {
 }
 oo_attrs <- function(m) {
   paste(
-    unlist(m$disp),
-    unlist(m$type),
-    unlist(m$len),
-    vapply(m$vars, function(v) toupper(m$formats[[v]]$text %||% ""), ""),
-    vapply(m$vars, function(v) m$labels[[v]] %||% "", ""),
+    m@disp,
+    m@types,
+    m@lengths,
+    vapply(seq_along(m@names), function(j) toupper(m@formats[[j]]$text %||% ""), ""),
+    vapply(m@labels, function(x) x %||% "", ""),
     sep = "|"
   )
 }
@@ -140,12 +140,12 @@ test_that("the default statistics give N with BEST<digits>. and the others with 
 test_that("two analysis variables add a VName_<var> column before the statistics of each variable", {
   r <- oo2_run("ods output Summary=s;\nproc means data=have n mean; var x y; run;")
   expect_identical(
-    unname(unlist(r$meta$s$disp)),
+    r$meta$s@disp,
     c("VName_x", "x_N", "x_Mean", "VName_y", "y_N", "y_Mean")
   )
   expect_identical(r$work$s$VName_x, "x")
-  expect_identical(r$meta$s$len$vname_x, 1L)
-  expect_identical(r$meta$s$labels$vname_y, "Variable")
+  expect_identical(descriptor_value(r$meta$s, "lengths", "vname_x"), 1L)
+  expect_identical(descriptor_value(r$meta$s, "labels", "vname_y"), "Variable")
 })
 
 test_that("labels add Label_<var> columns as long as the label, and the CLASS variable keeps its format", {
@@ -178,8 +178,8 @@ test_that("a count of two digits gives BEST2. and a long name a VName column of 
     "data big; do i = 1 to 12; weight_kg = i * 2; output; end; run;\n",
     "ods output Summary=s;\nproc means data=big n mean; var weight_kg i; run;"
   ))
-  expect_identical(r$meta$s$len$vname_weight_kg, 9L)
-  expect_identical(toupper(r$meta$s$formats$weight_kg_n$text), "BEST2.")
+  expect_identical(descriptor_value(r$meta$s, "lengths", "vname_weight_kg"), 9L)
+  expect_identical(toupper(descriptor_value(r$meta$s, "formats", "weight_kg_n")$text), "BEST2.")
 })
 
 test_that("TYPES rows are stacked in type order with blank class values", {
@@ -221,7 +221,7 @@ test_that("quartiles and confidence limits are written with their labels", {
     )
   )
   expect_identical(
-    unname(unlist(r$meta$s$labels)),
+    unname(unlist(r$meta$s@labels)),
     c(
       "N Obs",
       "Median",

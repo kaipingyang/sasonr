@@ -125,7 +125,7 @@ test_that("a library input keeps its formats through a declared form with output
     "data out; set src.base(keep=x y); keep x; run;"
   ))
   expect_identical(names(r$work$out), "x")
-  expect_identical(toupper(r$meta$out$formats$x$text), "DATETIME20.")
+  expect_identical(toupper(descriptor_value(r$meta$out, "formats", "x")$text), "DATETIME20.")
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, 'sas_dataset("src.base", keep = c("x", "y"))', fixed = TRUE)
   expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
@@ -134,7 +134,7 @@ test_that("a library input keeps its formats through a declared form with output
   s <- env$s
   expect_identical(sas_work(s), r$work)
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
-  expect_identical(toupper(sas_meta(s)$out$formats$x$text), "DATETIME20.")
+  expect_identical(toupper(descriptor_value(sas_meta(s)$out, "formats", "x")$text), "DATETIME20.")
 })
 
 test_that("the attributes of a written member survive a new session", {
@@ -150,11 +150,11 @@ test_that("the attributes of a written member survive a new session", {
   s <- sas_session()
   sas_run(paste0("libname in '", d, "';\ndata again; set in.m; run;"), session = s)
   m <- sas_meta(s)$again
-  expect_identical(m$len$c, 12L)
-  expect_identical(toupper(m$formats$n$text), "8.2")
-  expect_identical(toupper(m$formats$dt$text), "DATE9.")
-  expect_identical(toupper(m$informats$dt$text), "DATE9.")
-  expect_identical(m$labels$c, "Char label")
+  expect_identical(descriptor_value(m, "lengths", "c"), 12L)
+  expect_identical(toupper(descriptor_value(m, "formats", "n")$text), "8.2")
+  expect_identical(toupper(descriptor_value(m, "formats", "dt")$text), "DATE9.")
+  expect_identical(toupper(descriptor_value(m, "informats", "dt")$text), "DATE9.")
+  expect_identical(descriptor_value(m, "labels", "c"), "Char label")
   v <- sas_work(s)$again
   expect_identical(sas_miss_code(v$x), 2L)
   expect_identical(sas_miss_code(v$y), 0L)

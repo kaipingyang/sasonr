@@ -184,7 +184,14 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
       r
     })
     r0 <- sql_expected("sql-shape", list(code, w), function() r1)
-    expect_identical(serialize(r1, NULL), serialize(r0, NULL), label = p)
+    m1 <- lapply(r1$meta, S7::props)
+    m0 <- lapply(r0$meta, S7::props)
+    r1c <- r1
+    r0c <- r0
+    r1c$meta <- NULL
+    r0c$meta <- NULL
+    expect_identical(serialize(r1c, NULL), serialize(r0c, NULL), label = p)
+    expect_identical(m1, m0)
     # the query remerges: one row per input row
     expect_identical(nrow(r1$work$o), 5L)
   }
