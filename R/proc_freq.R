@@ -1108,17 +1108,17 @@ freq_stat_num <- function(v) {
 # one table request) until the ODS tables of FREQ carry their own columns
 # [plan: freq_registry, F1]; `freq_group` is its BY group.
 freq_table_lines <- function(lines, k, by) {
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     tibble::tibble(),
     name = "Freq",
     label = "Freq",
     path = "Freq.Freq",
-    proc = "Freq",
-    template = "base.freq.lines",
-    by = by
+    context = sas_ods_context(proc = "Freq"),
+    kind = "base.freq.lines"
   )
-  attr(tb, "lines") <- lines
-  attr(tb, "freq_group") <- k
+  tb <- ods_table_set(tb, "by", by)
+  tb <- ods_table_set(tb, "lines", lines)
+  tb <- ods_table_set(tb, "freq_group", k)
   tb
 }
 
@@ -1174,8 +1174,8 @@ freq_listing_tables <- function(tables, center) {
   lst <- character()
   last <- 0L
   for (tb in tables) {
-    k <- attr(tb, "freq_group", exact = TRUE)
-    by <- attr(tb, "by", exact = TRUE)
+    k <- ods_table_get(tb, "freq_group")
+    by <- ods_table_get(tb, "by")
     if (k != last) {
       lst <- lst_c(
         lst,
@@ -1192,7 +1192,7 @@ freq_listing_tables <- function(tables, center) {
       )
       last <- k
     }
-    tpl <- attr(tb, "template", exact = TRUE)
+    tpl <- ods_table_get(tb, "template")
     part <- freq_center_units(
       switch(
         tpl,
@@ -1210,7 +1210,7 @@ freq_listing_tables <- function(tables, center) {
         base.freq.riskdiffcl = freq_riskdiff_listing(tb),
         base.freq.onewaychisq = freq_onewaychisq_listing(tb),
         base.freq.nlevels = freq_nlevels_listing(tb),
-        attr(tb, "lines", exact = TRUE)
+        ods_table_get(tb, "lines")
       ),
       tpl,
       center
@@ -1295,14 +1295,18 @@ freq_compute <- function(df, sp) {
       rq <- sp$requests[[ri]]
       res <- freq_one_request(db, wt, rq, sp)
       for (ti in seq_along(res$tables)) {
-        if (inherits(res$tables[[ti]], "sasonr_ods_table")) {
-          attr(res$tables[[ti]], "path") <- paste0(
-            "Freq.",
-            if (!is.null(sp$by)) paste0("ByGroup", gi, "."),
-            "Table",
-            ri,
-            ".",
-            attr(res$tables[[ti]], "name", exact = TRUE)
+        if (ods_table_is(res$tables[[ti]])) {
+          res$tables[[ti]] <- ods_table_set(
+            res$tables[[ti]],
+            "path",
+            paste0(
+              "Freq.",
+              if (!is.null(sp$by)) paste0("ByGroup", gi, "."),
+              "Table",
+              ri,
+              ".",
+              ods_table_get(res$tables[[ti]], "name")
+            )
           )
         }
       }
@@ -1368,16 +1372,16 @@ freq_compute <- function(df, sp) {
     }
     if (sp$print) {
       tables[[gi]] <- lapply(pieces, function(pc) {
-        if (!inherits(pc, "sasonr_ods_table")) {
+        if (!ods_table_is(pc)) {
           tl <- freq_table_lines(as.character(pc), gi, by)
-          attr(tl, "decor") <- isTRUE(attr(pc, "decor", exact = TRUE))
-          if (!attr(tl, "decor") && length(pc) > 0L) {
+          tl <- ods_table_set(tl, "decor", isTRUE(ods_table_get(pc, "decor")))
+          if (!ods_table_get(tl, "decor") && length(pc) > 0L) {
             lines_marked <<- TRUE
           }
           return(tl)
         }
-        attr(pc, "by") <- by
-        attr(pc, "freq_group") <- gi
+        pc <- ods_table_set(pc, "by", by)
+        pc <- ods_table_set(pc, "freq_group", gi)
         pc
       })
     }
@@ -1439,14 +1443,14 @@ freq_nlevels_table <- function(db, sp) {
     abort_unsupported("NLEVELS with missing levels (Missing Levels columns)")
   }
   disp <- vapply(vars, function(v) sp$info[[v]]$disp, "")
-  new_sasonr_ods_table(
+  sas_ods_table(
     tibble::tibble(TableVar = unname(disp), NLevels = unname(as.numeric(nl))),
     name = "NLevels",
     label = "Number of Variable Levels",
     path = "Freq.NLevels",
-    proc = "Freq",
-    template = "base.freq.nlevels",
-    cols = ods_cols(
+    context = sas_ods_context(proc = "Freq"),
+    kind = "base.freq.nlevels",
+    cols = sas_ods_cols(
       c("TableVar", "NLevels"),
       label = c("Variable", "Levels"),
       role = c("label", "stat")
@@ -1455,13 +1459,14 @@ freq_nlevels_table <- function(db, sp) {
 }
 
 freq_nlevels_listing <- function(tb) {
-  w <- max(8L, nchar(tb$TableVar))
+  df <- ods_table_data(tb)
+  w <- max(8L, nchar(df$TableVar))
   c(
     "Number of Variable Levels",
     "",
     paste0(formatC("Variable", width = -w), "      Levels"),
     strrep("-", w + 12L),
-    paste0(formatC(tb$TableVar, width = -w), formatC(sprintf("%.0f", tb$NLevels), width = 12L)),
+    paste0(formatC(df$TableVar, width = -w), formatC(sprintf("%.0f", df$NLevels), width = 12L)),
     ""
   )
 }
@@ -1786,14 +1791,14 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
     !show_cum || isTRUE(o$nofreq),
     !show_cum || !show_pct
   )
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     x,
     name = "OneWayFreqs",
     label = "One-Way Frequencies",
     path = paste0("Freq.Table1.OneWayFreqs"),
-    proc = "Freq",
-    template = "base.freq.oneway",
-    cols = ods_cols(
+    context = sas_ods_context(proc = "Freq"),
+    kind = "base.freq.oneway",
+    cols = sas_ods_cols(
       names(x),
       label = c(i$disp, names(x)[-1]),
       hidden = hidden,
@@ -1801,13 +1806,17 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
       role = c("class", rep("stat", ncol(x) - 1L))
     )
   )
-  attr(tb, "freq") <- list(
-    disp = i$disp,
-    char = i$char,
-    right = proc_right_align(i),
-    text = l$text,
-    test = test$kind,
-    nmiss = nmiss
+  tb <- ods_table_set(
+    tb,
+    "freq",
+    list(
+      disp = i$disp,
+      char = i$char,
+      right = proc_right_align(i),
+      text = l$text,
+      test = test$kind,
+      nmiss = nmiss
+    )
   )
   # OUT= (missing levels keep their count with a missing PERCENT)
   od <- list()
@@ -1825,8 +1834,9 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
 
 # Listing of a OneWayFreqs table (template base.freq.oneway).
 freq_oneway_listing <- function(tb) {
-  a <- attr(tb, "freq", exact = TRUE)
-  cols <- attr(tb, "cols", exact = TRUE)
+  df <- ods_table_data(tb)
+  a <- ods_table_get(tb, "freq")
+  cols <- ods_table_get(tb, "cols")
   shown <- function(nm) nm %in% cols$name[!cols$hidden]
   i <- list(disp = a$disp, char = a$char)
   o <- list(nofreq = !shown("Frequency"))
@@ -1835,14 +1845,14 @@ freq_oneway_listing <- function(tb) {
   test <- if (!is.null(a$test)) {
     list(
       kind = a$test,
-      values = if (identical(a$test, "f")) tb$TestFrequency else tb$TestPercent / 100
+      values = if (identical(a$test, "f")) df$TestFrequency else df$TestPercent / 100
     )
   }
-  cnt <- tb$Frequency
-  pct <- tb$Percent
-  cum <- tb$CumFrequency
-  cpct <- tb$CumPercent
-  n <- nrow(tb)
+  cnt <- df$Frequency
+  pct <- df$Percent
+  cum <- df$CumFrequency
+  cpct <- df$CumPercent
+  n <- nrow(df)
   nmiss <- a$nmiss
   vals <- a$text
   # numbers right-aligned unless a user-defined format makes them labels
@@ -2065,14 +2075,14 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     col = "ColPercent"
   )
   hidden <- c(FALSE, FALSE, TRUE, !show[names(stat_cols)])
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     x,
     name = "CrossTabFreqs",
     label = "Cross-Tabular Freq Table",
     path = "Freq.Table1.CrossTabFreqs",
-    proc = "Freq",
-    template = "base.freq.crosstab",
-    cols = ods_cols(
+    context = sas_ods_context(proc = "Freq"),
+    kind = "base.freq.crosstab",
+    cols = sas_ods_cols(
       names(x),
       label = c(ri$disp, ci$disp, "_TYPE_", stat_cols),
       hidden = unname(hidden),
@@ -2090,17 +2100,21 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     chv <- substr(chr_rtrim(sas_fmt_apply(lc$values, ci$fmt)), 1L, C)
     chv[is.na(chv)] <- lc$text[is.na(chv)]
   }
-  attr(tb, "freq") <- list(
-    ri = ri,
-    ci = ci,
-    rtext = lr$text,
-    ctext = lc$text,
-    chead = chv,
-    title = title,
-    stratum = stratum,
-    nmiss = nmiss,
-    nr = nr,
-    nc = nc
+  tb <- ods_table_set(
+    tb,
+    "freq",
+    list(
+      ri = ri,
+      ci = ci,
+      rtext = lr$text,
+      ctext = lc$text,
+      chead = chv,
+      title = title,
+      stratum = stratum,
+      nmiss = nmiss,
+      nr = nr,
+      nc = nc
+    )
   )
   R <- max(c(9L, nchar(all_labels_freq[names(show)[show]]), nchar(lr$text) + 1L))
   if (R + 1L + (C + 1L) * nc + 7L > 132L) {
@@ -2137,8 +2151,9 @@ all_labels_freq <- c(
 
 # Listing of a CrossTabFreqs table (template base.freq.crosstab).
 freq_crosstab_listing <- function(tb) {
-  a <- attr(tb, "freq", exact = TRUE)
-  cols <- attr(tb, "cols", exact = TRUE)
+  df <- ods_table_data(tb)
+  a <- ods_table_get(tb, "freq")
+  cols <- ods_table_get(tb, "cols")
   stat_cols <- c(
     freq = "Frequency",
     expected = "Expected",
@@ -2156,7 +2171,7 @@ freq_crosstab_listing <- function(tb) {
   nc <- a$nc
   rvals <- a$rtext
   cvals <- a$ctext
-  type <- tb[["_TYPE_"]]
+  type <- df[["_TYPE_"]]
   # the value of statistic s in the cell (r, cc); r or cc NA for a total
   at <- function(r, cc, s) {
     i <- if (!is.na(r) && !is.na(cc)) {
@@ -2166,7 +2181,7 @@ freq_crosstab_listing <- function(tb) {
     } else {
       nr * (nc + 1L) + (if (is.na(cc)) nc + 1L else cc)
     }
-    tb[[stat_cols[[s]]]][i]
+    df[[stat_cols[[s]]]][i]
   }
   # a row value is written in pieces of 16 characters: the row
   # label column is at most 17 wide for the values
@@ -2305,14 +2320,14 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
     fmt$CumPercent <- list(text = freq_pct_v(x$CumPercent))
     show_pct <- !isTRUE(o$nopercent)
     show_cum <- !isTRUE(o$nocum)
-    tb <- new_sasonr_ods_table(
+    tb <- sas_ods_table(
       x,
       name = "List",
       label = "LIST Frequencies",
       path = "Freq.Table1.List",
-      proc = "Freq",
-      template = "base.freq.list",
-      cols = ods_cols(
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.list",
+      cols = sas_ods_cols(
         names(x),
         label = c(vapply(vars, function(v) info[[v]]$disp, ""), names(x)[-seq_len(k)]),
         hidden = c(rep(FALSE, k + 1L), !show_pct, !show_cum, !show_cum || !show_pct),
@@ -2320,12 +2335,16 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
         role = c(rep("class", k), rep("stat", 4L))
       )
     )
-    attr(tb, "freq") <- list(
-      k = k,
-      disp = vapply(vars, function(v) info[[v]]$disp, ""),
-      right = vapply(vars, function(v) !info[[v]]$char, TRUE),
-      text = lapply(seq_len(k), function(j) lv[[j]]$text[cmb[, j]]),
-      nmiss = nmiss
+    tb <- ods_table_set(
+      tb,
+      "freq",
+      list(
+        k = k,
+        disp = vapply(vars, function(v) info[[v]]$disp, ""),
+        right = vapply(vars, function(v) !info[[v]]$char, TRUE),
+        text = lapply(seq_len(k), function(j) lv[[j]]$text[cmb[, j]]),
+        nmiss = nmiss
+      )
     )
     pieces <- list(tb)
   } else {
@@ -2411,17 +2430,21 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
         # HTML document a title block before the table)
         first <- TRUE
         sseg <- lapply(sseg, function(x) {
-          if (inherits(x, "sasonr_ods_table") && first) {
-            attr(x, "heading") <- c(
-              paste(
-                "Statistics for Table",
-                ti,
-                "of",
-                info[[vars[k - 1L]]]$disp,
-                "by",
-                info[[vars[k]]]$disp
-              ),
-              paste("Controlling for", ctl)
+          if (ods_table_is(x) && first) {
+            x <- ods_table_set(
+              x,
+              "heading",
+              c(
+                paste(
+                  "Statistics for Table",
+                  ti,
+                  "of",
+                  info[[vars[k - 1L]]]$disp,
+                  "by",
+                  info[[vars[k]]]$disp
+                ),
+                paste("Controlling for", ctl)
+              )
             )
             first <<- FALSE
           }
@@ -2454,8 +2477,9 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
 # Listing of a List table (template base.freq.list): the LIST layout of an
 # n-way (or two-way) request.
 freq_list_listing <- function(tb) {
-  a <- attr(tb, "freq", exact = TRUE)
-  cols <- attr(tb, "cols", exact = TRUE)
+  df <- ods_table_data(tb)
+  a <- ods_table_get(tb, "freq")
+  cols <- ods_table_get(tb, "cols")
   k <- a$k
   texts <- a$text
   Ws <- vapply(seq_len(k), function(j) max(c(nchar(a$disp[j]), nchar(texts[[j]]))), 1L)
@@ -2480,22 +2504,22 @@ freq_list_listing <- function(tb) {
     )
   )
   width <- W + sum(c(13L, 12L, 14L, 14L)[shown_cols])
-  n <- nrow(tb)
+  n <- nrow(df)
   body <- character()
   if (n > 0L) {
     # the body, one column at a time, pasted once
     rows <- seq_len(n)
     body_cols <- list(
       do.call(paste, c(lapply(seq_len(k), function(j) padj(texts[[j]][rows], j)), sep = "    ")),
-      paste0(formatC(freq_num_v(tb$Frequency[rows]), width = 12L), " ")
+      paste0(formatC(freq_num_v(df$Frequency[rows]), width = 12L), " ")
     )
     if (show_pct) {
-      body_cols$pct <- paste0(formatC(freq_pct_v(tb$Percent[rows]), width = 11L), " ")
+      body_cols$pct <- paste0(formatC(freq_pct_v(df$Percent[rows]), width = 11L), " ")
     }
     if (show_cum) {
-      body_cols$cum_freq <- paste0(formatC(freq_num_v(tb$CumFrequency[rows]), width = 13L), " ")
+      body_cols$cum_freq <- paste0(formatC(freq_num_v(df$CumFrequency[rows]), width = 13L), " ")
       if (show_pct) {
-        body_cols$cum_pct <- paste0(formatC(freq_pct_v(tb$CumPercent[rows]), width = 12L), "  ")
+        body_cols$cum_pct <- paste0(formatC(freq_pct_v(df$CumPercent[rows]), width = 12L), "  ")
       }
     }
     body <- chr_rtrim(do.call(paste0, unname(body_cols)))
@@ -3740,14 +3764,14 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
 # table; the other two add no lines.
 freq_binomial_tables <- function(st, info) {
   tab <- function(x, name, label, role) {
-    new_sasonr_ods_table(
+    sas_ods_table(
       x,
       name = name,
       label = label,
       path = paste0("Freq.Table1.", name),
-      proc = "Freq",
-      template = "base.freq.binomial",
-      cols = ods_cols(names(x), role = role)
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.binomial",
+      cols = sas_ods_cols(names(x), role = role)
     )
   }
   b1 <- tab(
@@ -3760,7 +3784,7 @@ freq_binomial_tables <- function(st, info) {
     "Binomial Proportion",
     c("label", "label", "stat")
   )
-  attr(b1, "lines") <- freq_binomial_listing(st, info)
+  b1 <- ods_table_set(b1, "lines", freq_binomial_listing(st, info))
   # the limit types the listing shows: Wald and exact by default, the CL= list otherwise
   cl <- st$bin_cl
   types <- if (is.null(cl)) {
@@ -3808,24 +3832,36 @@ freq_binomial_tables <- function(st, info) {
     c("label", "label", "stat")
   )
   conf <- paste0(format((1 - st$alpha) * 100, trim = TRUE, scientific = FALSE), "%")
-  attr(b1, "freq") <- list(
-    level = conf,
-    var = info[[st$bin_var]]$disp %||% st$bin_var,
-    value = st$bin_level,
-    default_cl = is.null(st$bin_cl),
-    wald = if (isTRUE(st$correct)) st$cl$wald_corrected else st$cl$wald,
-    exact = st$cl$exact
+  b1 <- ods_table_set(
+    b1,
+    "freq",
+    list(
+      level = conf,
+      var = info[[st$bin_var]]$disp %||% st$bin_var,
+      value = st$bin_level,
+      default_cl = is.null(st$bin_cl),
+      wald = if (isTRUE(st$correct)) st$cl$wald_corrected else st$cl$wald,
+      exact = st$cl$exact
+    )
   )
-  attr(b2, "freq") <- list(level = conf, prop = st$bin, default_cl = is.null(st$bin_cl))
-  attr(b3, "freq") <- list(
-    p0 = st$p0,
-    p0_text = freq_num(st$p0),
-    exact = isTRUE(st$bin_exact),
-    corrected = use_c,
-    default_cl = is.null(st$bin_cl)
+  b2 <- ods_table_set(
+    b2,
+    "freq",
+    list(level = conf, prop = st$bin, default_cl = is.null(st$bin_cl))
   )
-  attr(b2, "lines") <- character()
-  attr(b3, "lines") <- character()
+  b3 <- ods_table_set(
+    b3,
+    "freq",
+    list(
+      p0 = st$p0,
+      p0_text = freq_num(st$p0),
+      exact = isTRUE(st$bin_exact),
+      corrected = use_c,
+      default_cl = is.null(st$bin_cl)
+    )
+  )
+  b2 <- ods_table_set(b2, "lines", character())
+  b3 <- ods_table_set(b3, "lines", character())
   list(b1, b2, b3)
 }
 
@@ -3994,14 +4030,14 @@ freq_cmh_summary <- function(st, vars, info, o) {
   cold <- info[[vars[k]]]$disp
   strata_disp <- vapply(vars[seq_len(k - 2L)], function(v) info[[v]]$disp, "")
   tab <- function(x, name, label, tpl, role) {
-    new_sasonr_ods_table(
+    sas_ods_table(
       x,
       name = name,
       label = label,
       path = paste0("Freq.Table1.", name),
-      proc = "Freq",
-      template = tpl,
-      cols = ods_cols(names(x), role = role)
+      context = sas_ods_context(proc = "Freq"),
+      kind = tpl,
+      cols = sas_ods_cols(names(x), role = role)
     )
   }
   ns <- 1L
@@ -4028,8 +4064,8 @@ freq_cmh_summary <- function(st, vars, info, o) {
     "base.freq.cmh",
     c("label", "label", "stat", "stat", "stat")
   )
-  attr(cmt, "scores") <- scores_txt
-  attr(cmt, "freq") <- list(scores = scores_txt)
+  cmt <- ods_table_set(cmt, "scores", scores_txt)
+  cmt <- ods_table_set(cmt, "freq", list(scores = scores_txt))
   segs[[ns <- ns + 1L]] <- cmt
   cc <- st$cmh_common
   if (!is.null(cc)) {
@@ -4051,7 +4087,7 @@ freq_cmh_summary <- function(st, vars, info, o) {
       "base.freq.commonrr",
       c("label", "label", "stat", "stat", "stat")
     )
-    attr(rt, "freq") <- list(level = zlab)
+    rt <- ods_table_set(rt, "freq", list(level = zlab))
     segs[[ns <- ns + 1L]] <- rt
     if (!is.null(cc$bd)) {
       bd <- tibble::tibble(
@@ -4093,12 +4129,13 @@ freq_heads <- new.env(parent = emptyenv())
 
 # Listings of the multiway CMH summary tables.
 freq_cmh_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
   pv <- function(v) if (is.na(v)) "." else trimws(fmt_pvalue(v, 6L, 4L))
   # the heading centred over the table, with it one centring unit
   h <- paste0(
     "Cochran-Mantel-Haenszel Statistics (Based on ",
-    attr(tb, "scores", exact = TRUE) %||% "Table Scores",
+    ods_table_get(tb, "scores") %||% "Table Scores",
     ")"
   )
   c(
@@ -4106,15 +4143,15 @@ freq_cmh_listing <- function(tb) {
     "Statistic    Alternative Hypothesis    DF       Value      Prob",
     strrep("-", 63),
     vapply(
-      seq_len(nrow(tb)),
+      seq_len(nrow(df)),
       function(i) {
         paste0(
-          formatC(as.character(tb$Statistic[i]), width = 5L),
+          formatC(as.character(df$Statistic[i]), width = 5L),
           "        ",
-          formatC(tb$AltHyp[i], width = -22L),
-          formatC(sprintf("%.0f", tb$DF[i]), width = 6L),
-          formatC(f4(tb$Value[i]), width = 12L),
-          formatC(pv(tb$Prob[i]), width = 10L)
+          formatC(df$AltHyp[i], width = -22L),
+          formatC(sprintf("%.0f", df$DF[i]), width = 6L),
+          formatC(f4(df$Value[i]), width = 12L),
+          formatC(pv(df$Prob[i]), width = 10L)
         )
       },
       ""
@@ -4122,8 +4159,9 @@ freq_cmh_listing <- function(tb) {
   )
 }
 freq_commonrr_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
-  lvl <- attr(tb, "freq", exact = TRUE)$level
+  lvl <- ods_table_get(tb, "freq")$level
   # the heading centred over the table, with it one centring unit
   c(
     "",
@@ -4135,17 +4173,17 @@ freq_commonrr_listing <- function(tb) {
     ),
     strrep("-", 85),
     vapply(
-      seq_len(nrow(tb)),
+      seq_len(nrow(df)),
       function(i) {
         paste0(
           formatC(
-            if (identical(tb$Method[i], "Mantel-Haenszel")) tb$Statistic[i] else "",
+            if (identical(df$Method[i], "Mantel-Haenszel")) df$Statistic[i] else "",
             width = -28L
           ),
-          formatC(tb$Method[i], width = -15L),
-          formatC(f4(tb$Value[i]), width = 14L),
-          formatC(f4(tb$LowerCL[i]), width = 14L),
-          formatC(f4(tb$UpperCL[i]), width = 14L)
+          formatC(df$Method[i], width = -15L),
+          formatC(f4(df$Value[i]), width = 14L),
+          formatC(f4(df$LowerCL[i]), width = 14L),
+          formatC(f4(df$UpperCL[i]), width = 14L)
         )
       },
       ""
@@ -4153,6 +4191,7 @@ freq_commonrr_listing <- function(tb) {
   )
 }
 freq_breslow_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
   pv <- function(v) if (is.na(v)) "." else trimws(fmt_pvalue(v, 6L, 4L))
   c(
@@ -4160,9 +4199,9 @@ freq_breslow_listing <- function(tb) {
     freq_pad_over("Breslow-Day Test for", 26L),
     "Homogeneity of Odds Ratios",
     strrep("-", 26),
-    paste0(formatC("Chi-Square", width = -10L), formatC(f4(tb$Value[1]), width = 16L)),
-    paste0(formatC("DF", width = -10L), formatC(sprintf("%.0f", tb$Value[2]), width = 16L)),
-    paste0(formatC("Pr > ChiSq", width = -10L), formatC(pv(tb$Value[3]), width = 16L))
+    paste0(formatC("Chi-Square", width = -10L), formatC(f4(df$Value[1]), width = 16L)),
+    paste0(formatC("DF", width = -10L), formatC(sprintf("%.0f", df$Value[2]), width = 16L)),
+    paste0(formatC("Pr > ChiSq", width = -10L), formatC(pv(df$Value[3]), width = 16L))
   )
 }
 
@@ -4251,7 +4290,7 @@ freq_stats_listing <- function(
       ""
     )
     flush(decor = TRUE)
-    push(new_sasonr_ods_table(
+    push(sas_ods_table(
       tibble::tibble(
         Name = c("_PCHI_", "DF_PCHI", "P_PCHI"),
         Label = c("Chi-Square", "DF", "Pr > ChiSq"),
@@ -4260,11 +4299,15 @@ freq_stats_listing <- function(
       name = "OneWayChiSq",
       label = "One-Way Chi-Square Test",
       path = "Freq.Table1.OneWayChiSq",
-      proc = "Freq",
-      template = "base.freq.onewaychisq",
-      cols = ods_cols(c("Name", "Label", "Value"), role = c("label", "label", "stat"))
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.onewaychisq",
+      cols = sas_ods_cols(c("Name", "Label", "Value"), role = c("label", "label", "stat"))
     ))
-    attr(segs[[length(segs)]], "freq") <- list(test = test_line, small = isTRUE(st$oneway_small))
+    segs[[length(segs)]] <- ods_table_set(
+      segs[[length(segs)]],
+      "freq",
+      list(test = test_line, small = isTRUE(st$oneway_small))
+    )
     emit(
       if (isTRUE(st$oneway_small)) {
         c(
@@ -4323,23 +4366,27 @@ freq_stats_listing <- function(
     )
     emit(hdr, "")
     flush(decor = TRUE)
-    push(new_sasonr_ods_table(
+    push(sas_ods_table(
       chi,
       name = "ChiSq",
       label = "Chi-Square Tests",
       path = "Freq.Table1.ChiSq",
-      proc = "Freq",
-      template = "base.freq.chisq",
-      cols = ods_cols(names(chi), role = c("label", "stat", "stat", "stat"))
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.chisq",
+      cols = sas_ods_cols(names(chi), role = c("label", "stat", "stat", "stat"))
     ))
     did <- TRUE
     if (isTRUE(st$small > 0) && !isTRUE(o$nowarn)) {
       # (the HTML footer breaks the line where the listing does; the HTML
       # destination keeps a blank before the continuation)
-      attr(segs[[length(segs)]], "freq") <- list(
-        warning = sprintf(
-          "WARNING: %.0f%% of the cells have expected counts less\n than 5. Chi-Square may not be a valid test.",
-          st$small * 100
+      segs[[length(segs)]] <- ods_table_set(
+        segs[[length(segs)]],
+        "freq",
+        list(
+          warning = sprintf(
+            "WARNING: %.0f%% of the cells have expected counts less\n than 5. Chi-Square may not be a valid test.",
+            st$small * 100
+          )
         )
       )
       emit(
@@ -4402,14 +4449,14 @@ freq_stats_listing <- function(
     fmt <- vector("list", ncol(fx))
     names(fmt) <- names(fx)
     fmt$Value <- list(text = ifelse(fx$Name == "FISHER_F", freq_num_v(fx$Value), NA_character_))
-    push(new_sasonr_ods_table(
+    push(sas_ods_table(
       fx,
       name = "FishersExact",
       label = "Fisher's Exact Test",
       path = "Freq.Table1.FishersExact",
-      proc = "Freq",
-      template = "base.freq.fisher",
-      cols = ods_cols(names(fx), format = unname(fmt), role = c("label", "label", "stat"))
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.fisher",
+      cols = sas_ods_cols(names(fx), format = unname(fmt), role = c("label", "label", "stat"))
     ))
     if (!more) {
       emit(freq_sample_size(st))
@@ -4511,12 +4558,13 @@ freq_lines_seg <- function(lines, decor = FALSE) structure(lines, decor = decor)
 # mode fails loud until the full-precision values are supported;
 # options(sasonr.strict = FALSE) opts out.
 freq_table_gate_stat <- function(tb) {
-  if (!identical(attr(tb, "proc", exact = TRUE), "Freq")) {
+  df <- ods_table_data(tb)
+  if (!identical(ods_table_get(tb, "proc"), "Freq")) {
     return(NULL)
   }
-  nm <- attr(tb, "name", exact = TRUE) %||% ""
-  cols <- attr(tb, "cols", exact = TRUE)
-  shown <- if (is.null(cols)) names(tb) else cols$name[!cols$hidden]
+  nm <- ods_table_get(tb, "name") %||% ""
+  cols <- ods_table_get(tb, "cols")
+  shown <- if (is.null(cols)) names(df) else cols$name[!cols$hidden]
   if (nm %in% c("OneWayFreqs", "CrossTabFreqs", "List", "NLevels", "Freq")) {
     # the cell statistics of the crosstab and the test percentages of a
     # one-way table are computed values
@@ -4564,7 +4612,7 @@ freq_ods_strict <- function(tables) {
   if (!all(ok)) {
     attr(out, "sasonr_left_out") <- vapply(
       tables[!ok],
-      function(tb) attr(tb, "name", exact = TRUE) %||% "",
+      function(tb) ods_table_get(tb, "name") %||% "",
       ""
     )
   }
@@ -4581,11 +4629,11 @@ freq_tables_gate <- function(tables) {
 
 # The listing lines of a segment of the statistics output.
 freq_seg_lines <- function(seg) {
-  if (!inherits(seg, "sasonr_ods_table")) {
+  if (!ods_table_is(seg)) {
     return(as.character(seg))
   }
   switch(
-    attr(seg, "template", exact = TRUE),
+    ods_table_get(seg, "template"),
     base.freq.chisq = freq_chisq_listing(seg),
     base.freq.fisher = freq_fisher_listing(seg),
     base.freq.cmh = freq_cmh_listing(seg),
@@ -4595,29 +4643,30 @@ freq_seg_lines <- function(seg) {
     base.freq.relriskcl = freq_relrisk_listing(seg),
     base.freq.riskdiff = ,
     base.freq.riskdiffcl = freq_riskdiff_listing(seg),
-    base.freq.binomial = attr(seg, "lines", exact = TRUE),
+    base.freq.binomial = ods_table_get(seg, "lines"),
     base.freq.onewaychisq = freq_onewaychisq_listing(seg)
   )
 }
 
 # Listing of a ChiSq table: the tests with DF and Prob, then the measures.
 freq_chisq_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
   pv <- function(v) trimws(fmt_pvalue(v, 6L, 4L))
   body <- vapply(
-    seq_len(nrow(tb)),
+    seq_len(nrow(df)),
     function(i) {
-      if (is.na(tb$DF[i])) {
+      if (is.na(df$DF[i])) {
         return(paste0(
-          formatC(tb$Statistic[i], width = -32L),
-          formatC(f4(tb$Value[i]), width = 12L)
+          formatC(df$Statistic[i], width = -32L),
+          formatC(f4(df$Value[i]), width = 12L)
         ))
       }
       paste0(
-        formatC(tb$Statistic[i], width = -27L),
-        formatC(sprintf("%.0f", tb$DF[i]), width = 5L),
-        formatC(f4(tb$Value[i]), width = 12L),
-        formatC(pv(tb$Prob[i]), width = 10L)
+        formatC(df$Statistic[i], width = -27L),
+        formatC(sprintf("%.0f", df$DF[i]), width = 5L),
+        formatC(f4(df$Value[i]), width = 12L),
+        formatC(pv(df$Prob[i]), width = 10L)
       )
     },
     ""
@@ -4632,12 +4681,13 @@ freq_chisq_listing <- function(tb) {
 
 # Listing of a OneWayChiSq table.
 freq_onewaychisq_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
   pv <- function(v) trimws(fmt_pvalue(v, 6L, 4L))
   c(
-    paste0("Chi-Square", formatC(f4(tb$Value[1]), width = 10L)),
-    paste0("DF", formatC(sprintf("%.0f", tb$Value[2]), width = 18L)),
-    paste0("Pr > ChiSq", formatC(pv(tb$Value[3]), width = 10L)),
+    paste0("Chi-Square", formatC(f4(df$Value[1]), width = 10L)),
+    paste0("DF", formatC(sprintf("%.0f", df$Value[2]), width = 18L)),
+    paste0("Pr > ChiSq", formatC(pv(df$Value[3]), width = 10L)),
     ""
   )
 }
@@ -4645,17 +4695,18 @@ freq_onewaychisq_listing <- function(tb) {
 # Listing of a FishersExact table (2x2: one-sided and two-sided; larger
 # tables: the table probability and Pr <= P).
 freq_fisher_listing <- function(tb) {
+  df <- ods_table_data(tb)
   pv <- function(v) trimws(fmt_pvalue(v, 6L, 4L))
   line <- function(i) {
     paste0(
-      formatC(tb$Label[i], width = -26L),
+      formatC(df$Label[i], width = -26L),
       formatC(
-        if (identical(tb$Name[i], "FISHER_F")) freq_num(tb$Value[i]) else pv(tb$Value[i]),
+        if (identical(df$Name[i], "FISHER_F")) freq_num(df$Value[i]) else pv(df$Value[i]),
         width = 8L
       )
     )
   }
-  rows <- if (nrow(tb) == 5L) {
+  rows <- if (nrow(df) == 5L) {
     c(line(1), line(2), line(3), "", line(4), line(5))
   } else {
     c(line(1), line(2))
@@ -4697,16 +4748,20 @@ freq_riskdiff_tables <- function(st) {
       )
     )
     has_cl <- j == rd$column && !is.null(st$rd_cl)
-    tb <- new_sasonr_ods_table(
+    tb <- sas_ods_table(
       x,
       name = paste0("RiskDiffCol", j),
       label = paste0("Column ", j, " Risk Estimates"),
       path = paste0("Freq.Table1.RiskDiffCol", j),
-      proc = "Freq",
-      template = "base.freq.riskdiff",
-      cols = ods_cols(names(x), role = c("label", rep("stat", 6L)))
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.riskdiff",
+      cols = sas_ods_cols(names(x), role = c("label", rep("stat", 6L)))
     )
-    attr(tb, "freq") <- list(level = zlab, column = j, exact = isTRUE(rd$exact), has_cl = has_cl)
+    tb <- ods_table_set(
+      tb,
+      "freq",
+      list(level = zlab, column = j, exact = isTRUE(rd$exact), has_cl = has_cl)
+    )
     out[[no <- no + 1L]] <- tb
     if (has_cl) {
       types <- st$rd_cl$types
@@ -4716,19 +4771,23 @@ freq_riskdiff_tables <- function(st) {
         LowerCL = vapply(types, function(t) st$rd_cl$vals[[t]][1], 0, USE.NAMES = FALSE),
         UpperCL = vapply(types, function(t) st$rd_cl$vals[[t]][2], 0, USE.NAMES = FALSE)
       )
-      ct <- new_sasonr_ods_table(
+      ct <- sas_ods_table(
         cl,
         name = "PdiffCLs",
         label = "Confidence Limits for the Risk Difference",
         path = "Freq.Table1.PdiffCLs",
-        proc = "Freq",
-        template = "base.freq.riskdiffcl",
-        cols = ods_cols(names(cl), role = c("label", "stat", "stat"))
+        context = sas_ods_context(proc = "Freq"),
+        kind = "base.freq.riskdiffcl",
+        cols = sas_ods_cols(names(cl), role = c("label", "stat", "stat"))
       )
-      attr(ct, "freq") <- list(
-        level = zlab,
-        diff = cp$diff,
-        column = paste0("Column ", j, " (", rd$col_disp, " = ", rd$col_text[j], ")")
+      ct <- ods_table_set(
+        ct,
+        "freq",
+        list(
+          level = zlab,
+          diff = cp$diff,
+          column = paste0("Column ", j, " (", rd$col_disp, " = ", rd$col_text[j], ")")
+        )
       )
       out[[no <- no + 1L]] <- ct
     }
@@ -4738,18 +4797,19 @@ freq_riskdiff_tables <- function(st) {
 
 # Listing of a RiskDiffCol table (and of the PdiffCLs table after it).
 freq_riskdiff_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
-  a <- attr(tb, "freq", exact = TRUE)
-  if (identical(attr(tb, "template", exact = TRUE), "base.freq.riskdiffcl")) {
+  a <- ods_table_get(tb, "freq")
+  if (identical(ods_table_get(tb, "template"), "base.freq.riskdiffcl")) {
     return(c(
       "",
       freq_cl_listing(
         "Confidence Limits for the Risk Difference",
         paste("Risk Difference =", f4(a$diff)),
         a$level,
-        tb$Type,
-        vapply(tb$LowerCL, f4, ""),
-        vapply(tb$UpperCL, f4, ""),
+        df$Type,
+        vapply(df$LowerCL, f4, ""),
+        vapply(df$UpperCL, f4, ""),
         a$column
       )
     ))
@@ -4762,12 +4822,12 @@ freq_riskdiff_listing <- function(tb) {
       paste(
         vapply(
           c(
-            tb$Risk[i],
-            tb$ASE[i],
-            tb$LowerCL[i],
-            tb$UpperCL[i],
-            tb$ExactLowerCL[i],
-            tb$ExactUpperCL[i]
+            df$Risk[i],
+            df$ASE[i],
+            df$LowerCL[i],
+            df$UpperCL[i],
+            df$ExactLowerCL[i],
+            df$ExactUpperCL[i]
           )[seq_len(k)],
           num,
           ""
@@ -4788,9 +4848,9 @@ freq_riskdiff_listing <- function(tb) {
     )),
     "                  Risk        ASE     Confidence Limits     Confidence Limits",
     strrep("-", 77),
-    row(tb$Row[1], 1L, 6L),
-    row(tb$Row[2], 2L, 6L),
-    row(tb$Row[3], 3L, 6L),
+    row(df$Row[1], 1L, 6L),
+    row(df$Row[2], 2L, 6L),
+    row(df$Row[3], 3L, 6L),
     "",
     row("Difference", 4L, if (a$exact) 6L else 4L),
     "",
@@ -4835,16 +4895,16 @@ freq_relrisk_table <- function(st) {
       UpperCL = c(rel$or_ci[2], rel$rr1_ci[2], rel$rr2_ci[2])
     )
     x <- x[!is.na(x$Value), ]
-    tb <- new_sasonr_ods_table(
+    tb <- sas_ods_table(
       x,
       name = "RelativeRisks",
       label = "Estimates of the Relative Risk",
       path = "Freq.Table1.RelativeRisks",
-      proc = "Freq",
-      template = "base.freq.relrisk",
-      cols = ods_cols(names(x), role = c("label", "stat", "stat", "stat"))
+      context = sas_ods_context(proc = "Freq"),
+      kind = "base.freq.relrisk",
+      cols = sas_ods_cols(names(x), role = c("label", "stat", "stat", "stat"))
     )
-    attr(tb, "freq") <- list(level = zlab)
+    tb <- ods_table_set(tb, "freq", list(level = zlab))
     return(tb)
   }
   labs <- c(exact = "Exact (Score)", score = "Score", wald = "Wald")
@@ -4855,35 +4915,48 @@ freq_relrisk_table <- function(st) {
     LowerCL = vapply(types, function(t) rel$cl_vals[[t]][1], 0, USE.NAMES = FALSE),
     UpperCL = vapply(types, function(t) rel$cl_vals[[t]][2], 0, USE.NAMES = FALSE)
   )
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     x,
     name = "RelRiskCL",
     label = "Confidence Limits for the Relative Risk",
     path = "Freq.Table1.RelRiskCL",
-    proc = "Freq",
-    template = "base.freq.relriskcl",
-    cols = ods_cols(names(x), role = c("label", "stat", "stat"))
+    context = sas_ods_context(proc = "Freq"),
+    kind = "base.freq.relriskcl",
+    cols = sas_ods_cols(names(x), role = c("label", "stat", "stat"))
   )
-  attr(tb, "freq") <- list(
-    level = zlab,
-    rr = rel$rr,
-    column = paste0("Column ", rel$column, " (", rel$col_disp, " = ", rel$col_text[rel$column], ")")
+  tb <- ods_table_set(
+    tb,
+    "freq",
+    list(
+      level = zlab,
+      rr = rel$rr,
+      column = paste0(
+        "Column ",
+        rel$column,
+        " (",
+        rel$col_disp,
+        " = ",
+        rel$col_text[rel$column],
+        ")"
+      )
+    )
   )
   tb
 }
 
 freq_relrisk_listing <- function(tb) {
+  df <- ods_table_data(tb)
   f4 <- function(v) if (is.na(v)) "." else display_fixed(v, 4L)
-  a <- attr(tb, "freq", exact = TRUE)
-  if (identical(attr(tb, "template", exact = TRUE), "base.freq.relrisk")) {
+  a <- ods_table_get(tb, "freq")
+  if (identical(ods_table_get(tb, "template"), "base.freq.relrisk")) {
     rows <- vapply(
-      seq_len(nrow(tb)),
+      seq_len(nrow(df)),
       function(i) {
         paste0(
-          formatC(tb$Statistic[i], width = -28L),
-          formatC(f4(tb$Value[i]), width = 10L),
-          formatC(f4(tb$LowerCL[i]), width = 14L),
-          formatC(f4(tb$UpperCL[i]), width = 14L)
+          formatC(df$Statistic[i], width = -28L),
+          formatC(f4(df$Value[i]), width = 10L),
+          formatC(f4(df$LowerCL[i]), width = 14L),
+          formatC(f4(df$UpperCL[i]), width = 14L)
         )
       },
       ""
@@ -4904,9 +4977,9 @@ freq_relrisk_listing <- function(tb) {
     "Confidence Limits for the Relative Risk",
     paste("Relative Risk =", f4(a$rr)),
     a$level,
-    tb$Type,
-    vapply(tb$LowerCL, f4, ""),
-    vapply(tb$UpperCL, f4, ""),
+    df$Type,
+    vapply(df$LowerCL, f4, ""),
+    vapply(df$UpperCL, f4, ""),
     a$column
   )
 }
@@ -4954,18 +5027,19 @@ freq_output_data <- function(rows, sp) {
 # Percent, CumFrequency, CumPercent with their formats and labels).
 freq_ods_output <- function(tables, spec, line) {
   tb <- tables[[1]]
-  nm <- attr(tb, "name", exact = TRUE) %||% ""
+  df <- ods_table_data(tb)
+  nm <- ods_table_get(tb, "name") %||% ""
   info <- spec$info
-  cl <- attr(tb, "cols", exact = TRUE)
+  cl <- ods_table_get(tb, "cols")
   vn <- cl$name[cl$role == "class"]
   trim <- function(x) sub(" +$", "", as.character(x))
   if (identical(nm, "CrossTabFreqs")) {
-    n <- nrow(tb)
+    n <- nrow(df)
     i1 <- info[[vn[1]]]
     i2 <- info[[vn[2]]]
     tbl_txt <- paste("Table", vn[1], "*", vn[2])
-    ty <- trim(tb[["_TYPE_"]])
-    nmiss <- attr(tb, "freq", exact = TRUE)$nmiss %||% 0
+    ty <- trim(df[["_TYPE_"]])
+    nmiss <- ods_table_get(tb, "freq")$nmiss %||% 0
     miss <- rep(NA_real_, n)
     miss[ty == "00"] <- nmiss
     cols <- list(
@@ -5037,23 +5111,23 @@ freq_ods_output <- function(tables, spec, line) {
       switch(
         cc$src,
         table = rep(tbl_txt, n),
-        v1 = tb[[vn[1]]],
-        v2 = tb[[vn[2]]],
+        v1 = df[[vn[1]]],
+        v2 = df[[vn[2]]],
         type = ty,
         tnum = rep(1, n),
         missing = miss,
-        tb[[cc$src]]
+        df[[cc$src]]
       )
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
+    meta@memlabel <- ods_table_get(tb, "label") %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
   if (identical(nm, "ChiSq")) {
-    n <- nrow(tb)
-    st <- trim(as.character(tb[["Statistic"]]))
-    d <- suppressWarnings(as.numeric(tb[["DF"]]))
+    n <- nrow(df)
+    st <- trim(as.character(df[["Statistic"]]))
+    d <- suppressWarnings(as.numeric(df[["DF"]]))
     if (any(st == "Chi-Square" & !is.na(d) & d == 1)) {
       # the Chi-Square row of a 2x2 table (DF = 1) has a registered E1 Prob
       proc_stat_check("FREQ", "CHISQ.CHI-SQUARE.PROB", line)
@@ -5082,22 +5156,22 @@ freq_ods_output <- function(tables, spec, line) {
       )
     )
     x <- lapply(cols, function(cc) {
-      switch(cc$src, table = rep(tbl_txt, n), tb[[cc$src]])
+      switch(cc$src, table = rep(tbl_txt, n), df[[cc$src]])
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
+    meta@memlabel <- ods_table_get(tb, "label") %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
   if (!identical(nm, "OneWayFreqs")) {
     abort_unsupported(paste0("the ODS OUTPUT data set of the PROC FREQ table ", nm), line)
   }
-  fr <- attr(tables[[1]], "freq", exact = TRUE)
+  fr <- ods_table_get(tables[[1]], "freq")
   v <- fr$disp
   i <- info[[v]]
-  by1 <- attr(tables[[1]], "by", exact = TRUE)
+  by1 <- ods_table_get(tables[[1]], "by")
   byn <- names(by1$values %||% list())
-  fw <- max(1L, max(nchar(trim(tables[[1]][[v]]))))
+  fw <- max(1L, max(nchar(trim(df[[v]]))))
   cols <- lapply(byn, function(bv) {
     list(
       name = tolower(bv),
@@ -5157,16 +5231,17 @@ freq_ods_output <- function(tables, spec, line) {
     )
   )
   meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-  meta@memlabel <- attr(tables[[1]], "label", exact = TRUE) %||% ""
+  meta@memlabel <- ods_table_get(tables[[1]], "label") %||% ""
   parts <- lapply(tables, function(tb) {
-    n <- nrow(tb)
-    lv <- trim(tb[[v]])
-    byv <- attr(tb, "by", exact = TRUE)$values %||% list()
+    td <- ods_table_data(tb)
+    n <- nrow(td)
+    lv <- trim(td[[v]])
+    byv <- ods_table_get(tb, "by")$values %||% list()
     x <- lapply(cols, function(cc) {
       if (startsWith(cc$src, "by:")) {
         rep_len(as.character(byv[[substring(cc$src, 4L)]]), n)
       } else {
-        switch(cc$src, table = rep(paste("Table", v), n), fval = lv, raw = lv, tb[[cc$src]])
+        switch(cc$src, table = rep(paste("Table", v), n), fval = lv, raw = lv, td[[cc$src]])
       }
     })
     names(x) <- vapply(cols, `[[`, "", "name")

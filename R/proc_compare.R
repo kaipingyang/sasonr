@@ -1286,7 +1286,7 @@ compare_compute <- function(df, spec, settings) {
     )
   )
 
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     tibble::tibble(
       dataset = c(toupper(bn), toupper(cn)),
       nobs = c(res$nobs_base, res$nobs_comp),
@@ -1295,49 +1295,56 @@ compare_compute <- function(df, spec, settings) {
     name = "CompareDatasets",
     label = "Datasets",
     path = "Compare.CompareDatasets",
-    proc = "Compare",
-    template = "compare.datasets",
-    cols = ods_cols(name = c("dataset", "nobs", "nvar"), role = "stat")
+    context = sas_ods_context(proc = "Compare"),
+    kind = "compare.datasets",
+    cols = sas_ods_cols(name = c("dataset", "nobs", "nvar"), role = "stat"),
+    options = list(report = report)
   )
-  tables <- list(validate_sasonr_ods_table(tb))
+  tables <- vector("list", 4L)
+  tables[[1L]] <- tb
+  n_tables <- 1L
   if (length(attr_diff) > 0L) {
-    cv <- new_sasonr_ods_table(
+    cv <- sas_ods_table(
       tibble::tibble(variable = vapply(attr_diff, `[[`, "", "variable")),
       name = "CompareVariables",
       label = "Variables",
       path = "Compare.CompareVariables",
-      proc = "Compare",
-      template = "compare.empty",
-      cols = ods_cols(name = "variable", role = "stat")
+      context = sas_ods_context(proc = "Compare"),
+      kind = "compare.empty",
+      cols = sas_ods_cols(name = "variable", role = "stat")
     )
-    tables[[length(tables) + 1L]] <- validate_sasonr_ods_table(cv)
+    n_tables <- n_tables + 1L
+    tables[[n_tables]] <- cv
   }
-  sm <- new_sasonr_ods_table(
+  sm <- sas_ods_table(
     tibble::tibble(key = "summary"),
     name = "CompareSummary",
     label = "Summary",
     path = "Compare.CompareSummary",
-    proc = "Compare",
-    template = "compare.empty",
-    cols = ods_cols(name = "key", role = "stat")
+    context = sas_ods_context(proc = "Compare"),
+    kind = "compare.empty",
+    cols = sas_ods_cols(name = "key", role = "stat")
   )
-  tables[[length(tables) + 1L]] <- validate_sasonr_ods_table(sm)
+  n_tables <- n_tables + 1L
+  tables[[n_tables]] <- sm
   out <- list()
   if (res$total_unequal > 0L) {
     d <- tibble::tibble(
       varnum = res$diffs$var,
       obs = res$diffs$obs
     )
-    tables[[length(tables) + 1L]] <- validate_sasonr_ods_table(new_sasonr_ods_table(
+    n_tables <- n_tables + 1L
+    tables[[n_tables]] <- sas_ods_table(
       d,
       name = "CompareDifferences",
       label = "Differences",
       path = "Compare.CompareDifferences",
-      proc = "Compare",
-      template = "compare.empty",
-      cols = ods_cols(name = names(d), role = "stat")
-    ))
+      context = sas_ods_context(proc = "Compare"),
+      kind = "compare.empty",
+      cols = sas_ods_cols(name = names(d), role = "stat")
+    )
   }
+  tables <- tables[seq_len(n_tables)]
   # OUT= / OUTSTATS= data sets
   memlab <- sprintf("Comparison of WORK.%s with WORK.%s", toupper(bn), toupper(cn))
   if (!is.null(spec$out)) {
@@ -1350,7 +1357,6 @@ compare_compute <- function(df, spec, settings) {
       memlab
     )
   }
-  attr(tables[[1L]], "report") <- report
   list(tables = tables, data = out, events = character(), macro = macro)
 }
 
@@ -1717,7 +1723,7 @@ compare_ds_row <- function(name, dt, nvar, nobs, width) {
 }
 
 compare_render <- function(tb, ls, ps = NULL) {
-  rep <- attr(tb, "report", exact = TRUE)
+  rep <- ods_table_get(tb, "report")
   if (is.null(rep)) {
     return(character())
   }

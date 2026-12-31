@@ -57,7 +57,7 @@ tab_output_data <- function(tables, sp, line) {
   if (!length(tables)) {
     no("no table")
   }
-  if (any(vapply(tables, function(tb) !is.null(attr(tb, "by", exact = TRUE)), NA))) {
+  if (any(vapply(tables, function(tb) !is.null(ods_table_get(tb, "by")), NA))) {
     no("BY groups")
   }
   info <- sp$info
@@ -68,7 +68,7 @@ tab_output_data <- function(tables, sp, line) {
   if (!identical(cn, sp$ds_order)) {
     no("CLASS variables in an order other than the order of the input data set")
   }
-  lv <- attr(tables[[1]], "levels", exact = TRUE)
+  lv <- ods_table_get(tables[[1]], "levels")
   if (!setequal(names(lv), cn)) {
     no("a CLASS variable that the table does not use")
   }
@@ -120,8 +120,8 @@ tab_output_data <- function(tables, sp, line) {
   obs <- list()
   stat_names <- character()
   for (tb in tables) {
-    pg <- attr(tb, "page_number", exact = TRUE)
-    cells <- attr(tb, "cells", exact = TRUE)
+    pg <- ods_table_get(tb, "page_number")
+    cells <- ods_table_get(tb, "cells")
     ord <- order(vapply(cells, `[[`, 1L, "row"), vapply(cells, `[[`, 1L, "col"))
     for (cell in cells[ord]) {
       key <- cell$key
@@ -228,7 +228,7 @@ tab_output_data <- function(tables, sp, line) {
     len = 8L,
     label = "Table for Observation"
   )
-  data[["_table_"]] <- rep(as.numeric(attr(tables[[1]], "table", exact = TRUE)), nobs)
+  data[["_table_"]] <- rep(as.numeric(ods_table_get(tables[[1]], "table")), nobs)
   for (sn in stat_names) {
     cols[[length(cols) + 1L]] <- list(name = tolower(sn), disp = sn, char = FALSE, len = 8L)
     data[[tolower(sn)]] <- vapply(obs, function(o) as.numeric(o$stats[[sn]]), 0)

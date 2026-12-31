@@ -59,9 +59,9 @@ test_that("pure execution creates a table, reports its events and prints a SELEC
   expect_identical(res@last, list(name = "b", view = FALSE))
   expect_identical(res@state, list(options = list(), mono_carry = FALSE))
   expect_length(res@ods, 1L)
-  expect_s3_class(res@ods[[1]], "sasonr_ods_table")
-  expect_identical(attr(res@ods[[1]], "name", exact = TRUE), "SQL_Results")
-  expect_identical(nrow(res@ods[[1]]), 2L)
+  expect_true(sasonr.ods::ods_table_is(res@ods[[1]]))
+  expect_identical(sasonr.ods::ods_table_get(res@ods[[1]], "name"), "SQL_Results")
+  expect_identical(nrow(sasonr.ods::ods_table_data(res@ods[[1]])), 2L)
   ev <- res@events
   expect_identical(ev$id, c("sql.table_created", "echo"))
   expect_identical(ev$level, c("note", "echo"))

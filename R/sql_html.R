@@ -18,15 +18,17 @@
 # when the HTML document is written).  `line`: the SAS line, for the shapes
 # that fail loud.
 sql_html_table <- function(rel, number = FALSE, line = NULL) {
-  new_sasonr_ods_table(
+  sas_ods_table(
     tibble::tibble(),
     name = "SQL_Results",
     label = "Query Results",
     path = "SQL.SQL_Results",
-    proc = "SQL",
-    template = "base.sql"
-  ) |>
-    structure(sql = list(cols = rel$cols, data = rel$data, number = number, line = line))
+    context = sas_ods_context(proc = "SQL"),
+    kind = "base.sql",
+    options = list(
+      sql = list(cols = rel$cols, data = rel$data, number = number, line = line)
+    )
+  )
 }
 
 # One printed SELECT result as an ODS table (G7): the raw result data frame,
@@ -85,7 +87,7 @@ sql_ods_table <- function(df, descriptor, options = list()) {
       informat = descriptor@informats[[j]]
     )
   })
-  cols <- ods_cols(
+  cols <- sas_ods_cols(
     name = names(df),
     label = labels,
     format = descriptor@formats,
@@ -95,38 +97,35 @@ sql_ods_table <- function(df, descriptor, options = list()) {
     stat = NA_character_,
     info = infos
   )
-  header <- ods_header(
+  header <- sas_ods_header(
     level = rep(1L, n),
     text = as.list(heads),
     span = rep(1L, n),
     columns = as.list(names(df)),
     role = rep("var", n)
   )
-  tb <- new_sasonr_ods_table(
+  sas_ods_table(
     tibble::as_tibble(df),
     name = "SQL_Results",
     label = "Query Results",
     path = "SQL.SQL_Results",
-    proc = "SQL",
-    template = "base.sql",
-    by = NULL,
+    context = sas_ods_context(proc = "SQL"),
+    kind = "base.sql",
     cols = cols,
-    header = header
+    header = header,
+    options = list(sql = list(number = number, linesize = linesize, line = line))
   )
-  tb <- validate_sasonr_ods_table(tb)
-  attr(tb, "sql") <- list(number = number, linesize = linesize, line = line)
-  tb
 }
 
 # The query result a renderer reads from an ODS table: the legacy
 # sql_html_table() carries the SQL result in attribute "sql"; a G7 table
 # carries the data, the cols and header and the options in the same attribute.
 sql_table_render_info <- function(tb) {
-  a <- attr(tb, "sql", exact = TRUE)
+  a <- ods_table_get(tb, "sql")
   if (is.list(a) && !is.null(a$cols) && !is.null(a$data)) {
     return(a)
   }
-  cols <- attr(tb, "cols", exact = TRUE)
+  cols <- ods_table_get(tb, "cols")
   if (!is.data.frame(cols)) {
     rlang::abort("the ODS table has no `cols`.", class = "sasonr_internal_error")
   }
@@ -150,7 +149,7 @@ sql_table_render_info <- function(tb) {
   }
   list(
     cols = rel_cols,
-    data = tb,
+    data = ods_table_data(tb),
     number = isTRUE(a$number),
     line = a$line %||% NULL,
     linesize = as.integer(a$linesize %||% 132L)
@@ -260,12 +259,12 @@ sql_html_output <- function(eng, res, line) {
   }
   tables <- if (is.null(res)) {
     list()
-  } else if (inherits(res, "sasonr_ods_table")) {
+  } else if (ods_table_is(res)) {
     list(res)
   } else if (
     is.list(res) &&
       (length(res) == 0L ||
-        all(vapply(res, inherits, logical(1), "sasonr_ods_table")))
+        all(vapply(res, ods_table_is, logical(1))))
   ) {
     res
   } else {

@@ -219,7 +219,7 @@ tabulate_compute <- function(df, sp) {
   for (k in seq_along(groups)) {
     g <- groups[[k]]
     r <- tab_compute_rows(df[g, , drop = FALSE], sp)
-    by <- list(
+    by <- sas_ods_by(
       values = lapply(stats::setNames(sp$by, sp$by), function(v) df[[v]][g[1]]),
       text = proc_by_line(df, g[1], sp$by, sp$by_info),
       group = k,
@@ -228,7 +228,7 @@ tabulate_compute <- function(df, sp) {
     tables <- c(
       tables,
       lapply(r$tables, function(t) {
-        attr(t, "by") <- by
+        t@by <- by
         t
       })
     )
@@ -316,9 +316,6 @@ tab_compute_rows <- function(df, sp) {
   tables <- tab_flatten(lapply(seq_along(sp$irs), function(k) {
     tab_table_pages(sp$irs[[k]], k, df, sp, lv, tot, stats_of)
   }))
-  for (t in tables) {
-    validate_sasonr_ods_table(t)
-  }
   list(tables = tables, data = list(), events = events)
 }
 
@@ -630,7 +627,7 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
     uniform <- lapply(fmts, function(fj) {
       if (length(fj) && all(vapply(fj, identical, logical(1), fj[[1]]))) fj[[1]]
     })
-    cols <- ods_cols(
+    cols <- sas_ods_cols(
       name = c(row_class, stat_names),
       format = c(rep(list(NULL), length(row_class)), uniform),
       hidden = c(rep(TRUE, length(row_class)), rep(FALSE, length(stat_names))),
@@ -642,27 +639,29 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
       stat = c(rep(NA_character_, length(row_class)), header$stats),
       info = c(unname(sp$info[row_class]), rep(list(NULL), length(stat_names)))
     )
-    t <- new_sasonr_ods_table(
+    t <- sas_ods_table(
       tb,
       name = "Table",
       label = paste("Table", k),
       path = "Tabulate.Report.Table",
-      proc = "Tabulate",
-      template = "base.tabulate",
+      context = sas_ods_context(proc = "Tabulate"),
+      kind = "base.tabulate",
       cols = cols,
-      header = header$cells
+      header = header$cells,
+      options = list(
+        row_header = rh,
+        formats = fmts,
+        cell_stats = stats,
+        format_source = fsrc,
+        page = if (is.null(dims$page)) NULL else tab_page_text(pg$elems, sp, lv, line),
+        box = ir$box,
+        misstext = ir$misstext %||% ".",
+        table = k,
+        cells = cells,
+        page_number = page_i,
+        levels = lapply(lv, `[[`, "values")
+      )
     )
-    attr(t, "row_header") <- rh
-    attr(t, "formats") <- fmts
-    attr(t, "cell_stats") <- stats
-    attr(t, "format_source") <- fsrc
-    attr(t, "page") <- if (is.null(dims$page)) NULL else tab_page_text(pg$elems, sp, lv, line)
-    attr(t, "box") <- ir$box
-    attr(t, "misstext") <- ir$misstext %||% "."
-    attr(t, "table") <- k
-    attr(t, "cells") <- cells
-    attr(t, "page_number") <- page_i
-    attr(t, "levels") <- lapply(lv, `[[`, "values")
     out[[page_i]] <- t
   }
   out

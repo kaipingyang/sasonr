@@ -13,13 +13,16 @@ proc means data=a mean; by grp; var x; run;"
   expect_identical(r$status, "ok")
   expect_length(r$ods, 3L)
   expect_identical(
-    vapply(r$ods, attr, "", "path"),
+    vapply(r$ods, function(tb) sasonr.ods::ods_table_get(tb, "path"), ""),
     c("Means.Summary", "Means.ByGroup1.Summary", "Means.ByGroup2.Summary")
   )
   t1 <- r$ods[[1]]
-  expect_identical(names(t1), c("grp", "NObs", "x_N", "x_Mean", "x_StdDev", "x_Min", "x_Max"))
-  expect_identical(t1$x_Mean, c(1.5, 3))
-  expect_identical(attr(r$ods[[3]], "by")$text, "grp=b")
+  expect_identical(
+    names(sasonr.ods::ods_table_data(t1)),
+    c("grp", "NObs", "x_N", "x_Mean", "x_StdDev", "x_Min", "x_Max")
+  )
+  expect_identical(sasonr.ods::ods_table_data(t1)$x_Mean, c(1.5, 3))
+  expect_identical(sasonr.ods::ods_table_get(r$ods[[3]], "by")$text, "grp=b")
   expect_identical(trimws(sasonr:::render_listing(t1, 132L)[1]), "Analysis Variable : x")
 })
 

@@ -608,16 +608,22 @@ univ_compute <- function(df, spec, ls) {
   if (isTRUE(spec$print)) {
     # one page per analysis variable
     tabs <- lapply(spec$vars, function(v) {
-      tb <- new_sasonr_ods_table(
+      sas_ods_table(
         tibble::tibble(),
         name = "Univariate",
         label = "Univariate",
         path = "Univariate",
-        proc = "Univariate",
-        template = "base.univariate.lines"
+        context = sas_ods_context(proc = "Univariate"),
+        kind = "base.univariate.lines",
+        options = list(
+          lines = univ_print_var(
+            as.numeric(df[[v]]),
+            spec$disp[[v]],
+            spec$labels[[v]],
+            ls
+          )
+        )
       )
-      attr(tb, "lines") <- univ_print_var(as.numeric(df[[v]]), spec$disp[[v]], spec$labels[[v]], ls)
-      tb
     })
     return(list(tables = tabs, data = list(), events = character()))
   }
@@ -735,7 +741,7 @@ univ_location_tests <- function(x, mu0 = 0) {
 # each analysis variable (one table each), the titles at the top of every
 # page (lst_paginate()).
 univ_listing_titles <- function(titles, tables) {
-  pages <- lapply(tables, function(t) attr(t, "lines", exact = TRUE))
+  pages <- lapply(tables, function(t) ods_table_get(t, "lines"))
   pages <- pages[lengths(pages) > 0L]
   if (!length(pages)) {
     return(character())

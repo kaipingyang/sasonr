@@ -243,7 +243,7 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
 # The RTF render table of one ODS table: the procedure-specific layout is
 # built before the document writer is called; the writer draws the model.
 step_rtf_table <- function(tb) {
-  tpl <- attr(tb, "template", exact = TRUE)
+  tpl <- ods_table_get(tb, "template")
   m <- if (identical(tpl, "base.report")) {
     layout_report(tb, "rtf")
   } else if (identical(tpl, "base.tabulate")) {
@@ -255,8 +255,8 @@ step_rtf_table <- function(tb) {
   }
   list(
     template = tpl,
-    by = attr(tb, "by", exact = TRUE),
-    table = attr(tb, "table", exact = TRUE),
+    by = ods_table_get(tb, "by"),
+    table = ods_table_get(tb, "table"),
     render = m
   )
 }
@@ -291,13 +291,13 @@ step_finish_destinations <- function(eng, step, tr, env) {
   if (isTRUE(rt$freq_lines)) {
     html_tables <- c(
       html_tables,
-      list(new_sasonr_ods_table(
+      list(sas_ods_table(
         tibble::tibble(),
         name = "Freq",
         label = "Freq",
         path = "Freq.Freq",
-        proc = "Freq",
-        template = "base.freq.lines"
+        context = sas_ods_context(proc = "Freq"),
+        kind = "base.freq.lines"
       ))
     )
   }
@@ -315,7 +315,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
     eng$html <- c(eng$html, list(o))
     html_out <- list(o)
     if (!is.null(eng$session$ods_html_file)) {
-      tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+      tpl <- vapply(html_tables, function(tb) ods_table_get(tb, "template") %||% "", "")
       if (any(tpl %in% html_undrawn)) {
         abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
       }
@@ -393,9 +393,10 @@ ods_escapechar_check <- function(eng, step, env) {
   }
   has <- function(x) any(grepl(ch, x, fixed = TRUE))
   for (tb in env$.ods) {
-    chr <- vapply(tb, is.character, logical(1))
-    labs <- vapply(tb, function(v) attr(v, "label", exact = TRUE) %||% "", "")
-    if (has(names(tb)) || has(labs) || any(vapply(tb[chr], has, logical(1)))) {
+    df <- ods_table_data(tb)
+    chr <- vapply(df, is.character, logical(1))
+    labs <- vapply(df, function(v) attr(v, "label", exact = TRUE) %||% "", "")
+    if (has(names(df)) || has(labs) || any(vapply(df[chr], has, logical(1)))) {
       abort_unsupported(
         "the ODS ESCAPECHAR character in the values or labels of procedure output",
         step$line

@@ -105,7 +105,7 @@ layout_report <- function(tb, dest = "listing") {
   if (!identical(dest, "listing")) {
     abort_unsupported("PROC REPORT output to a destination other than LISTING and RTF")
   }
-  a <- attr(tb, "report", exact = TRUE)
+  a <- ods_table_get(tb, "report")
   shown <- which(!vapply(a$items, function(it) it$noprint, NA))
   if (!length(shown)) {
     abort_unsupported("a PROC REPORT step whose items are all NOPRINT", a$line)
@@ -566,7 +566,7 @@ report_pages <- function(
 }
 
 listing_base_report <- function(tb, ls, ps = Inf, ntitle = NA, nfoot = NA) {
-  a <- attr(tb, "report", exact = TRUE)
+  a <- ods_table_get(tb, "report")
   report_listing_render(layout_report(tb, "listing"), ls, ps %||% Inf, a$line, ntitle, nfoot)
 }
 

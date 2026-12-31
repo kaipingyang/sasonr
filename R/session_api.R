@@ -178,7 +178,7 @@ sas_ods_listing <- function(x, file = NULL) {
     lst_console(proc_result_listing(x)$marked %||% x$listing)
   } else if (S7::S7_inherits(x, sas_sql_result)) {
     pieces <- lapply(x@ods, function(tb) {
-      a <- attr(tb, "sql", exact = TRUE)
+      a <- ods_table_get(tb, "sql")
       sas_sql_listing(
         tb,
         titles = character(),

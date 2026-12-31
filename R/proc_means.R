@@ -1872,7 +1872,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
       if (length(g$rows) == 0) {
         next
       }
-      by <- list(
+      by <- sas_ods_by(
         values = stats::setNames(lapply(sp$by, function(v) df[[v]][g$first]), sp$by),
         text = proc_by_line(df, g$first, sp$by, info),
         group = gi
@@ -1897,7 +1897,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
           df[[v]][0],
           !!!lapply(cells, function(c) c$class_vals[[j]])
         )
-        cols[[n_cols <- n_cols + 1L]] <- ods_cols(
+        cols[[n_cols <- n_cols + 1L]] <- sas_ods_cols(
           info[[v]]$disp,
           label = info[[v]]$label %||% NA_character_,
           format = list(info[[v]]$fmt),
@@ -1910,7 +1910,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
       if (k > 0 && any(sel) && !sp$nonobs) {
         vals <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
         x[["NObs"]] <- vals
-        cols[[n_cols <- n_cols + 1L]] <- ods_cols(
+        cols[[n_cols <- n_cols + 1L]] <- sas_ods_cols(
           "NObs",
           label = "N Obs",
           format = list(list(
@@ -1934,7 +1934,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
             !!!lapply(cells, function(c) as.numeric(c$stats[[v]][[s]]))
           )
           x[[nm]] <- vals
-          cols[[n_cols <- n_cols + 1L]] <- ods_cols(
+          cols[[n_cols <- n_cols + 1L]] <- sas_ods_cols(
             nm,
             label = paste(means_stat_heading(s, sp$alpha), collapse = " "),
             format = list(stat_fmt(s, vals)),
@@ -1973,16 +1973,16 @@ means_tables <- function(df, sp, cells_by, print_types) {
         level <- c(1L, level + 1L)
       }
       path <- if (is.null(by)) "Means.Summary" else paste0("Means.ByGroup", gi, ".Summary")
-      tb <- new_sasonr_ods_table(
+      tb <- sas_ods_table(
         tibble::new_tibble(x, nrow = length(cells)),
         name = "Summary",
         label = "Summary statistics",
         path = path,
-        proc = "Means",
-        template = "base.summary",
         by = by,
-        cols = vctrs::vec_rbind(ods_cols(), !!!cols),
-        header = ods_header(
+        context = sas_ods_context(proc = "Means"),
+        kind = "base.summary",
+        cols = vctrs::vec_rbind(sas_ods_cols(), !!!cols),
+        header = sas_ods_header(
           level = level,
           text = lapply(header, `[[`, "text"),
           span = span,
@@ -1990,7 +1990,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
           role = vapply(header, `[[`, "", "role")
         )
       )
-      tables[[n_tables <- n_tables + 1L]] <- validate_sasonr_ods_table(tb)
+      tables[[n_tables <- n_tables + 1L]] <- tb
     }
   }
   tables
@@ -2008,8 +2008,9 @@ means_class_text <- function(x, info) {
 # Listing template base.summary: the printed MEANS table of one Summary table
 # (panels of statistics after the class, N Obs, Variable and Label columns).
 listing_base_summary <- function(tb, ls) {
-  cols <- attr(tb, "cols", exact = TRUE)
-  header <- attr(tb, "header", exact = TRUE)
+  cols <- ods_table_get(tb, "cols")
+  header <- ods_table_get(tb, "header")
+  df <- ods_table_data(tb)
   ccols <- cols[cols$role == "class", ]
   # the heading of a CLASS variable with a label (the label split over the
   # heading lines) is not implemented
@@ -2026,7 +2027,7 @@ listing_base_summary <- function(tb, ls) {
   multi <- length(vars) > 1
   has_label <- "label" %in% header$role
   nobs <- "NObs" %in% cols$name
-  n <- nrow(tb)
+  n <- nrow(df)
   nrow_cell <- if (multi) length(vars) else 1L
   # one block of nrow_cell lines per row: the first line carries the row's
   # CLASS and N Obs cells, the others are blank
@@ -2043,21 +2044,21 @@ listing_base_summary <- function(tb, ls) {
   for (z in seq_len(nrow(ccols))) {
     txt <- vapply(
       seq_len(n),
-      function(i) means_class_text(tb[[ccols$name[z]]][i], ccols$info[[z]]),
+      function(i) means_class_text(df[[ccols$name[z]]][i], ccols$info[[z]]),
       ""
     )
     same <- same & txt == c(NA_character_, txt[-n])
     txt[same] <- ""
     class_cells[[z]] <- block_cells(txt)
   }
-  nobs_cells <- if (nobs) block_cells(sprintf("%.0f", tb[["NObs"]])) else character()
+  nobs_cells <- if (nobs) block_cells(sprintf("%.0f", df[["NObs"]])) else character()
   used <- if (multi) seq_along(vars) else seq_len(min(1L, length(vars)))
   var_cells <- rep(vapply(vinfo[used], function(v) v$disp, ""), times = n)
   lab_cells <- rep(vapply(vinfo[used], function(v) v$label %||% "", ""), times = n)
   stat_vals <- lapply(seq_along(stats), function(si) {
     per_var <- lapply(used, function(vi) {
       nm <- scols$name[scols$var == vars[vi] & scols$stat == stats[si]]
-      vapply(seq_len(n), function(i) means_miss_cell(stats[si], tb[[nm]][i], sp), "")
+      vapply(seq_len(n), function(i) means_miss_cell(stats[si], df[[nm]][i], sp), "")
     })
     if (length(per_var) == 0L) {
       return(character())

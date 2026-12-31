@@ -29,7 +29,7 @@
 # column, and the wide tables the RTF renderer's rtf_report_narrow() does not place.
 
 layout_report_rtf <- function(tb) {
-  a <- attr(tb, "report", exact = TRUE)
+  a <- ods_table_get(tb, "report")
   line <- a$line
   fail <- function(what) {
     abort_unsupported(paste0(what, " in ODS RTF output of PROC REPORT"), line)

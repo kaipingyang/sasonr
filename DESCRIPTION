@@ -33,7 +33,7 @@ Imports:
     rlang,
     S7 (>= 1.0.1),
     sasonr.lang (>= 0.0.0.9002),
-    sasonr.ods (>= 0.0.0.9000),
+    sasonr.ods (>= 0.0.0.9001),
     stringi (>= 1.8.0),
     stringr,
     tibble,

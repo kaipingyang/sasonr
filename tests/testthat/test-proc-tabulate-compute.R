@@ -51,12 +51,12 @@ tab_compute <- function(data_code, proc_code, rows = NULL) {
 
 # The stat columns of a table as a numeric matrix (rows x columns).
 cells <- function(t) {
-  cols <- attr(t, "cols")
+  cols <- sasonr.ods::ods_table_get(t, "cols")
   unname(as.matrix(as.data.frame(t)[cols$name[cols$role == "stat"]]))
 }
 
 hdr_text <- function(t, lvl) {
-  h <- attr(t, "header")
+  h <- sasonr.ods::ods_table_get(t, "header")
   vapply(h$text[h$level == lvl], paste, "", collapse = " ")
 }
 
@@ -64,20 +64,20 @@ test_that("a two-dimensional table has one row per class level", {
   r <- tab_compute(have, "proc tabulate data=have; class grp; var v; table grp, v*mean; run;")
   expect_length(r$tables, 1L)
   t <- r$tables[[1]]
-  expect_s3_class(t, "sasonr_ods_table")
-  expect_identical(attr(t, "name"), "Table")
-  expect_identical(attr(t, "label"), "Table 1")
-  expect_identical(attr(t, "path"), "Tabulate.Report.Table")
-  expect_identical(attr(t, "template"), "base.tabulate")
-  expect_identical(t$grp, c("a", "b", "c"))
+  expect_true(sasonr.ods::ods_table_is(t))
+  expect_identical(sasonr.ods::ods_table_get(t, "name"), "Table")
+  expect_identical(sasonr.ods::ods_table_get(t, "label"), "Table 1")
+  expect_identical(sasonr.ods::ods_table_get(t, "path"), "Tabulate.Report.Table")
+  expect_identical(sasonr.ods::ods_table_get(t, "template"), "base.tabulate")
+  expect_identical(sasonr.ods::ods_table_data(t)$grp, c("a", "b", "c"))
   expect_equal(unname(cells(t)[, 1]), c(20, 50, 80))
   expect_identical(hdr_text(t, 1L), "v")
   expect_identical(hdr_text(t, 2L), "Mean")
-  rh <- attr(t, "row_header")
+  rh <- sasonr.ods::ods_table_get(t, "row_header")
   expect_identical(unlist(rh$text), c("grp", "a", "b", "c"))
   expect_identical(rh$heading, c(TRUE, FALSE, FALSE, FALSE))
-  expect_identical(attr(t, "misstext"), ".")
-  expect_identical(attr(t, "formats")[[1]][[1]]$text, "12.2")
+  expect_identical(sasonr.ods::ods_table_get(t, "misstext"), ".")
+  expect_identical(sasonr.ods::ods_table_get(t, "formats")[[1]][[1]]$text, "12.2")
 })
 
 test_that("a column crossing gives one column per level and statistic", {
@@ -87,14 +87,14 @@ test_that("a column crossing gives one column per level and statistic", {
   )
   t <- r$tables[[1]]
   expect_equal(unname(cells(t)), matrix(c(2, 1, 0, 15, 40, NA, 1, 2, 1, 30, 55, 80), 3))
-  h <- attr(t, "header")
+  h <- sasonr.ods::ods_table_get(t, "header")
   expect_identical(hdr_text(t, 1L), "sub")
   expect_identical(h$span, c(4L, 2L, 2L, 2L, 2L, 1L, 1L, 1L, 1L))
   expect_identical(hdr_text(t, 2L), c("x", "y"))
   expect_identical(hdr_text(t, 3L), c("v", "v"))
   expect_identical(hdr_text(t, 4L), c("N", "Mean", "N", "Mean"))
   expect_identical(
-    attr(t, "cols")$stat[attr(t, "cols")$role == "stat"],
+    sasonr.ods::ods_table_get(t, "cols")$stat[sasonr.ods::ods_table_get(t, "cols")$role == "stat"],
     c("n", "mean", "n", "mean")
   )
 })
@@ -103,8 +103,8 @@ test_that("ALL summarises the kept rows in rows and columns", {
   r <- tab_compute(have, "proc tabulate data=have; class grp sub; table grp*sub all, n; run;")
   t <- r$tables[[1]]
   expect_equal(unname(cells(t)[, 1]), c(2, 1, 1, 2, 1, 1, 8))
-  expect_identical(t$sub, c("x", "y", "x", "y", "x", "y", NA))
-  rh <- attr(t, "row_header")
+  expect_identical(sasonr.ods::ods_table_data(t)$sub, c("x", "y", "x", "y", "x", "y", NA))
+  rh <- sasonr.ods::ods_table_get(t, "row_header")
   all_cell <- rh[vapply(rh$text, identical, NA, "All"), ]
   expect_identical(c(all_cell$col, all_cell$ncol, all_cell$row), c(1L, 2L, 7L))
   lvl_a <- rh[vapply(rh$text, identical, NA, "a") & !rh$heading, ]
@@ -112,7 +112,7 @@ test_that("ALL summarises the kept rows in rows and columns", {
   r <- tab_compute(have, "proc tabulate data=have; class grp sub; table grp all, sub all; run;")
   t <- r$tables[[1]]
   expect_equal(unname(cells(t)), matrix(c(2, 1, 1, 4, 1, 2, 1, 4, 3, 3, 2, 8), 4))
-  h <- attr(t, "header")
+  h <- sasonr.ods::ods_table_get(t, "header")
   all_h <- h[vapply(h$text, identical, NA, "All"), ]
   expect_identical(c(all_h$level, all_h$rowspan), c(1L, 2L))
   expect_identical(hdr_text(t, 3L), c("N", "N", "N"))
@@ -127,9 +127,12 @@ test_that("an empty label removes the heading; the total keeps the rows with all
   t <- r$tables[[1]]
   expect_equal(round(unname(cells(t)[, 1]), 2), c(20, 50, 80, 41.43))
   expect_identical(cells(t)[4, 1], 290 / 7)
-  expect_identical(nrow(attr(t, "header")), 0L)
-  expect_identical(unlist(attr(t, "row_header")$text), c("a", "b", "c", "Total"))
-  expect_identical(attr(t, "box"), list(kind = "text", value = "B"))
+  expect_identical(nrow(sasonr.ods::ods_table_get(t, "header")), 0L)
+  expect_identical(
+    unlist(sasonr.ods::ods_table_get(t, "row_header")$text),
+    c("a", "b", "c", "Total")
+  )
+  expect_identical(sasonr.ods::ods_table_get(t, "box"), list(kind = "text", value = "B"))
 })
 
 test_that("the page dimension keeps the whole-table denominators", {
@@ -140,8 +143,11 @@ test_that("the page dimension keeps the whole-table denominators", {
   expect_length(r$tables, 2L)
   x <- r$tables[[1]]
   y <- r$tables[[2]]
-  expect_identical(attr(x, "page"), list(text = c("sub", "x"), role = c("title", "class")))
-  expect_identical(attr(y, "page")$text, c("sub", "y"))
+  expect_identical(
+    sasonr.ods::ods_table_get(x, "page"),
+    list(text = c("sub", "x"), role = c("title", "class"))
+  )
+  expect_identical(sasonr.ods::ods_table_get(y, "page")$text, c("sub", "y"))
   expect_equal(round(unname(cells(x)), 2), matrix(c(2, 1, 0, 28.57, 14.29, 0, 10.34, 13.79, NA), 3))
   expect_equal(
     round(unname(cells(y)), 2),
@@ -164,7 +170,10 @@ c x 50
 run;"
   r <- tab_compute(gap, "proc tabulate data=gap; class grp sub; table grp*sub, n; run;")
   t <- r$tables[[1]]
-  expect_identical(paste0(t$grp, t$sub), c("ax", "ay", "bx", "by", "cx"))
+  expect_identical(
+    with(sasonr.ods::ods_table_data(t), paste0(grp, sub)),
+    c("ax", "ay", "bx", "by", "cx")
+  )
   expect_equal(unname(cells(t)[, 1]), rep(1, 5))
   r <- tab_compute(gap, "proc tabulate data=gap; class grp sub; table grp, sub*n; run;")
   t <- r$tables[[1]]
@@ -178,7 +187,7 @@ test_that("cell formats: the column F= wins, PROC FORMAT= applies to every stati
   )
   t <- r$tables[[1]]
   expect_equal(unname(cells(t)[, 1]), c(20, 50, 80))
-  expect_identical(attr(t, "cols")$format[[2]]$text, "8.3")
+  expect_identical(sasonr.ods::ods_table_get(t, "cols")$format[[2]]$text, "8.3")
   r <- tab_compute(
     have,
     "proc tabulate data=have format=dollar9.2; class grp; var v; table grp, v*(n mean); run;"
@@ -186,11 +195,11 @@ test_that("cell formats: the column F= wins, PROC FORMAT= applies to every stati
   t <- r$tables[[1]]
   expect_equal(unname(cells(t)), matrix(c(3, 3, 1, 20, 50, 80), 3))
   expect_identical(
-    vapply(attr(t, "cols")$format[2:3], `[[`, "", "text"),
+    vapply(sasonr.ods::ods_table_get(t, "cols")$format[2:3], `[[`, "", "text"),
     c("dollar9.2", "dollar9.2")
   )
   r <- tab_compute(have, "proc tabulate data=have; class grp; var v; table grp*f=5.1, v*mean; run;")
-  expect_identical(attr(r$tables[[1]], "cols")$format[[2]]$text, "5.1")
+  expect_identical(sasonr.ods::ods_table_get(r$tables[[1]], "cols")$format[[2]]$text, "5.1")
 })
 
 test_that("every statistic matches the PROC MEANS kernel exactly", {
@@ -231,7 +240,7 @@ test_that("every statistic matches the PROC MEANS kernel exactly", {
 test_that("a class variable crossed with itself keeps only the diagonal", {
   r <- tab_compute(have, "proc tabulate data=have; class grp; var v; table grp*grp; run;")
   t <- r$tables[[1]]
-  expect_identical(nrow(t), 1L)
+  expect_identical(nrow(sasonr.ods::ods_table_data(t)), 1L)
   expect_equal(unname(cells(t)[1, ]), c(3, 3, 2))
   expect_identical(hdr_text(t, 1L), "grp")
   expect_identical(hdr_text(t, 2L), c("a", "b", "c"))
@@ -244,9 +253,9 @@ test_that("CLASS / MISSING keeps the missing level first with an empty heading",
     "proc tabulate data=have; class grp sub / missing; var v; table grp, v*sum; run;"
   )
   t <- r$tables[[1]]
-  expect_identical(trimws(t$grp), c("", "a", "b", "c"))
+  expect_identical(trimws(sasonr.ods::ods_table_data(t)$grp), c("", "a", "b", "c"))
   expect_equal(unname(cells(t)[, 1]), c(90, 60, 150, 80))
-  expect_identical(unlist(attr(t, "row_header")$text)[2], "")
+  expect_identical(unlist(sasonr.ods::ods_table_get(t, "row_header")$text)[2], "")
 })
 
 test_that("ORDER=FORMATTED sorts by the formatted text", {
@@ -256,8 +265,11 @@ test_that("ORDER=FORMATTED sorts by the formatted text", {
                     table trt, v*sum; run;"
   )
   t <- r$tables[[1]]
-  expect_identical(t$trt, c(2, 1))
-  expect_identical(unlist(attr(t, "row_header")$text), c("trt", "Alpha", "Zeta"))
+  expect_identical(sasonr.ods::ods_table_data(t)$trt, c(2, 1))
+  expect_identical(
+    unlist(sasonr.ods::ods_table_get(t, "row_header")$text),
+    c("trt", "Alpha", "Zeta")
+  )
   expect_equal(unname(cells(t)[, 1]), c(200, 180))
 })
 
@@ -266,14 +278,14 @@ test_that("ORDER=FREQ ties follow the data order; ties with DESCENDING fail loud
     have,
     "proc tabulate data=have order=freq; class grp; var v; table grp, v*sum; run;"
   )
-  expect_identical(r$tables[[1]]$grp, c("a", "b", "c"))
+  expect_identical(sasonr.ods::ods_table_data(r$tables[[1]])$grp, c("a", "b", "c"))
   tie <- "data t; length g $1; input g $ v; datalines;
 b 1
 a 2
 ;
 run;"
   r <- tab_compute(tie, "proc tabulate data=t order=freq; class g; var v; table g, v*sum; run;")
-  expect_identical(r$tables[[1]]$g, c("b", "a"))
+  expect_identical(sasonr.ods::ods_table_data(r$tables[[1]])$g, c("b", "a"))
   expect_error(
     tab_compute(
       tie,
@@ -290,7 +302,7 @@ test_that("an empty input prints the headings and no body row", {
     rows = integer()
   )
   t <- r$tables[[1]]
-  expect_identical(nrow(t), 0L)
+  expect_identical(nrow(sasonr.ods::ods_table_data(t)), 0L)
   expect_identical(hdr_text(t, 2L), "Sum")
   expect_identical(r$events, character())
   allmiss <- "data allmiss; length grp $1; input grp $ v; datalines;
@@ -299,7 +311,7 @@ test_that("an empty input prints the headings and no body row", {
 ;
 run;"
   r <- tab_compute(allmiss, "proc tabulate data=allmiss; class grp; var v; table grp, v*sum; run;")
-  expect_identical(nrow(r$tables[[1]]), 0L)
+  expect_identical(nrow(sasonr.ods::ods_table_data(r$tables[[1]])), 0L)
   expect_identical(
     r$events,
     "WARNING: A class, frequency, or weight variable is missing on every observation."
@@ -319,13 +331,13 @@ test_that("a CLASS variable declared again keeps the options of its first declar
     have,
     "proc tabulate data=have; class grp / missing; class grp; var v; table grp, v*sum; run;"
   )
-  expect_identical(r$tables[[1]]$grp, c(" ", "a", "b", "c"))
+  expect_identical(sasonr.ods::ods_table_data(r$tables[[1]])$grp, c(" ", "a", "b", "c"))
   expect_equal(unname(cells(r$tables[[1]])[, 1]), c(90, 60, 150, 80))
   r <- tab_compute(
     have,
     "proc tabulate data=have; class grp; class grp / missing; var v; table grp, v*sum; run;"
   )
-  expect_identical(r$tables[[1]]$grp, c("a", "b", "c"))
+  expect_identical(sasonr.ods::ods_table_data(r$tables[[1]])$grp, c("a", "b", "c"))
   expect_equal(unname(cells(r$tables[[1]])[, 1]), c(60, 150, 80))
 })
 
@@ -363,7 +375,7 @@ y a 4
 run;"
   r <- tab_compute(d, "proc tabulate data=t; by s; class g; var v; table g, v*(n pctn); run;")
   expect_length(r$tables, 2L)
-  expect_identical(attr(r$tables[[1]], "by")$text, "s=x")
+  expect_identical(sasonr.ods::ods_table_get(r$tables[[1]], "by")$text, "s=x")
   expect_equal(unname(cells(r$tables[[1]])[, 2]), c(200 / 3, 100 / 3))
   expect_equal(unname(cells(r$tables[[2]])[, 2]), 100)
 })
@@ -406,16 +418,16 @@ proc format; value $gf 'a' = 'Alpha' 'z' = 'Zulu'; run;"
     r$ods[[1]]
   }
   t <- run_cd("proc tabulate data=t classdata=lv; class g; var v; table g, v*(n sum); run;")
-  expect_identical(t$g, c("a", "b", "c"))
+  expect_identical(sasonr.ods::ods_table_data(t)$g, c("a", "b", "c"))
   expect_equal(cells(t)[3, ], c(0, NA))
   t <- run_cd(
     "proc tabulate data=t classdata=lv exclusive; class g; var v; table g, v*(n sum); run;"
   )
-  expect_identical(t$g, c("a", "c"))
+  expect_identical(sasonr.ods::ods_table_data(t)$g, c("a", "c"))
   t <- run_cd(
     "proc tabulate data=t; class g / preloadfmt; format g $gf.; var v; table g, v*n / printmiss; run;"
   )
-  expect_identical(t$g, c("a", "b", "z"))
+  expect_identical(sasonr.ods::ods_table_data(t)$g, c("a", "b", "z"))
   expect_error(
     run_cd("proc tabulate data=t; class g / preloadfmt; format g $gf.; var v; table g, v*n; run;"),
     class = "sasonr_unsupported"

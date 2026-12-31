@@ -153,7 +153,7 @@ validate_sasonr_proc_result <- function(x) {
   if (
     !is.list(x$tables) ||
       is.data.frame(x$tables) ||
-      !all(vapply(x$tables, inherits, NA, "sasonr_ods_table"))
+      !all(vapply(x$tables, ods_table_is, NA))
   ) {
     bad("`tables` must be a list of ODS tables")
   }

@@ -60,7 +60,7 @@ sas_sql_result <- S7::new_class(
     if (
       !is.list(self@ods) ||
         is.data.frame(self@ods) ||
-        !all(vapply(self@ods, inherits, logical(1), "sasonr_ods_table"))
+        !all(vapply(self@ods, ods_table_is, logical(1)))
     ) {
       return(bad("`ods` must be a list of sasonr_ods_table values"))
     }

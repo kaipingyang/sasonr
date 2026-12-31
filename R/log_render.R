@@ -896,9 +896,6 @@ log_view_lines <- function(x, format) {
 }
 
 #' @export
-sas_log_view.sasonr_ods_table <- function(x, format, echo, compact) log_view_lines(x, format)
-
-#' @export
 sas_log_view.sasonr_ods_list <- function(x, format, echo, compact) log_view_lines(x, format)
 
 #' @export

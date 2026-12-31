@@ -37,7 +37,7 @@
 
 # `dest`: "listing", "html" or "rtf".
 layout_print <- function(tb, dest) {
-  a <- attr(tb, "print", exact = TRUE)
+  a <- ods_table_get(tb, "print")
   ac <- a$cols
   nc <- length(ac)
   nr <- length(a$text[[1L]]$values)
@@ -154,7 +154,7 @@ layout_print <- function(tb, dest) {
   )
 
   rpart <- c("head", rep("body", nr), rep("summary", nt), if (has_n) "line")
-  grp <- attr(tb, "by", exact = TRUE)$group %||% NA_integer_
+  grp <- ods_table_get(tb, "by")$group %||% NA_integer_
   rows <- render_rows(nrow, part = rpart, header = seq_len(nrow) == 1L, group = grp)
   rows$total <- c("", rep("", nr), totals, if (has_n) "")
 

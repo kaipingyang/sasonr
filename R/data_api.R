@@ -1,14 +1,7 @@
-# ODS tables as R objects: as.data.frame() of one table, print() of a list
+# ODS tables as R objects: print() of a list
 # of tables and print() of the ODS OUTPUT data sets of a procedure result
 # (`res@ods`).  A procedure on a data frame is its procedure form,
 # sas_proc_<name>() (proc_form.R; PROC SORT: script.R).
-
-#' @export
-as.data.frame.sasonr_ods_table <- function(x, row.names = NULL, optional = FALSE, ...) {
-  keep <- setdiff(names(attributes(x)), c("names", "row.names", "class"))
-  attributes(x)[keep] <- NULL
-  as.data.frame(tibble::as_tibble(unclass(x)), row.names = row.names, optional = optional, ...)
-}
 
 #' @export
 print.sasonr_ods_list <- function(x, ...) {
