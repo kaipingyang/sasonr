@@ -423,6 +423,10 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
       catch_errors = FALSE
     )
   )
+  sh_tables <- sql_sashelp_tables_for(stmts)
+  if (!is.null(sh_tables)) {
+    attr(inputs, "sashelp") <- sh_tables
+  }
   res <- sas_sql_execute(
     stmts,
     inputs,

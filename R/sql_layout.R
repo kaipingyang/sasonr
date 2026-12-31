@@ -317,6 +317,50 @@ sql_layout_members <- function(inputs) {
 
 # The known layouts of the member data frame (NULL entries dropped), as
 # sql_create_plan() takes them.
+# Local member layout inputs for `refs` from the store's metadata and views
+# (the layout columns `sql_layout_members()` reads: libname, memname and the
+# descriptor, NULL for a view whose layout is not precomputed). Used when the
+# adapter did not supply layout inputs in `options$layout_inputs`.
+# Pure layout inputs for `refs` from the member descriptor list `meta` and
+# view list `views` (the columns `sql_layout_members()` reads: libname,
+# memname and descriptor, NULL for a view without precomputed layout). Used
+# when the caller did not supply layout inputs.
+sql_local_layout_inputs <- function(meta, views, refs) {
+  refs <- unique(as.character(refs))
+  n <- length(refs)
+  libname <- character(n)
+  memname <- character(n)
+  descs <- vector("list", n)
+  keep <- logical(n)
+  for (i in seq_len(n)) {
+    nm <- refs[i]
+    if (!is.null(views[[nm]]) || !is.null(views[[tolower(nm)]])) {
+      libname[i] <- "WORK"
+      memname[i] <- toupper(nm)
+      keep[i] <- TRUE
+      next
+    }
+    md <- meta[[nm]] %||% meta[[tolower(nm)]]
+    if (is.null(md) || !descriptor_known(md)) {
+      next
+    }
+    if (grepl(".", nm, fixed = TRUE)) {
+      libname[i] <- toupper(sub("[.].*$", "", nm))
+      memname[i] <- toupper(sub("^[^.]*[.]", "", nm))
+    } else {
+      libname[i] <- "WORK"
+      memname[i] <- toupper(nm)
+    }
+    descs[i] <- list(md)
+    keep[i] <- TRUE
+  }
+  tibble::tibble(
+    libname = libname[keep],
+    memname = memname[keep],
+    descriptor = descs[keep]
+  )
+}
+
 sql_layout_known <- function(inputs) {
   lay <- sql_layout_members(inputs)
   lay[!vapply(lay, is.null, NA)]

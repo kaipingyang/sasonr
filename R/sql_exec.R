@@ -544,6 +544,7 @@ sas_sql_execute <- function(
   views <- attr(tables, "views", exact = TRUE) %||% list()
   s <- new.env(parent = emptyenv())
   s$work <- new.env(parent = emptyenv())
+  s$sashelp <- new.env(parent = emptyenv())
   s$data <- new.env(parent = emptyenv())
   s$meta <- list()
   s$views <- list()
@@ -594,8 +595,15 @@ sas_sql_execute <- function(
       class = "sasonr_error"
     )
   }
-  # The local WORK store and its metadata.  SASHELP stays with the current
-  # SASHELP reader until the planning/move work (G8 and the package move);
+  # SASHELP members arrive as data frames on the `sashelp` attribute of the
+  # `tables` lookup (supplied by the caller from its own store).
+  sashelp_in <- attr(tables, "sashelp", exact = TRUE)
+  if (is.list(sashelp_in)) {
+    for (nm in names(sashelp_in)) {
+      assign(tolower(nm), sashelp_in[[nm]], envir = s$sashelp)
+    }
+  }
+  # The local WORK store and its metadata;
   # the WORK, permanent-library and view members of the lookup are loaded.
   # Members are active bindings in the local WORK store: the data is read
   # from the lookup on first use, not once per member for every segment.
@@ -714,9 +722,11 @@ sas_sql_execute <- function(
     add = TRUE
   )
   caught_error <- NULL
+  lay_opts <- options$layout_inputs
   for (i in seq_along(stmts)) {
     st <- stmts[[i]]
     eng$stmt_no <- i
+    eng$layout_inputs <- if (is.list(lay_opts) && i <= length(lay_opts)) lay_opts[[i]] else NULL
     eng$sql_line <- as.integer(st$line %||% 1L)
     err <- tryCatch(
       {
