@@ -9,11 +9,8 @@
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
 file,layer
-utils.R,base
-ast_walk.R,base
+utils_core.R,base
 errors.R,engine
-any_classes.R,base
-registry.R,fn
 session.R,state
 settings.R,state
 log.R,state
@@ -21,7 +18,6 @@ log_catalog.R,state
 log_paging.R,state
 log_render.R,state
 diag.R,state
-fn_dedupe.R,fn
 notes.R,state
 ide_caps.R,ide
 ide_results.R,ide
@@ -31,30 +27,17 @@ ide_connections.R,ide
 ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
-runtime.R,fn
-cond_helpers.R,fn
 rt_datastep.R,values
 rt_step.R,values
 rt_step_macro.R,macro
-values.R,fn
 rerun_rows.R,engine
 rowstep.R,values
 rowstep_hoist.R,values
 rowstep_frame.R,values
-formats.R,fn
-functions.R,fn
-rounding.R,fn
-stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
 layout.R,values
-fn_policy.R,fn
-fn_sink.R,fn
-fn_messages.R,fn
-fn_provider.R,fn
-fn_table.R,fn
 lex.R,lex
-lex_lossless.R,lex
 cpp11.R,lex
 source_map.R,lex
 macro.R,macro
@@ -82,7 +65,6 @@ temp_array.R,analyze
 unroll.R,analyze
 ds_options.R,analyze
 where_types.R,analyze
-proc_stats_registry.R,analyze
 check.R,api
 codegen_format.R,codegen
 codegen_lang.R,codegen
@@ -143,16 +125,11 @@ sql_duck.R,engine
 sql_duck_expr.R,engine
 sql_stmt.R,engine
 sql_html.R,engine
-ods_table.R,engine
+sql_result.R,engine
+sql_adapter.R,engine
 ods_output.R,engine
-ods_html.R,engine
-ods_rtf.R,engine
-ods_rtf_frame.R,engine
-ods_render_model.R,ods
-ods_styles.R,ods
 ods_verbs.R,api
-listing_center.R,engine
-listing_pages.R,engine
+ods_reexports.R,api
 export.R,engine
 sashelp.R,engine
 run.R,engine
@@ -161,7 +138,6 @@ print.R,engine
 step_layer.R,engine
 session_api.R,api
 data_api.R,api
-zzz_fn_layer.R,fn
 library.R,engine
 library_xport.R,engine
 attrs.R,values
@@ -171,6 +147,7 @@ ide_logtab.R,ide
 ide_work_gadget.R,ide
 ide_work_inputs.R,ide
 data_step_form.R,engine
+input_spec.R,engine
 codegen_form.R,codegen
 proc_copy.R,engine
 mv_zone.R,analyze
@@ -180,3 +157,4 @@ step_commit.R,engine
 sql_format.R,api
 sas_expr.R,codegen
 script_global.R,api
+doc_runtime_sql.R,engine

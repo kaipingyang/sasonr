@@ -653,10 +653,17 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
 #' @param label The variable label.
 #' @param format The format, as text (for example `"5.1"`).
 #' @param informat The informat, as text.
+#' @param cols The column range `c(first, last)`.
+#' @param decimals The number of decimals of a column input item.
+#' @param modifier The INPUT modifier: `""`, `":"`, `"&"` or `"~"`.
+#' @param line The input line: an integer (`#n`) or `"+k"` (`/`).
+#' @param at,skip The column pointer `@n` or `+n`.
+#' @param after The text of `@'text'`.
 #' @return `sas_attrs()`: an attribute list for `attrs` of
-#'   [sas_data_output()]. `sas_char()`, `sas_num()`: the attributes of one
-#'   variable.
-#' @seealso [sas_data_output()], [sas_step_verbs] for `sas_data_step()`.
+#'   [sas_data_output()]. `sas_char()`, `sas_num()`: a `sas_var_spec`
+#'   descriptor.
+#' @seealso [sas_data_output()], [sas_input_spec()], [sas_step_verbs] for
+#'   `sas_data_step()`.
 #' @examples
 #' s <- sas_session(work = list(dm = data.frame(age = c(45, 70))))
 #' s |>
@@ -668,7 +675,7 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
 #'         dplyr::mutate(g = "abc") |>
 #'         sas_data_output(
 #'           "q",
-#'           attrs = sas_attrs(g = sas_char(5, label = "G"), age = sas_num(label = "Age"))
+#'           attrs = sas_attrs(g = sas_char(length = 5, label = "G"), age = sas_num(label = "Age"))
 #'         )
 #'     }
 #'   )
@@ -691,16 +698,88 @@ sas_attrs <- function(...) {
       class = "sasonr_error"
     )
   }
-  if (!all(vapply(a, inherits, NA, "sasonr_var_attr"))) {
+  ok <- vapply(
+    a,
+    function(v) {
+      S7::S7_inherits(v, sas_var_spec)
+    },
+    NA
+  )
+  if (!all(ok)) {
     rlang::abort("`sas_attrs()` takes `sas_char()` or `sas_num()` values.", class = "sasonr_error")
   }
+  a <- lapply(a, function(v) {
+    if (!is.null(v@name)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `name`.",
+        class = "sasonr_error"
+      )
+    }
+    if (!is.null(v@cols)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `cols`.",
+        class = "sasonr_error"
+      )
+    }
+    if (!is.null(v@decimals)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `decimals`.",
+        class = "sasonr_error"
+      )
+    }
+    if (nzchar(v@modifier)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `modifier`.",
+        class = "sasonr_error"
+      )
+    }
+    if (
+      !is.null(v@line) ||
+        !is.null(v@at) ||
+        !is.null(v@skip) ||
+        !is.null(v@after) ||
+        (is.list(v@pointers) && length(v@pointers) > 0L)
+    ) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not an input pointer.",
+        class = "sasonr_error"
+      )
+    }
+    if (isTRUE(v@named)) {
+      rlang::abort(
+        "`sas_attrs()` accepts length, format, informat and label only, not `named`.",
+        class = "sasonr_error"
+      )
+    }
+    structure(
+      list(
+        type = v@type,
+        len = v@length,
+        label = v@label,
+        format = v@format,
+        informat = v@informat
+      ),
+      class = "sasonr_var_attr"
+    )
+  })
   names(a) <- tolower(nm)
   structure(a, class = "sasonr_attrs")
 }
 
 #' @rdname sas_attrs
 #' @export
-sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL) {
+sas_char <- function(
+  length = NULL,
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  cols = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+) {
   if (
     !is.null(length) &&
       (!is.numeric(length) ||
@@ -714,31 +793,56 @@ sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL
       class = "sasonr_error"
     )
   }
-  new_ds_var_attr("char", length, label, format, informat)
+  sas_var_spec(
+    type = "char",
+    length = length,
+    informat = informat,
+    format = format,
+    label = label,
+    cols = cols,
+    decimals = NULL,
+    modifier = modifier,
+    line = line,
+    at = at,
+    skip = skip,
+    after = after
+  )
 }
 
 #' @rdname sas_attrs
 #' @export
-sas_num <- function(label = NULL, format = NULL, informat = NULL, length = NULL) {
+sas_num <- function(
+  informat = NULL,
+  format = NULL,
+  label = NULL,
+  length = NULL,
+  cols = NULL,
+  decimals = NULL,
+  modifier = "",
+  line = NULL,
+  at = NULL,
+  skip = NULL,
+  after = NULL
+) {
   if (
     !is.null(length) &&
       (!is.numeric(length) || length(length) != 1L || is.na(length) || length < 3 || length > 8)
   ) {
     rlang::abort("`length` of `sas_num()` must be a number from 3 to 8.", class = "sasonr_error")
   }
-  new_ds_var_attr("num", length, label, format, informat)
-}
-
-new_ds_var_attr <- function(type, len, label, format, informat) {
-  structure(
-    list(
-      type = type,
-      len = if (!is.null(len)) as.integer(len),
-      label = label,
-      format = format,
-      informat = informat
-    ),
-    class = "sasonr_var_attr"
+  sas_var_spec(
+    type = "num",
+    length = length,
+    informat = informat,
+    format = format,
+    label = label,
+    cols = cols,
+    decimals = decimals,
+    modifier = modifier,
+    line = line,
+    at = at,
+    skip = skip,
+    after = after
   )
 }
 
@@ -1189,8 +1293,8 @@ ds_form_check_rerun <- function(session) {
       attributes(a) <- NULL
       attributes(b) <- NULL
       v <- names(want)[j]
-      if (is.numeric(a) && isTRUE((m$len[[v]] %||% 8L) < 8L)) {
-        a <- sas_num_store(a, m$len[[v]])
+      if (is.numeric(a) && isTRUE((m@lengths[[match(v, m@names)]] %||% 8L) < 8L)) {
+        a <- sas_num_store(a, m@lengths[[match(v, m@names)]])
       }
       same <- if (is.character(a)) {
         identical(a, b)
@@ -1292,7 +1396,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     has_opts <- !is.null(i$keep) || !is.null(i$drop) || !is.null(i$rename)
     plan_names <- NULL
     d <- if (has_opts && !is.null(m)) {
-      plan <- ds_in_plan(m$vars, i$opts, i$name, spec$line)
+      plan <- ds_in_plan(m@names, i$opts, i$name, spec$line)
       plan_names <- plan$names
       sas_rt_ds(work, i$name, keep = plan$vars, rename = i$rename)
     } else if (has_opts) {
@@ -1310,7 +1414,13 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     if (!is.null(i$firstobs) || !is.null(i$obs)) {
       d <- sas_rt_obs_window(d, i$firstobs, i$obs)
     }
-    expected <- if (has_opts) plan_names else m$vars
+    expected <- if (has_opts) {
+      plan_names
+    } else if (is.null(m)) {
+      NULL
+    } else {
+      m@names
+    }
     if (!spec$translated && !is.null(m) && !identical(names(d), expected)) {
       abort_unsupported_construct(paste0(
         "the input ",
@@ -1401,14 +1511,15 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     x <- df[[j]]
     mi <- ds_form_in_meta(spec, v)
     if (!is.null(mi)) {
-      disp[j] <- mi$disp[[v]] %||% v
+      k <- match(v, mi@names)
+      disp[j] <- mi@disp[[k]] %||% v
       x <- col_attrs_set(
         x,
         list(
-          label = mi$labels[[v]],
-          format = mi$formats[[v]],
-          informat = mi$informats[[v]],
-          length = mi$len[[v]] %||% 8L,
+          label = mi@labels[[k]],
+          format = mi@formats[[k]],
+          informat = mi@informats[[k]],
+          length = mi@lengths[[k]] %||% 8L,
           var = v
         )
       )
@@ -1430,7 +1541,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
 ds_form_in_meta <- function(spec, v) {
   for (i in spec$inputs) {
     m <- spec$in_meta[[i$name]]
-    if (!is.null(m) && v %in% m$vars) {
+    if (!is.null(m) && v %in% m@names) {
       return(m)
     }
   }
@@ -1546,8 +1657,8 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.null(m)) {
       fail("`.sas_src` gives no metadata")
     }
-    extra <- setdiff(names(d), m$vars)
-    lack <- setdiff(m$vars, names(d))
+    extra <- setdiff(names(d), m@names)
+    lack <- setdiff(m@names, names(d))
     if (length(extra) || length(lack)) {
       fail(paste0(
         "the columns differ from the variables of `.sas_src`",
@@ -1555,7 +1666,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
         if (length(lack)) paste0(" (missing: ", paste(lack, collapse = " "), ")")
       ))
     }
-    vars <- m$vars
+    vars <- m@names
   } else {
     vars <- names(d)
   }
@@ -1566,15 +1677,6 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   if (length(unk)) {
     fail(paste0("sas_attrs() names variables that are not output: ", paste(unk, collapse = " ")))
   }
-  out_m <- list(
-    vars = vars,
-    type = list(),
-    len = list(),
-    formats = list(),
-    disp = list(),
-    labels = list(),
-    informats = list()
-  )
   # the columns are replaced in the bare list (a tibble's `[[<-` checks the
   # whole data frame per column: time n^2 in the columns), the data frame's
   # attributes restored after the loop
@@ -1585,32 +1687,21 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   # variable built in preallocated lists (a list grown by name is copied per
   # variable): time linear in the columns
   n <- length(vars)
-  one <- function(v, x) if (is.null(x)) list() else stats::setNames(list(x), v)
-  m_fields <- c("type", "len", "labels", "formats", "informats")
-  m_at <- lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(m[[f]], vars))
   attrs_at <- list_lookup(unclass(attrs), vars_old)
   in_input <- vars_old %in% rd$input_vars
   disp_in <- list_lookup(as.list(rd$disp), vars_old)
-  in_fields <- c("len", "labels", "formats", "informats")
   src <- rep(NA_integer_, n)
-  in_at <- vector("list", length(spec$inputs))
   for (k in seq_along(spec$inputs)) {
     im <- spec$in_meta[[spec$inputs[[k]]$name]]
     if (!is.null(im)) {
-      src[is.na(src) & in_input & vars_old %in% im$vars] <- k
-      if (any(src == k, na.rm = TRUE)) {
-        in_at[[k]] <- lapply(stats::setNames(in_fields, in_fields), function(f) {
-          list_lookup(im[[f]], vars_old)
-        })
-      }
+      src[is.na(src) & in_input & vars_old %in% im@names] <- k
     }
   }
   type_l <- len_l <- fmt_l <- inf_l <- lab_l <- disp_l <- vector("list", n)
   for (j in seq_along(vars)) {
     v <- vars[j]
     vo <- vars_old[j]
-    m_v <- lapply(m_at, function(x) one(v, x[[j]]))
-    mi_v <- if (!is.na(src[j])) lapply(in_at[[src[j]]], function(x) one(vo, x[[j]]))
+    mi <- if (!is.na(src[j])) spec$in_meta[[spec$inputs[[src[j]]]$name]] else NULL
     x <- d[[j]]
     attributes(x) <- NULL
     type <- if (is.character(x)) {
@@ -1625,22 +1716,23 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.logical(x) && identical(type, "num")) {
       x <- as.numeric(x)
     }
-    if (spec$src && !identical(type, m_v$type[[v]])) {
+    m_type <- if (is.null(m)) NULL else descriptor_value(m, "types", v)
+    if (spec$src && !identical(type, m_type)) {
       fail(paste0(
         "column ",
         v,
         " is ",
         class(x)[1],
         "; `.sas_src` makes it ",
-        if (m_v$type[[v]] == "char") "character" else "numeric (double)"
+        if (identical(m_type, "char")) "character" else "numeric (double)"
       ))
     }
     if (is.null(type)) {
       fail(paste0("column ", v, " is ", class(x)[1], "; a variable is character or double"))
     }
-    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m_v, fail, mi = mi_v, vo = vo)
+    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m, fail, mi = mi, vo = vo)
     if (spec$src) {
-      ds_form_attr_check(v, a, m_v, fail)
+      ds_form_attr_check(v, a, m, fail)
     }
     if (spec$translated) {
       # the translation stores its values as the program path does
@@ -1676,16 +1768,24 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       }
     )
   }
-  # as assignments by name: an element set to NULL is left out
-  named <- function(x) {
-    if (!length(x)) list() else Filter(Negate(is.null), stats::setNames(x, vars))
-  }
-  out_m$type <- named(type_l)
-  out_m$len <- named(len_l)
-  out_m$formats <- named(fmt_l)
-  out_m$informats <- named(inf_l)
-  out_m$labels <- named(lab_l)
-  out_m$disp <- named(disp_l)
+  out_m <- new_descriptor(
+    names = vars,
+    disp = vapply(disp_l, function(x) as.character(x %||% ""), ""),
+    types = unlist(type_l, use.names = FALSE),
+    lengths = as.integer(unlist(len_l, use.names = FALSE)),
+    formats = fmt_l,
+    informats = inf_l,
+    labels = lab_l
+  )
+  attr(out_m, "sasonr_meta_order") <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "disp",
+    "labels",
+    "informats"
+  )
   attributes(d) <- d_attrs
   list(data = tibble::as_tibble(d), meta = out_m)
 }
@@ -1735,16 +1835,16 @@ ds_form_attr_derive <- function(
   unset <- structure(list(), class = "ds_form_unset")
   base <- if (!is.null(mi)) {
     list(
-      len = mi$len[[vo]] %||% 8L,
-      label = mi$labels[[vo]],
-      format = mi$formats[[vo]],
-      informat = mi$informats[[vo]]
+      len = descriptor_value(mi, "lengths", vo, 8L),
+      label = descriptor_value(mi, "labels", vo),
+      format = descriptor_value(mi, "formats", vo),
+      informat = descriptor_value(mi, "informats", vo)
     )
   } else if (type == "num") {
     list(len = 8L, label = NULL, format = NULL, informat = NULL)
   } else {
     list(
-      len = if (spec$src && !"len" %in% given) m$len[[v]] else unset,
+      len = if (spec$src && !"len" %in% given) descriptor_value(m, "lengths", v) else unset,
       label = NULL,
       format = NULL,
       informat = NULL
@@ -1799,10 +1899,10 @@ ds_form_attr_derive <- function(
 # The derived attributes `a` of `v` must equal the analysis `m` of `.sas_src`.
 ds_form_attr_check <- function(v, a, m, fail) {
   got <- list(
-    len = m$len[[v]] %||% 8L,
-    label = m$labels[[v]],
-    format = m$formats[[v]]$text,
-    informat = m$informats[[v]]$text
+    len = descriptor_value(m, "lengths", v, 8L),
+    label = descriptor_value(m, "labels", v),
+    format = descriptor_value(m, "formats", v)$text,
+    informat = descriptor_value(m, "informats", v)$text
   )
   want <- list(len = a$len, label = a$label, format = a$format$text, informat = a$informat$text)
   for (f in names(got)) {

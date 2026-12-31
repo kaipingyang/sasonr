@@ -125,12 +125,12 @@ test_that("WHERE=, WHERE statements, FIRSTOBS= and OBS= are written in the decla
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
 })
 
-test_that("WHERE OF lists and IS NOT NULL are written back", {
-  e <- sas_parse_expr("sum(of x1-x3) > 1", where = TRUE)
-  expect_identical(sasonr:::where_code_text(e), "SUM(of x1-x3) > 1")
-  chk <- sasonr:::where_code_checked(e)
-  expect_identical(chk$code, "SUM(of x1-x3) > 1")
-  expect_identical(chk$norm, "SUM(of)>1")
+test_that("WHERE OF lists are a syntax error and IS NOT NULL is written back", {
+  expect_error(
+    sas_parse_expr("sum(of x1-x3) > 1", where = TRUE),
+    "Syntax error while parsing WHERE clause\\.",
+    class = "sasonr_syntax_error"
+  )
 
   prog <- paste(
     "data flags; input id nd; datalines;",
@@ -302,8 +302,8 @@ test_that("the comment above a function of WORK says why the form does not fit",
 
 test_that("a SAS function is called directly with its place, which places its NOTE", {
   expect_true(all(vapply(
-    grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE),
-    function(f) ".at" %in% names(formals(getExportedValue("sasonr", f))),
+    grep("^sas_fn_", getNamespaceExports("sasonr.functions"), value = TRUE),
+    function(f) ".at" %in% names(formals(getExportedValue("sasonr.functions", f))),
     NA
   )))
   # LGAMMA had no `.at` before every sas_fn_* took one

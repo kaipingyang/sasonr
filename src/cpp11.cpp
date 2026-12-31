@@ -26,20 +26,6 @@ extern "C" SEXP _sasonr_dsir_cfg_cpp(SEXP stmts, SEXP ctx, SEXP want_ir) {
     return cpp11::as_sexp(dsir_cfg_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(stmts), cpp11::as_cpp<cpp11::decay_t<SEXP>>(ctx), cpp11::as_cpp<cpp11::decay_t<bool>>(want_ir)));
   END_CPP11
 }
-// chr_trim.cpp
-SEXP chr_rtrim_cpp(SEXP x);
-extern "C" SEXP _sasonr_chr_rtrim_cpp(SEXP x) {
-  BEGIN_CPP11
-    return cpp11::as_sexp(chr_rtrim_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(x)));
-  END_CPP11
-}
-// lex.cpp
-list lex_cpp(strings text, int first_line, bool lossless);
-extern "C" SEXP _sasonr_lex_cpp(SEXP text, SEXP first_line, SEXP lossless) {
-  BEGIN_CPP11
-    return cpp11::as_sexp(lex_cpp(cpp11::as_cpp<cpp11::decay_t<strings>>(text), cpp11::as_cpp<cpp11::decay_t<int>>(first_line), cpp11::as_cpp<cpp11::decay_t<bool>>(lossless)));
-  END_CPP11
-}
 // parse_build.cpp
 SEXP cparse_build_cpp(SEXP r, SEXP value, SEXP value_to, SEXP paylen, int n, SEXP ptype, SEXP pvalue, SEXP plow, SEXP pline, SEXP pcol);
 extern "C" SEXP _sasonr_cparse_build_cpp(SEXP r, SEXP value, SEXP value_to, SEXP paylen, SEXP n, SEXP ptype, SEXP pvalue, SEXP plow, SEXP pline, SEXP pcol) {
@@ -94,11 +80,9 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"_sasonr_an_expr_cpp",           (DL_FUNC) &_sasonr_an_expr_cpp,            3},
     {"_sasonr_an_stmts_cpp",          (DL_FUNC) &_sasonr_an_stmts_cpp,           3},
-    {"_sasonr_chr_rtrim_cpp",         (DL_FUNC) &_sasonr_chr_rtrim_cpp,          1},
     {"_sasonr_cparse_build_cpp",      (DL_FUNC) &_sasonr_cparse_build_cpp,      10},
     {"_sasonr_dsir_cfg_cpp",          (DL_FUNC) &_sasonr_dsir_cfg_cpp,           3},
     {"_sasonr_lang_strings_cpp",      (DL_FUNC) &_sasonr_lang_strings_cpp,       1},
-    {"_sasonr_lex_cpp",               (DL_FUNC) &_sasonr_lex_cpp,                3},
     {"_sasonr_list_field_values_cpp", (DL_FUNC) &_sasonr_list_field_values_cpp,  2},
     {"_sasonr_parse_expr_cpp",        (DL_FUNC) &_sasonr_parse_expr_cpp,         8},
     {"_sasonr_parse_stmt_cpp",        (DL_FUNC) &_sasonr_parse_stmt_cpp,         7},

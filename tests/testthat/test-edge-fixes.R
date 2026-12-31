@@ -86,7 +86,7 @@ test_that("time informats: separators, signs and AM/PM", {
 })
 
 test_that("date formats outside the range of dates and negative datetimes", {
-  f <- function(x, fmt) sas_format(x, sas_fmt_text(fmt))
+  f <- function(x, fmt) sas_fmt_apply(x, sas_fmt(fmt))
   expect_identical(f(c(-138062, 6999999), "date9."), c("*********", "*********"))
   expect_identical(f(-138061, "date9."), "01JAN1582")
   expect_identical(f(-0.5, "datetime16."), "01JAN60:00:00:00")
@@ -151,7 +151,7 @@ test_that("a number below the smallest normal number read with HEX16.", {
   )$work$t
   expect_identical(w$x, 2^-1074)
   expect_identical(1 / w$y, Inf)
-  expect_identical(sas_fmt_best(2^-1074, 32L), strrep(" ", 31) |> paste0("0"))
+  expect_identical(sas_fmt_apply(2^-1074, 32L), strrep(" ", 31) |> paste0("0"))
   # results that depend on how the number is taken fail loud
   for (code in c("length c $ 8; c = put(x, comma8.2);")) {
     expect_error(

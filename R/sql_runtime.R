@@ -2,6 +2,26 @@
 # back end (join candidate pairs and grouped aggregation), and the SQL
 # report (listing).
 
+# SQL-local copies of two small helpers: these have no shared semantics with
+# the core, and the SQL package carries them when it moves.
+sql_ds_missing_text <- function(name) {
+  full <- ifelse(grepl(".", name, fixed = TRUE), toupper(name), paste0("WORK.", toupper(name)))
+  paste0("File ", full, ".DATA does not exist.")
+}
+
+sql_env_append_vec <- function(env, name, value) {
+  x <- env[[name]]
+  env[[name]] <- NULL
+  n <- length(x)
+  if (is.null(x)) {
+    x <- value
+  } else {
+    x[n + seq_along(value)] <- value
+  }
+  env[[name]] <- x
+  invisible()
+}
+
 # Expression helpers ------------------------------------------------------------
 
 #' @export
@@ -212,7 +232,7 @@ sql_duck_set_memory <- function(con) {
 }
 
 sql_duck <- function(eng) {
-  sql <- eng$session$sql
+  sql <- sql_eng_store(eng)$sql
   if (is.null(sql$con)) {
     # (the connection a closed session left, sql_duck_close(), or a new one)
     drv <- sql_duck_driver()
@@ -269,7 +289,7 @@ sql_duck_get <- function(eng, sql, params = list(), entry = NULL) {
       return(res)
     }
   }
-  if (length(eng$session$sql$reg_wait)) {
+  if (length(sql_eng_store(eng)$sql$reg_wait)) {
     sql_duck_reg_wait(eng)
   }
   api <- sql_duck_api()
@@ -278,7 +298,7 @@ sql_duck_get <- function(eng, sql, params = list(), entry = NULL) {
       if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
     )
   }
-  s <- eng$session$sql
+  s <- sql_eng_store(eng)$sql
   cache <- s$stmts
   if (is.null(cache)) {
     cache <- new.env(parent = emptyenv())
@@ -358,7 +378,7 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
     lit <- lit[idx]
   }
   text <- trimws(paste0(c(rbind(parts, c(lit, ""))), collapse = ""), "right")
-  s <- eng$session$sql
+  s <- sql_eng_store(eng)$sql
   if (is.null(s$rel_opts)) {
     o <- con@convert_opts
     o$experimental <- FALSE
@@ -859,7 +879,17 @@ sql_name_lines <- function(h, width) {
 
 #' PROC SQL report for a query result (as written to the listing)
 #' @keywords internal
-sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
+sas_sql_listing <- function(rel, titles = character(), number = FALSE, options = list()) {
+  if (inherits(rel, "sasonr_ods_table")) {
+    info <- sql_table_render_info(rel)
+    rel <- list(cols = info$cols, data = info$data)
+    if (missing(number)) {
+      number <- info$number
+    }
+    if (is.null(options$linesize)) {
+      options$linesize <- info$linesize %||% 132L
+    }
+  }
   cols <- rel$cols
   d <- rel$data
   hdrs <- vapply(cols, function(c) c$label %||% c$disp %||% "", "")
@@ -902,10 +932,10 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
     c <- cols[[k]]
     v <- d[[c$id]]
     if (c$type == "char") {
-      s <- if (is.null(c$format)) v else sas_format(v, c$format)
+      s <- if (is.null(c$format)) v else sas_fmt_apply(v, c$format)
       return(text_pad_right(chr_rtrim(s), widths[k]))
     }
-    s <- if (is.null(c$format)) sas_fmt_best(v, 8L) else sas_format(v, c$format)
+    s <- if (is.null(c$format)) sas_fmt_apply(v, 8L) else sas_fmt_apply(v, c$format)
     # the listing right-aligns missing values (w.d puts them in the units column)
     s[is.na(v)] <- trimws(s[is.na(v)])
     text_pad_left(s, widths[k])
@@ -930,7 +960,8 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
   }
   # a report wider than the line: the character columns are narrowed by a
   # rule not supported (fail loud)
-  if (sum(widths) + 2L * (length(widths) - 1L) > rt_linesize()) {
+  linesize <- options$linesize %||% 132L
+  if (sum(widths) + 2L * (length(widths) - 1L) > linesize) {
     abort_unsupported(
       "a PROC SQL report wider than LINESIZE (the narrowing of its columns is not implemented)"
     )

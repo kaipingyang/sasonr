@@ -199,14 +199,14 @@ pad_char_columns <- function(df) {
 }
 
 # One character column padded to its longest value (at least 1 byte):
-# sas_as_char(x, meta_default(x)) with the distinct values found once (a
+# sas_as_char(x, descriptor_default(x)) with the distinct values found once (a
 # column already at one length, as a column of a stored data set is, comes
 # back as it is).
 pad_char_column <- function(x) {
   b <- chr_blank_na(x)
   d <- chr_distinct(b)
   if (is.null(d)) {
-    return(sas_as_char(x, meta_default(x)))
+    return(sas_as_char(x, descriptor_default(x)))
   }
   n <- nchar(d$u)
   len <- max(1L, n)

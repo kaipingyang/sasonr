@@ -1,7 +1,10 @@
 # Loading the package: the IDE layer subscribes to the session events
-# (ide_hooks.R). The compiled code (src/) is the lexer (src/lex.cpp).
+# (ide_hooks.R). The lexer is in sasonr.lang.
 
 #' @useDynLib sasonr, .registration = TRUE
+#' @import sasonr.functions
+#' @import sasonr.lang
+#' @import sasonr.ods
 #' @noRd
 NULL
 
@@ -13,16 +16,14 @@ NULL
   # macro lookup/quoting and the SASHELP membership test
   fn_register(
     settings = function() .active$session,
-    macro_lookup = function(symtab, name) {
-      if (inherits(symtab, "sasonr_macro_session")) {
-        mv_get(symtab, name)
-      } else {
-        get0(name, envir = symtab, inherits = FALSE)
-      }
-    },
     macro_unmask = function(x) mq_unmask(x),
     sashelp_has = sashelp_has
   )
+  # providers of the ODS layer: the HTML table renderers and PROC labels
+  ods_register("html_template", "print", html_base_print)
+  ods_register("html_template", "tabulate", html_base_tabulate)
+  ods_register("html_template", "sql", html_base_sql)
+  ods_register("proc_label", "lookup", proc_label)
   invisible()
 }
 

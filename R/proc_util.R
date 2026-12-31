@@ -210,15 +210,6 @@ proc_var_info <- function(st, vars) {
 
 # Values ------------------------------------------------------------------------
 
-# Display text of values (trimmed): formatted, else BEST12. / character value.
-proc_value_text <- function(x, info) {
-  if (is.character(x)) {
-    s <- if (is.null(info$fmt)) x else sas_format(x, info$fmt)
-    return(trimws(chr_rtrim(s), which = "left") |> chr_rtrim())
-  }
-  trimws(sas_format(x, info$fmt))
-}
-
 # Grouping key of values: formatted text when a format is attached, else the
 # value itself (character values without trailing blanks; numeric missing
 # values keep their special-missing identity).
@@ -378,19 +369,20 @@ proc_by_line <- function(df, r, by, info) {
 # informat, label, disp).
 proc_out_meta <- function(cols) {
   vars <- vapply(cols, `[[`, "", "name")
-  m <- list(
-    vars = vars,
-    type = stats::setNames(lapply(cols, function(c) if (c$char) "char" else "num"), vars),
-    len = stats::setNames(
-      lapply(cols, function(c) vctrs::vec_cast(c$len %||% 8L, integer())),
-      vars
+  new_descriptor(
+    names = vars,
+    disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
+    types = vapply(cols, function(c) if (isTRUE(c$char)) "char" else "num", "", USE.NAMES = FALSE),
+    lengths = vapply(
+      cols,
+      function(c) vctrs::vec_cast(c$len %||% 8L, integer()),
+      1L,
+      USE.NAMES = FALSE
     ),
-    formats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "fmt"), vars)),
-    informats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "informat"), vars)),
-    labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), vars)),
-    disp = stats::setNames(lapply(cols, function(c) c$disp %||% c$name), vars)
+    formats = lapply(cols, `[[`, "fmt"),
+    informats = lapply(cols, `[[`, "informat"),
+    labels = lapply(cols, `[[`, "label")
   )
-  m
 }
 
 #' Store PROC output data sets in WORK; returns their metadata
@@ -403,8 +395,16 @@ sas_rt_store <- function(work, outs) {
   for (nm in names(outs)) {
     d <- outs[[nm]]$data
     m <- outs[[nm]]$meta
+    if (!descriptor_known(m)) {
+      rlang::abort(
+        paste0("PROC output data set ", toupper(nm), " has no descriptor"),
+        class = "sasonr_internal_error"
+      )
+    }
     for (v in names(d)) {
-      if (is.character(d[[v]])) d[[v]] <- sas_as_char(d[[v]], m$len[[v]])
+      if (is.character(d[[v]])) {
+        d[[v]] <- sas_as_char(d[[v]], m@lengths[[match(v, m@names)]])
+      }
     }
     assign(nm, tibble::as_tibble(d), envir = work)
     meta[[nm]] <- m
@@ -464,10 +464,4 @@ render_table <- function(cols, gap = 4L, rule = TRUE) {
 
 table_width <- function(cols, gap) {
   sum(vapply(cols, function(c) vctrs::vec_cast(c$width, integer()), 1L)) + gap * (length(cols) - 1L)
-}
-
-# Numeric values are right aligned unless a user-defined format turns them into
-# labels.
-proc_right_align <- function(info) {
-  !info$char && (is.null(info$fmt) || is.null(user_fmt(info$fmt$name, FALSE)))
 }

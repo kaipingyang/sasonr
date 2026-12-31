@@ -22,7 +22,7 @@ test_that("sas_if_else() keeps a variable only through .else; without it unmatch
 })
 
 test_that("conditions take SAS truth: missing values of every kind and 0 are false", {
-  x <- c(sas_missing(".A"), sas_missing("._"), NA, 0, -2, 1e-300)
+  x <- c(sas_na(".A"), sas_na("._"), NA, 0, -2, 1e-300)
   expect_identical(sas_if_else(x ~ "t", .else = "f"), c("f", "f", "f", "f", "t", "t"))
   expect_identical(sas_select(x ~ "t", .otherwise = "f"), c("f", "f", "f", "f", "t", "t"))
   expect_identical(sas_if_else(c(NA, TRUE) ~ 1, .else = 2), c(2, 1))
@@ -35,14 +35,14 @@ test_that("sas_select() compares WHEN values with SAS rules", {
     sas_select(.x = c1, "a" ~ "A", c("bb   ", "ccc") ~ "BC", " " ~ "BLANK", .otherwise = "OTHER"),
     c("A", "BC", "BLANK", "BC", "OTHER", "BC")
   )
-  x <- c(1, 2, NA, sas_missing(".A"), 3)
+  x <- c(1, 2, NA, sas_na(".A"), 3)
   # a missing value equals only the same kind of missing value
   expect_identical(
     sas_select(
       .x = x,
       c(1, 2) ~ "ONE2",
       NA_real_ ~ "MISS",
-      sas_missing(".A") ~ "MISSA",
+      sas_na(".A") ~ "MISSA",
       .otherwise = "OTHER"
     ),
     c("ONE2", "ONE2", "MISS", "MISSA", "OTHER")

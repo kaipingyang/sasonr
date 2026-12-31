@@ -244,8 +244,19 @@ sql_duck_sweep <- function(session, budget = 8L) {
 # kind, mc, j)).  The registered frame holds the member's own vectors (no copy)
 # and the row number `r0`; it is registered again (O(1)) only when a column is
 # added.
+sql_eng_store <- function(eng) {
+  s <- eng$s
+  if (is.null(s)) {
+    rlang::abort(
+      "internal error: the SQL execution store is not bound.",
+      .internal = TRUE
+    )
+  }
+  s
+}
+
 sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
-  session <- eng$session
+  session <- sql_eng_store(eng)
   reg <- sql_duck_reg(session)
   d <- if (is.null(df)) get(name, envir = session$work, inherits = FALSE) else df
   e <- reg[[name]]
@@ -266,7 +277,7 @@ sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
     assign(name, e, envir = reg)
     sql <- session$sql
     sql$reg_live <- sql$reg_live + 1L
-    env_append_vec(sql, "reg_queue", name)
+    sql_env_append_vec(sql, "reg_queue", name)
   }
   new <- setdiff(vars, names(e$cols))
   if (length(new) == 0L && !is.null(e$phys)) {
@@ -328,7 +339,7 @@ sql_duck_check_phys <- function(plan) {
 # registered yet, sql_duck_reg_entry()), before a query reads them; an entry
 # released in the meantime is not registered.
 sql_duck_reg_wait <- function(eng) {
-  sql <- eng$session$sql
+  sql <- sql_eng_store(eng)$sql
   wait <- sql$reg_wait
   sql$reg_wait <- NULL
   con <- NULL

@@ -190,7 +190,7 @@ test_that("the layout is a valid render model with listing-only rule rows", {
   st <- sas_settings(linesize = 132L, center = FALSE)
   res <- sasonr:::report_compute(df, report_spec_fixture(c("ul", "summarize"), TRUE), st)
   m <- sasonr:::layout_report(res$tables[[1]], "listing")
-  expect_silent(sasonr:::validate_sasonr_render_table(m))
+  expect_silent(sasonr.ods:::validate_sasonr_render_table(m))
   expect_identical(m$cols$space, c(2L, 2L))
   # HEADLINE and one UL rule per group
   expect_identical(sum(m$rows$listing_only), 3L)
@@ -419,9 +419,9 @@ test_that("COMPUTE LINE: pointer from page column 1, formats, repetition, centri
 })
 
 test_that("blank lines kept at the end of a page stay there", {
-  x <- sasonr:::lst_keep_trailing_blanks(c("a", "b", "", ""))
-  pg <- sasonr:::lst_paginate(
-    sasonr:::lst_unit(x),
+  x <- sasonr.ods:::lst_keep_trailing_blanks(c("a", "b", "", ""))
+  pg <- sasonr.ods:::lst_paginate(
+    sasonr.ods:::lst_unit(x),
     list(formdlim = "", linesize = 80L, center = FALSE),
     TRUE
   )

@@ -750,21 +750,6 @@ log_line_kinds <- function(lines, put = rep(FALSE, length(lines))) {
   kinds
 }
 
-# Lines as the text log shows them: each element split at "\n".  An element
-# of PUT output (`put`) is always written: an empty element is an empty line
-# and a trailing "\n" ends with an empty line (a PUT line whose values are
-# blank).  An empty element of a message is no line (an empty line inside an
-# element is kept).  No element is NA (an internal error).
-log_split_lines <- function(x, put = rep(FALSE, length(x))) {
-  x <- as.character(x)
-  if (anyNA(x)) {
-    rlang::abort("log_split_lines(): an NA log line.", .internal = TRUE)
-  }
-  x[put] <- paste0(x[put], "\n")
-  parts <- strsplit(x, "\n", fixed = TRUE)
-  list(lines = unlist(parts) %||% character(), put = rep(put, lengths(parts)))
-}
-
 # Record lines of mixed kinds (the step buffer `.log`, the NOTEs of a PROC
 # DATASETS step): one event per message and one per run of PUT lines that
 # follow each other, in order (a message between PUT lines ends the run; the
@@ -1082,6 +1067,16 @@ log_approx_reset <- function(rt) {
   invisible()
 }
 
+log_approx_set <- function(rt, value) {
+  rt$approx <- value
+  invisible()
+}
+
+log_approx_bind <- function(fn) {
+  .fn_sink$approx <- fn
+  invisible()
+}
+
 log_approx_add <- function(rt, feature) {
   if (feature %in% rt$approx) {
     return(FALSE)
@@ -1180,6 +1175,12 @@ log_emit_buffer <- function(eng, buf, phase = "run") {
 # The catalogue entry of `id`.
 log_entry <- function(id) {
   m <- log_catalog[[id]]
+  if (is.null(m) && startsWith(id, "sql.")) {
+    sm <- sql_message_table[[id]]
+    if (!is.null(sm)) {
+      m <- log_msg(sm$level, sm$template)
+    }
+  }
   if (is.null(m)) {
     rlang::abort(paste0("log message `", id, "` is not in the catalogue."), .internal = TRUE)
   }
@@ -1736,4 +1737,30 @@ log_places_fill <- function(eng, slots, out, text, own_phase = character()) {
   }
   ev <- c(ev, new)
   invisible()
+}
+
+# Break a log message into lines of at most LINESIZE columns at blanks (SAS
+# continues on lines indented by `indent`, the width of the message prefix).
+# Each word but the last is written with the blank after it, so a line that
+# goes on holds at most LINESIZE - 1 columns of text; the last word may end
+# in column LINESIZE.
+log_wrap <- function(text, indent = 6L, ls = rt_linesize()) {
+  words <- strsplit(text, " ", fixed = TRUE)[[1]]
+  n <- length(words)
+  lines <- character(n)
+  n_out <- 0L
+  cur <- ""
+  for (k in seq_len(n)) {
+    w <- words[k]
+    cand <- if (nzchar(cur)) paste(cur, w) else w
+    if (nchar(cand) + (k < n) > ls && nzchar(cur)) {
+      n_out <- n_out + 1L
+      lines[n_out] <- cur
+      cur <- paste0(strrep(" ", indent), w)
+    } else {
+      cur <- cand
+    }
+  }
+  lines[n_out + 1L] <- cur
+  lines[seq_len(n_out + 1L)]
 }

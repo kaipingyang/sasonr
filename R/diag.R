@@ -55,6 +55,19 @@ rt_reset <- function(rt = rt_diag()) {
   invisible()
 }
 
+#' Record the number of lines FILE PRINT wrote
+#'
+#' The callback [sas_rt_print_file()] uses for the line count; generated code
+#' passes this function.
+#' @param n The number of lines written to file PRINT.
+#' @export
+#' @keywords internal
+sas_rt_print_n <- function(n) {
+  rt <- rt_diag()
+  rt$print_n <- n
+  invisible(n)
+}
+
 # The engine's implementation of the diagnostics sink of the function layer
 # (fn_sink.R): the records go to the run-time state of the bound session
 # (rt_diag()) and its log places.  Installed by sas_rt_active() (session.R)
@@ -175,7 +188,8 @@ sas_rt_where_cond <- function(x) {
   if (any(startsWith(added, "NOTE: Division by zero detected"))) {
     abort_unsupported("a division by zero in a WHERE condition")
   }
-  rt$notes <- saved$notes
+  cat_warn <- grepl("^WARNING: In a call to the CAT", added)
+  rt$notes <- c(saved$notes, added[cat_warn])
   log_places_restore(rt, saved$places)
   rt$mv_rerun <- saved$mv_rerun
   rt$err <- saved$err
@@ -252,10 +266,10 @@ sas_rt_dump_spec <- function(vars, names, fmts = list()) {
 
 dump_value <- function(v, fmt) {
   if (is.character(v)) {
-    out <- strip_both(if (is.null(fmt)) v else sas_format(v, fmt))
+    out <- strip_both(if (is.null(fmt)) v else sas_fmt_apply(v, fmt))
     return(ifelse(nzchar(out), out, " "))
   }
-  trimws(sas_format(v, fmt))
+  trimws(sas_fmt_apply(v, fmt))
 }
 
 #' The lines of PUT _ALL_: every variable of the PDV as `name=value`, then

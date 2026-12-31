@@ -50,8 +50,8 @@ freq_output_kw <- c(
 )
 
 # Every statistic request (TABLES options, EXACT, OUTPUT keywords) goes
-# through the PROC statistics registry (inst/registry/proc_stats.csv, rows with
-# proc FREQ; proc_stat_check(), the same strict gate as every other PROC
+# through the sasonr.functions PROC statistics registry (rows with proc FREQ;
+# proc_stat_check(), the same strict gate as every other PROC
 # statistic and function).  CHISQ, FISHER, EXACT FISHER, BINOMIAL, ALPHA and the
 # crosstab cell statistics are supported (values and listing); the others are
 # unsupported and fail loud with sasonr.strict = TRUE.
@@ -972,8 +972,8 @@ freq_form_outputs <- function(spec) {
   lay <- proc_plan(freq_ir_of(spec), layout_of_info(spec$info))
   meta <- list()
   for (nm in names(lay)) {
-    if (layout_known(lay[[nm]])) {
-      meta[[nm]] <- layout_meta(lay[[nm]])
+    if (descriptor_known(lay[[nm]])) {
+      meta[[nm]] <- lay[[nm]]
     }
   }
   list(names = unique(outs), meta = meta, warnings = character())
@@ -1068,7 +1068,7 @@ freq_num <- function(v) {
   if (abs(v - round(v)) < 1e-9 * max(1, abs(v))) {
     return(display_fixed(v, 0L))
   }
-  trimws(sas_fmt_best(v, 8L))
+  trimws(sas_fmt_apply(v, 8L))
 }
 freq_pct <- function(v) if (is.na(v)) "." else display_fixed(v, 2L)
 # freq_num() and freq_pct() of a whole column
@@ -1081,7 +1081,7 @@ freq_num_v <- function(v) {
   }
   oth <- ok & !int
   if (any(oth)) {
-    out[oth] <- trimws(sas_fmt_best(v[oth], 8L))
+    out[oth] <- trimws(sas_fmt_apply(v[oth], 8L))
   }
   out
 }
@@ -1100,7 +1100,7 @@ freq_stat_num <- function(v) {
   if (is.na(v)) {
     return(".")
   }
-  trimws(sas_fmt_best(v, 6L))
+  trimws(sas_fmt_apply(v, 6L))
 }
 
 # The tables of a PROC FREQ step (registry compute()).  Each table holds the
@@ -1398,7 +1398,7 @@ freq_compute <- function(df, sp) {
     }
     m <- proc_out_meta(cols)
     # the data set label of a TABLES OUT= data set
-    m$memlabel <- "Frequency Counts and Percentages"
+    m@memlabel <- "Frequency Counts and Percentages"
     outs[[nm]] <- proc_out_options(data, m, x$opts, x$line)
   }
   if (!is.null(sp$output)) {
@@ -1765,6 +1765,18 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
   x$CumFrequency <- ifelse(mp, NA_real_, cum)
   x$CumPercent <- ifelse(mp, NA_real_, cpct)
   x <- tibble::as_tibble(x)
+  fmt <- vector("list", ncol(x))
+  names(fmt) <- names(x)
+  fmt$Frequency <- list(text = freq_num_v(x$Frequency))
+  if (!is.null(test) && identical(test$kind, "f")) {
+    fmt$TestFrequency <- list(text = freq_num_v(x$TestFrequency))
+  }
+  fmt$Percent <- list(text = freq_pct_v(x$Percent))
+  if (!is.null(test) && identical(test$kind, "p")) {
+    fmt$TestPercent <- list(text = freq_pct_v(x$TestPercent))
+  }
+  fmt$CumFrequency <- list(text = freq_num_v(x$CumFrequency))
+  fmt$CumPercent <- list(text = freq_pct_v(x$CumPercent))
   hidden <- c(
     FALSE,
     isTRUE(o$nofreq),
@@ -1785,6 +1797,7 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
       names(x),
       label = c(i$disp, names(x)[-1]),
       hidden = hidden,
+      format = unname(fmt),
       role = c("class", rep("stat", ncol(x) - 1L))
     )
   )
@@ -2036,6 +2049,12 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
   x$RowPercent <- sv("row")
   x$ColPercent <- sv("col")
   x <- tibble::as_tibble(x)
+  fmt <- vector("list", ncol(x))
+  names(fmt) <- names(x)
+  fmt$Frequency <- list(text = freq_num_v(x$Frequency))
+  fmt$Percent <- list(text = freq_pct_v(x$Percent))
+  fmt$RowPercent <- list(text = freq_pct_v(x$RowPercent))
+  fmt$ColPercent <- list(text = freq_pct_v(x$ColPercent))
   stat_cols <- c(
     freq = "Frequency",
     expected = "Expected",
@@ -2057,6 +2076,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
       names(x),
       label = c(ri$disp, ci$disp, "_TYPE_", stat_cols),
       hidden = unname(hidden),
+      format = unname(fmt),
       role = c("class", "class", "label", rep("stat", 7L))
     )
   )
@@ -2067,7 +2087,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     !is.null(ci$fmt) &&
       !is.null(user_fmt(ci$fmt$name, is.character(lc$values) || isTRUE(ci$fmt$char)))
   ) {
-    chv <- substr(chr_rtrim(sas_format(lc$values, ci$fmt)), 1L, C)
+    chv <- substr(chr_rtrim(sas_fmt_apply(lc$values, ci$fmt)), 1L, C)
     chv[is.na(chv)] <- lc$text[is.na(chv)]
   }
   attr(tb, "freq") <- list(
@@ -2277,6 +2297,12 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
     x$CumFrequency <- cum
     x$CumPercent <- cum / tot * 100
     x <- tibble::as_tibble(x)
+    fmt <- vector("list", ncol(x))
+    names(fmt) <- names(x)
+    fmt$Frequency <- list(text = freq_num_v(x$Frequency))
+    fmt$Percent <- list(text = freq_pct_v(x$Percent))
+    fmt$CumFrequency <- list(text = freq_num_v(x$CumFrequency))
+    fmt$CumPercent <- list(text = freq_pct_v(x$CumPercent))
     show_pct <- !isTRUE(o$nopercent)
     show_cum <- !isTRUE(o$nocum)
     tb <- new_sasonr_ods_table(
@@ -2290,6 +2316,7 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
         names(x),
         label = c(vapply(vars, function(v) info[[v]]$disp, ""), names(x)[-seq_len(k)]),
         hidden = c(rep(FALSE, k + 1L), !show_pct, !show_cum, !show_cum || !show_pct),
+        format = unname(fmt),
         role = c(rep("class", k), rep("stat", 4L))
       )
     )
@@ -3792,6 +3819,7 @@ freq_binomial_tables <- function(st, info) {
   attr(b2, "freq") <- list(level = conf, prop = st$bin, default_cl = is.null(st$bin_cl))
   attr(b3, "freq") <- list(
     p0 = st$p0,
+    p0_text = freq_num(st$p0),
     exact = isTRUE(st$bin_exact),
     corrected = use_c,
     default_cl = is.null(st$bin_cl)
@@ -4371,6 +4399,9 @@ freq_stats_listing <- function(
         Value = c(fz$xpt, fz$xp2)
       )
     }
+    fmt <- vector("list", ncol(fx))
+    names(fmt) <- names(fx)
+    fmt$Value <- list(text = ifelse(fx$Name == "FISHER_F", freq_num_v(fx$Value), NA_character_))
     push(new_sasonr_ods_table(
       fx,
       name = "FishersExact",
@@ -4378,7 +4409,7 @@ freq_stats_listing <- function(
       path = "Freq.Table1.FishersExact",
       proc = "Freq",
       template = "base.freq.fisher",
-      cols = ods_cols(names(fx), role = c("label", "label", "stat"))
+      cols = ods_cols(names(fx), format = unname(fmt), role = c("label", "label", "stat"))
     ))
     if (!more) {
       emit(freq_sample_size(st))
@@ -5015,7 +5046,7 @@ freq_ods_output <- function(tables, spec, line) {
       )
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
@@ -5054,7 +5085,7 @@ freq_ods_output <- function(tables, spec, line) {
       switch(cc$src, table = rep(tbl_txt, n), tb[[cc$src]])
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
@@ -5126,7 +5157,7 @@ freq_ods_output <- function(tables, spec, line) {
     )
   )
   meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-  meta$memlabel <- attr(tables[[1]], "label", exact = TRUE)
+  meta@memlabel <- attr(tables[[1]], "label", exact = TRUE) %||% ""
   parts <- lapply(tables, function(tb) {
     n <- nrow(tb)
     lv <- trim(tb[[v]])
@@ -5142,6 +5173,6 @@ freq_ods_output <- function(tables, spec, line) {
     tibble::new_tibble(x, nrow = n)
   })
   data <- if (length(parts) == 1L) parts[[1L]] else ods_stack(parts)
-  names(data) <- meta$vars
+  names(data) <- meta@names
   list(data = data, meta = meta)
 }

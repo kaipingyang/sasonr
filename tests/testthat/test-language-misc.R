@@ -8,7 +8,7 @@ test_that("PROC SQL: chained comparisons, INPUT() of a column, COUNT(UNIQUE x)",
       case when -5 <= x <= -1 then 'YES' else 'NO' end as w, input(s, yymmdd10.) as d from t;
       create table n as select count(unique x) as k from t; quit;"
   # INPUT() in PROC SQL is gated where its PROC SQL context is not supported
-  if (!"sql" %in% sasonr:::feature_contexts("INPUT")) {
+  if (!"sql" %in% sasonr.functions:::feature_contexts("INPUT")) {
     expect_error(sas_run(code), class = "sasonr_strict_error")
   }
   res <- withr::with_options(

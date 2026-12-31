@@ -26,7 +26,7 @@ test_that("a BY group with sums becomes heading, Obs, data and subtotal cells", 
     cl$part,
     c(rep("head", 3), rep("rowhead", 2), rep("body", 4), rep("summary", 3))
   )
-  lines <- vapply(sasonr:::render_cell_lines(m), paste, "", collapse = "|", USE.NAMES = FALSE)
+  lines <- vapply(sasonr.ods:::render_cell_lines(m), paste, "", collapse = "|", USE.NAMES = FALSE)
   expect_identical(lines[cl$part == "head"], c("Obs", "id", "aval"))
   expect_identical(lines[cl$part == "rowhead"], c("1", "2"))
   # the subtotal row: the BY label in the first cell, the total of the SUM
@@ -59,7 +59,7 @@ test_that("the HTML heading of a label keeps its SPLIT= parts on lines", {
   tb <- sas_proc_print(d, var = aval, options = sas_print_options(split = "*"))$tables[[1]]
   h <- function(dest) {
     m <- sasonr:::layout_print(tb, dest)
-    sasonr:::render_cell_lines(m)[[2]]
+    sasonr.ods:::render_cell_lines(m)[[2]]
   }
   expect_identical(h("html"), "Analysis\nValue")
   expect_identical(h("rtf"), c("Analysis", "Value"))

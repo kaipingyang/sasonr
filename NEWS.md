@@ -1,5 +1,87 @@
 # sasonr (development version)
 
+* Breaking: `sas_analyze()` takes `sas_descriptor` values as the named input
+  metadata (the class held by a session's `meta`), not the old meta lists.
+
+* Internal: require sasonr.functions 0.0.0.9010 (the descriptor data set
+  attributes and sort state).
+
+* Internal: the WORK and step metadata of a session are now `sas_descriptor`
+  values. `sas_meta()` and the `meta` field of a result still return the
+  meta-list shape until the remaining conversions.
+
+* Internal: library members, repeated libraries, SASHELP entries, the IDE
+  views and the DATA-step procedure form read and return `sas_descriptor`
+  metadata.
+
+* Internal: PROC output data sets (`proc_out_meta()`, `proc_out_options()`,
+  `sas_rt_store()` and the procedure result metadata) are built and stored as
+  `sas_descriptor` values. `descriptor_assert()` accepts a descriptor.
+
+* Internal: shared PROC input and sort metadata (`proc_meta()`) and the PROC
+  COMPARE data set comparison use descriptors.
+
+* Internal: the DATA step analysis, code generation, dataset options and the
+  DATA-step procedure form take descriptors; `out_meta()` builds them directly.
+  PROC input translation and the engine no longer convert the session metadata
+  to the meta-list shape.
+
+* Internal: PROC DATASETS (MODIFY, RENAME, ATTRIB, APPEND) and PROC CONTENTS
+  work on the session descriptors directly.
+
+* Internal: PROC SORT of a library member reads the sort state of its
+  descriptor.
+
+* Breaking: the descriptor entry point `sas_descriptor(data)` now takes a
+  data frame and returns its descriptor; the property-wise constructor is
+  the internal `new_descriptor()`. The function-layer helpers `as_sas_chr()`
+  and `sas_num_literal()` are now `auto_num_to_chr()` and
+  `literal_to_num()`.
+
+* Breaking: `sas_proc_sql()` now returns a `sas_sql_result` S7 object
+  instead of `sasonr_proc_result`. `$out`, `$listing`, `$messages`,
+  `$macros` and the other procedure-result fields are gone; use
+  `@tables`, `@descriptors`, `@ods`, `@events`, `@into`, `@counts`,
+  `@status`, `@removed`, `@views`, `@last` and `@state`. The SELECT
+  reports are ODS tables in `@ods`; `sas_ods_listing()` renders them.
+
+* Breaking: the data set descriptor class moved to `sasonr.functions` and is
+  now `sas_descriptor`. The helpers that went with it are `descriptor_assert()`,
+  `descriptor_from_meta()`, `descriptor_known()`, `descriptor_meta()`,
+  `descriptor_default()` and `descriptor_from_df()`; `descriptor_abort()` keeps
+  the layout-mismatch condition. The undetermined and partial layout classes
+  stay in the core. Scripts that call an old internal name must be updated.
+
+* The function layer moved to the new package `sasonr.functions`, which
+  `sasonr` now depends on. `library(sasonr)` attaches the function-layer
+  exports as before; the function and format registries and their
+  documentation live in that package. Internal helpers shared with the
+  function layer are imported, not re-exported.
+
+* Breaking: `sas_missing()` is now `sas_na()` and takes the SAS missing-value literal
+  (`"."`, `".A"` to `".Z"`, or `"._"`); `sas_na("A")` without the leading dot is
+  refused. The format object is now the public `sas_fmt()` (was
+  `sas_fmt_text()`).
+* Breaking: `sas_format_factor()` and `sas_format_labelled()` are now
+  `sas_fmt_factor()` and `sas_fmt_labelled()`.
+* Breaking: The internal `fmt_apply()` is now `sas_fmt_apply()`, with the BEST fast path
+  `sas_fmt_best()` folded into it. Scripts translated by an earlier version
+  that call the old internal names must be generated again.
+* Breaking: `sas_char()` and `sas_num()` now return the new S7
+  `sas_var_spec` descriptors. Their signatures follow spec 25:
+  `sas_char(length, informat, format, label, cols, modifier, line, at, skip,
+  after)` and `sas_num(informat, format, label, length, cols, decimals,
+  modifier, line, at, skip, after)`. The `name` argument is gone; the name
+  comes from the INPUT list or the `sas_attrs()` argument. A descriptor
+  carries the INPUT fields `length`, `informat`, `cols`, `decimals`,
+  `modifier` and the positioning controls; `sas_attrs()` uses only `length`,
+  `format`, `informat` and `label` and refuses the INPUT-only fields.
+  The new `sas_input_spec` S7 class holds an ordered descriptor list, its
+  `format()` returns the SAS INPUT item-list text, and `sas_input_spec(text)`
+  parses that text back to the same object.
+* Breaking: old `sasonr_var_attr` values in `sas_attrs()` are removed. Pass
+  `sas_char()`/`sas_num()` descriptors to `sas_attrs()`.
+
 ## sasonr 0.1.3.9004
 
 * The internal `sas_rt_rows_to_tibble()` is no longer exported; it remains

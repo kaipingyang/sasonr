@@ -955,18 +955,18 @@ ds_form_attrs_lang <- function(an, inputs, o, m, given) {
   pick <- function(lst, by = vars) list_lookup(lst, by)
   pick_text <- function(lst, by = vars) lapply(pick(lst, by), function(x) x$text)
   on <- o$out_names
-  m_len <- pick(m$len, on)
-  m_type <- pick(m$type, on)
-  m_label <- pick(m$labels, on)
-  m_format <- pick_text(m$formats, on)
-  m_informat <- pick_text(m$informats, on)
+  m_len <- descriptor_lookup(m, "lengths", on)
+  m_type <- descriptor_lookup(m, "types", on)
+  m_label <- descriptor_lookup(m, "labels", on)
+  m_format <- lapply(descriptor_lookup(m, "formats", on), function(x) x$text)
+  m_informat <- lapply(descriptor_lookup(m, "informats", on), function(x) x$text)
   g_all <- pick(given)
   # the first input data set that has the variable
   src <- rep(NA_integer_, length(vars))
   for (k in seq_along(in_meta)) {
     im <- in_meta[[k]]
     if (!is.null(im)) {
-      src[is.na(src) & vars %in% im$vars] <- k
+      src[is.na(src) & vars %in% im@names] <- k
     }
   }
   in_vals <- lapply(seq_along(in_meta), function(k) {
@@ -975,10 +975,10 @@ ds_form_attrs_lang <- function(an, inputs, o, m, given) {
       return(NULL)
     }
     list(
-      len = pick(im$len),
-      label = pick(im$labels),
-      format = pick_text(im$formats),
-      informat = pick_text(im$informats)
+      len = descriptor_lookup(im, "lengths", vars),
+      label = descriptor_lookup(im, "labels", vars),
+      format = lapply(descriptor_lookup(im, "formats", vars), function(x) x$text),
+      informat = lapply(descriptor_lookup(im, "informats", vars), function(x) x$text)
     )
   })
   out <- vector("list", length(vars))

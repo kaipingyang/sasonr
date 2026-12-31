@@ -69,11 +69,12 @@ test_that("INTERSECT binds tighter than UNION", {
 })
 
 test_that("special missing values are distinct values ordered before numbers", {
-  x <- c(sas_missing("._"), -1.7e308 + 1e300, sas_missing(".A"), -1.7e308 + 3e300)
-  x <- c(x, sas_missing(".B"), -1.7e308 + 4e300, NA, sas_missing(".A"))
+  x <- c(sas_na("._"), -1.7e308 + 1e300, sas_na(".A"), -1.7e308 + 3e300)
+  x2 <- c(x, sas_na(".B"), -1.7e308 + 4e300, NA, sas_na(".A"))
+  x <- x2
   w <- list(
     a = tibble::tibble(x = x),
-    b = tibble::tibble(x = c(sas_missing(".A"), -1.7e308 + 4e300))
+    b = tibble::tibble(x = c(sas_na(".A"), -1.7e308 + 4e300))
   )
   r <- setop_run(
     paste(

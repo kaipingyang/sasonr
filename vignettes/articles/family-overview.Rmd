@@ -2,7 +2,7 @@
 title: "How sasonr's functions are organised"
 ---
 
-sasonr exports several hundred functions. They fall into a few families.
+sasonr and its function-layer package `sasonr.functions` export several hundred functions. They fall into a few families.
 Each family has a name prefix and its own article.
 
 ## Which family to use
@@ -11,9 +11,9 @@ Each family has a name prefix and its own article.
 |---|---|---|
 | run a SAS program, or translate it to R | `sas_run()`, `sas_translate()`, `sas_session()` | [Running, translating and sessions](family-run.html) |
 | read or edit a translated script | the step verbs `sas_data_step()`, `sas_proc_step()`, … | [The steps of a script](family-steps.html) |
-| write R code with SAS value rules | `sas_eq()`, `sas_if_else()`, `sas_first()`, `sas_expr()`, … | [The SAS language in R code](family-language.html) |
-| call a SAS function from R | `sas_fn_<name>()` | [SAS functions](family-functions.html) |
-| format or read values with SAS formats | `sas_fn_putn()`, `sas_fn_inputn()`, `sas_format_factor()` | [Formats and informats](family-formats.html) |
+| write R code with SAS value rules | `sas_eq()`, `sas_if_else()`, `sas_first()`, … | [The SAS language in R code](https://kaipingyang.github.io/sasonr.functions&#47;articles/family-language.html) |
+| call a SAS function from R | `sas_fn_<name>()` | [SAS functions](https://kaipingyang.github.io/sasonr.functions&#47;articles/family-functions.html) |
+| format or read values with SAS formats | `sas_fn_putn()`, `sas_fn_inputn()` | [Formats and informats](https://kaipingyang.github.io/sasonr.functions&#47;articles/family-formats.html) |
 | send output to a destination | `sas_ods_open()`, `sas_ods_listing()`, `sas_ods_html()` | [ODS destinations](family-ods.html) |
 | run a procedure on a data frame | `sas_proc_<name>()` | [Procedures](#procedures) below |
 
@@ -23,9 +23,9 @@ Each family has a name prefix and its own article.
 |---|---|---|
 | Run and sessions | `sas_run()`, `sas_translate()`, `sas_check()`, `sas_script()`, `sas_session()`, `sas_work()` | entry points and the state of a session |
 | Steps | `sas_data_step()`, `sas_proc_step()`, `sas_options()`, `sas_title()`, `sas_footnote()`, `sas_libname()`, `sas_data_output()`, `sas_dataset()` | one call per SAS step or global statement |
-| SAS language | `sas_eq()`, `sas_add()`, `sas_true()`, `sas_missing()`, `sas_if_else()`, `sas_select()`, `sas_expr()`, `sas_first()`, `sas_retain()` | SAS operators, values and control flow as R functions |
+| SAS language | `sas_eq()`, `sas_add()`, `sas_true()`, `sas_na()`, `sas_if_else()`, `sas_select()`, `sas_expr()`, `sas_first()`, `sas_retain()` | SAS operators, values and control flow as R functions |
 | SAS functions | `sas_fn_<name>()` | one R function per SAS function, e.g. `sas_fn_scan()` |
-| Formats | `sas_fn_put*()`, `sas_fn_input*()`, `sas_format_factor()`, `sas_format_labelled()` | formatted values and reading text |
+| Formats | `sas_fn_put*()`, `sas_fn_input*()`, `sas_fmt_factor()`, `sas_fmt_labelled()` | formatted values and reading text |
 | Procedures | `sas_proc_<name>()`, `sas_<proc>_options()` | a SAS procedure on a data frame |
 | ODS | `sas_ods_<destination>()`, `sas_ods_open()`, `sas_ods_close()` | listing, HTML and ODS OUTPUT data sets |
 | Log, results and IDE | `sas_log()`, `sas_results()`, `sas_view()`, `sasonr_tidy_log()` | the log, the results page, the IDE integration |
@@ -75,4 +75,4 @@ Read more:
 The IDE functions and add-ins are described in
 [IDE integration](ide-integration.html).
 
-The full list of functions is in the [Reference](../reference/index.html).
+The full list of functions is in the [sasonr.functions Reference](https://kaipingyang.github.io/sasonr.functions&#47;reference/index.html). On this site, [The SAS language in R code](family-language.html) keeps `sas_expr()` and the session-based DATA step helpers, and [Formats and informats](family-formats.html) keeps PROC FORMAT and its helpers.

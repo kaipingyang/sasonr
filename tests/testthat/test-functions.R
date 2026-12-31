@@ -16,7 +16,7 @@ test_that("$HEXw. and HEX16. write the bytes of the value", {
   expect_equal(d2$r, "616")
   expect_equal(d2$l, 3)
   expect_equal(d$n, "3FF0000000000000")
-  expect_equal(sasonr:::fmt_hex_num(-0, 16L), "8000000000000000")
+  expect_equal(sasonr.functions:::fmt_hex_num(-0, 16L), "8000000000000000")
   expect_error(sas_run("data d; x = 1; n = put(x, hex8.); run;"), class = "sasonr_unsupported")
   # an unknown character format applied at run time fails loud instead of passing the value through
   expect_error(sas_run("data d; r = putc('a', '$nosuch8.'); run;"), class = "sasonr_unsupported")
@@ -61,12 +61,15 @@ test_that("ROUND: invalid unit, special missing, large magnitudes, fuzz", {
   )
   expect_true(is.na(d$a))
   expect_equal(d$e, 1)
-  expect_identical(sasonr:::sas_miss_code(d$b), sasonr:::sas_miss_code(NA_real_))
+  expect_identical(
+    sasonr.functions:::sas_miss_code(d$b),
+    sasonr.functions:::sas_miss_code(NA_real_)
+  )
   expect_identical(d$c, 1e15 + 1)
   expect_identical(d$f, 2^53)
   expect_identical(d$g, 123.456)
-  expect_equal(sasonr:::sas_fn_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
-  expect_identical(sasonr:::sas_fn_round(1e300, 1e-300), 1e300)
+  expect_equal(sasonr.functions:::sas_fn_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
+  expect_identical(sasonr.functions:::sas_fn_round(1e300, 1e-300), 1e300)
 })
 
 test_that("CATX: numeric items, missing items kept, buffer overflow", {
@@ -114,7 +117,7 @@ test_that("PUT: w. overflow, BEST32. of tiny values, $QUOTE. width, $w./w. on th
   expect_equal(d$n, "  123")
   expect_equal(d$s, "abc")
   expect_equal(
-    sasonr:::sas_format(
+    sasonr.functions:::sas_fmt_apply(
       strrep("x", 10),
       list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)
     ),
@@ -205,23 +208,4 @@ test_that("VLENGTH of a numeric variable is its storage length", {
     sas_run("data _null_; length x 6; v = 'x'; l = vlengthx(v); run;", on_error = "abort"),
     class = "sasonr_unsupported"
   )
-})
-
-test_that("YEAR, MONTH, DAY, QTR, WEEKDAY: 1582, 1960, year 4000 (no 29 February), 19950, missing values", {
-  y <- c(1582, 1582, 1959, 1960, 3999, 4000, 19950, 20000)
-  m <- c(10, 10, 12, 1, 12, 2, 6, 12)
-  dd <- c(14, 15, 31, 1, 31, 28, 30, 31)
-  d <- lenient(sas_fn_mdy(m, dd, y))
-  expect_identical(lenient(sas_fn_year(d)), y)
-  expect_identical(lenient(sas_fn_month(d)), m)
-  expect_identical(lenient(sas_fn_day(d)), dd)
-  expect_identical(lenient(sas_fn_qtr(d)), c(4, 4, 4, 1, 4, 1, 2, 4))
-  expect_identical(lenient(sas_fn_weekday(c(0, -1, -0.5, 6, 0.9))), c(6, 5, 5, 5, 6))
-  feb28 <- lenient(sas_fn_mdy(2, 28, 4000))
-  expect_identical(lenient(sas_fn_mdy(3, 1, 4000)) - feb28, 1)
-  expect_identical(lenient(c(sas_fn_month(feb28 + 1), sas_fn_day(feb28 + 1))), c(3, 1))
-  miss <- c(NA, sas_missing(".A"), sas_missing("._"))
-  for (f in list(sas_fn_year, sas_fn_month, sas_fn_day, sas_fn_qtr, sas_fn_weekday)) {
-    expect_identical(lenient(f(miss)), rep(NA_real_, 3))
-  }
 })

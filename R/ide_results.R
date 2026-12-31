@@ -152,7 +152,7 @@ ide_results_table_label <- function(tb) {
 # page opens at the output `target` (an id of the model), by default at the
 # newest one (unless the address names a place).
 ide_results_html <- function(model, target = NULL) {
-  css <- readLines(system.file("css", "sasonr.css", package = "sasonr"), warn = FALSE)
+  css <- readLines(system.file("css", "sasonr.css", package = "sasonr.ods"), warn = FALSE)
   paste(
     c(
       "<!DOCTYPE html>",

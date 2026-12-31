@@ -281,9 +281,9 @@ transpose_cols <- function(sp, new_cols, new_disp, new_labels = list()) {
   cols
 }
 
-# The layout of the output columns `cols` (transpose_cols()) as a sas_layout.
+# The layout of the output columns `cols` (transpose_cols()) as a sas_descriptor.
 transpose_layout <- function(cols) {
-  sas_layout(
+  new_descriptor(
     names = vapply(cols, `[[`, "", "name"),
     disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
     types = {
@@ -355,13 +355,13 @@ transpose_partial_layout <- function(sp) {
     )
     m <- proc_out_options(
       df0,
-      layout_meta(fl),
+      fl,
       o,
       sp$line,
       file = sp$out,
       warned = TRUE
     )$meta
-    l@segments[[1]]$layout <- layout_from_meta(m)
+    l@segments[[1]]$layout <- m
   }
   l
 }
@@ -383,7 +383,7 @@ transpose_form_outputs <- function(spec) {
     ))
   }
   cols <- transpose_cols(spec, spec$plan$cols, spec$plan$cols)
-  m <- layout_meta(transpose_layout(cols))
+  m <- transpose_layout(cols)
   if (length(spec$out_opts) > 0L) {
     df0 <- stats::setNames(
       lapply(cols, function(c) if (isTRUE(c$char)) character() else numeric()),
@@ -447,7 +447,7 @@ transpose_compute <- function(df, sp, settings) {
     if (info[[v]]$char) {
       return(chr_rtrim(x))
     }
-    sas_format(x, info[[v]]$fmt)
+    sas_fmt_apply(x, info[[v]]$fmt)
   }
   col_len <- if (any_char) {
     max(vapply(
@@ -676,7 +676,9 @@ transpose_compute <- function(df, sp, settings) {
   data <- tibble::as_tibble(data)
   res <- proc_out_options(data, proc_out_meta(cols), sp$out_opts, sp$line)
   if (is.null(sp$plan)) {
-    res$meta$partial_layout <- transpose_partial_layout(sp)
+    attr(res$meta, "sasonr_meta_extra") <- list(
+      partial_layout = transpose_partial_layout(sp)
+    )
   }
   out <- list()
   out[[sp$out]] <- res

@@ -67,45 +67,6 @@ test_that("fn_call() forwards a named implementation option", {
   expect_identical(r$value, 1)
 })
 
-test_that("the domain of the case functions marks only values outside ASCII", {
-  x <- c("abc", "", NA, "\u00e9", "A\u00df", " ", "x\u4e2d")
-  wide <- c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE)
-  expect_identical(chr_wide(x), wide)
-  expect_identical(chr_wide(character()), logical())
-  d <- case_dom(list(x))
-  expect_length(d, length(x))
-  expect_true(all(d[!wide] == "ok"))
-  expect_identical(case_dom(list(c("a", NA))), c("ok", "ok"))
-})
-
-test_that("the SAS arguments of a policy call are taken by position", {
-  ns <- asNamespace("sasonr")
-  set.seed(7)
-  for (name in names(fn_policy)) {
-    info <- fn_layer_info[[name]]
-    if (is.null(info)) {
-      next
-    }
-    for (r in 1:6) {
-      given <- sample(c(TRUE, FALSE), length(info$fml), replace = TRUE)
-      given[info$dots] <- r %% 2 == 0
-      vals <- lapply(seq_along(info$fml), function(i) {
-        if (info$dots[i]) {
-          if (given[i]) list(1, "a") else list()
-        } else if (given[i]) {
-          i
-        } else {
-          NULL
-        }
-      })
-      expect_identical(
-        fn_layer_args(info, vals, given),
-        fn_layer_positional(info$fml, vals, given),
-        info = name
-      )
-    }
-  }
-})
 
 test_that("a direct call gets a fresh state of the default diagnostics sink", {
   expect_null(sas_rt_active())
@@ -128,26 +89,6 @@ test_that("binding a session installs the engine's sink, unbinding the default",
   expect_identical(.fn_sink$error, fn_sink_default$error)
 })
 
-test_that("direct calls keep their data errors apart", {
-  w <- character()
-  withCallingHandlers(
-    {
-      v1 <- sas_fn_mod(10, 0)
-      v2 <- sas_fn_mod(10, 3)
-      v3 <- sas_fn_sqrt(-1)
-    },
-    sasonr_data_error = function(e) {
-      w <<- c(w, conditionMessage(e))
-      invokeRestart("muffleWarning")
-    }
-  )
-  expect_identical(c(v1, v2, v3), c(NA_real_, 1, NA_real_))
-  expect_length(w, 2L)
-  expect_match(w[1], "Mathematical operations could not be performed")
-  expect_match(w[2], "SQRT")
-  expect_silent(sas_fn_sum(1, NA, 3))
-  expect_silent(sas_fn_upcase("abc"))
-})
 
 test_that("a step exception in a direct call fails loud as unsupported", {
   f <- function(x) sas_step_exception(c(1L, 1L))
@@ -160,20 +101,6 @@ test_that("a step exception in a direct call fails loud as unsupported", {
   )
 })
 
-test_that("a format given as text is parsed once and gives the same result", {
-  fn_layer_reset()
-  expect_identical(fn_layer_ok$fmt_text[["8.2"]], NULL)
-  v1 <- sas_fn_put(3.14159, "8.2")
-  expect_identical(fn_layer_ok$fmt_text[["8.2"]], sas_fmt_text("8.2"))
-  v2 <- sas_fn_put(3.14159, "8.2")
-  expect_identical(v1, v2)
-  expect_identical(v1, sas_fn_put(3.14159, sas_fmt_text("8.2")))
-  expect_identical(sas_fn_input("12.5", "8."), 12.5)
-  expect_error(sas_fn_put(1, "nosuch8."), class = "sasonr_unsupported")
-  expect_error(sas_fn_put(1, "nosuch8."), class = "sasonr_unsupported")
-  fn_layer_reset()
-  expect_identical(fn_layer_ok$fmt_text[["8.2"]], NULL)
-})
 
 test_that("policy functions called directly and in a session keep omitted arguments", {
   expect_identical(sas_fn_substrn("abcdef", 2), "bcdef")
@@ -189,13 +116,6 @@ test_that("policy functions called directly and in a session keep omitted argume
   expect_null(.fn_state$fn_layer)
 })
 
-test_that("values outside ASCII still pass the byte checks", {
-  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]))
-  expect_identical(sas_fn_upcase("\u00e9t\u00e9 \u00df"), "\u00c9T\u00c9 \u00df")
-  expect_error(sas_fn_reverse("\u00e9"), class = "sasonr_unsupported")
-  withr::local_options(sasonr.strict = FALSE)
-  expect_identical(sas_fn_upcase("abc"), "ABC")
-})
 
 test_that("data errors of policy functions are written once in a submission", {
   # the step NOTEs (the test run turns them off, setup-options.R)
@@ -217,10 +137,13 @@ test_that("data errors of policy functions are written once in a submission", {
 
 test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_", {
   n_sub <- 0L
-  local_mocked_bindings(has_subnormal = function(x) {
-    n_sub <<- n_sub + 1L
-    FALSE
-  })
+  local_mocked_bindings(
+    has_subnormal = function(x) {
+      n_sub <<- n_sub + 1L
+      FALSE
+    },
+    .package = "sasonr.functions"
+  )
   expect_identical(fn_call("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_identical(n_sub, 0L)
   withr::local_options(sasonr.step_notes = TRUE)
@@ -240,9 +163,4 @@ test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_",
   ))
   expect_true(grepl("Mathematical operations could not be performed", log, fixed = TRUE))
   expect_true(grepl("Missing values were generated", log, fixed = TRUE))
-})
-
-test_that("a one-value argument below the smallest normal number still fails loud", {
-  expect_error(sas_fn_mod(1e-310, 3), class = "sasonr_unsupported")
-  expect_error(sas_fn_sqrt(1e-310), class = "sasonr_unsupported")
 })

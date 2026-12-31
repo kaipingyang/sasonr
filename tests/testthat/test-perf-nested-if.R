@@ -67,7 +67,7 @@ test_that("nested guards are one flat AND-THEN chain; two levels keep their form
 })
 
 test_that("a flat AND-THEN chain takes the rows of the nested calls", {
-  df <- tibble::tibble(x = c(5, 1, NA, 3, 7, 0, sas_missing(".A")))
+  df <- tibble::tibble(x = c(5, 1, NA, 3, 7, 0, sas_na(".A")))
   seen <- new.env()
   seen$n <- integer()
   f <- function(v) {

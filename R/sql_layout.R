@@ -13,7 +13,7 @@
 # whose layout is not known (a view, a dictionary table, SASHELP, a member
 # without metadata).
 #
-# sas_translate() gives the table the planned layout (sql_layout_stmt()), so
+# sas_translate() gives the table the planned layout (sql_layout_adapter()), so
 # that the steps that read it translate before the program runs; when the
 # statement runs, sql_stmt_create() checks the table made against the same
 # plan and fails loud when they differ.
@@ -31,7 +31,7 @@ sql_create_ir <- S7::new_class(
   )
 )
 
-# The layout of the table: list(<table> = sas_layout or
+# The layout of the table: list(<table> = sas_descriptor or
 # sas_layout_undetermined).  `input_layout`: the layouts of the tables the
 # query reads, named as in the query (sql_layout_refs()); a table without
 # one makes the layout undetermined.
@@ -63,7 +63,7 @@ sql_create_plan <- function(q, inputs) {
   if (!identical(sb, "unknown")) {
     m$sortedby <- sb
   }
-  lay <- tryCatch(layout_from_meta(m), error = function(e) NULL)
+  lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
   if (is.null(lay)) {
     return(und("the layout of the PROC SQL result is not valid"))
   }
@@ -121,24 +121,24 @@ sql_layout_query <- function(q, inputs, ids) {
   by_id <- stats::setNames(cols, vapply(cols, function(c) c$id, ""))
   out <- vector("list", length(items))
   for (k in seq_along(items)) {
-    s <- shape$cols[[k]]
-    src <- if (!is.null(s$src_id)) by_id[[s$src_id]]
+    sc <- shape$cols[[k]]
+    src <- if (!is.null(sc$src_id)) by_id[[sc$src_id]]
     if (!is.null(src)) {
       type <- src$type
-      len <- s$len %||% src$len
+      len <- sc$len %||% src$len
     } else {
-      if (is.null(s$type)) {
+      if (is.null(sc$type)) {
         return(NULL)
       }
-      type <- s$type
+      type <- sc$type
       if (type == "char") {
         # (a length PROC SQL takes from the values, rule "first" or "max")
-        if (!identical(s$len_rule, "fixed")) {
+        if (!identical(sc$len_rule, "fixed")) {
           return(NULL)
         }
-        len <- s$len %||% items[[k]]$length
+        len <- sc$len %||% items[[k]]$length
       } else {
-        len <- s$len %||% 8L
+        len <- sc$len %||% 8L
       }
     }
     if (length(len) != 1L || is.na(len)) {
@@ -146,14 +146,14 @@ sql_layout_query <- function(q, inputs, ids) {
     }
     col <- list(
       id = sql_layout_id(ids),
-      name = s$name,
-      disp = s$disp,
+      name = sc$name,
+      disp = sc$disp,
       quals = character(),
       type = type,
       len = len
     )
     for (a in c("format", "informat", "label")) {
-      if (!is.null(s[[a]])) col[[a]] <- s[[a]]
+      if (!is.null(sc[[a]])) col[[a]] <- sc[[a]]
     }
     out[[k]] <- col
   }
@@ -198,7 +198,7 @@ sql_layout_table <- function(src, inputs, ids) {
   }
   lay <- inputs[[name]]
   o <- src$options
-  if (!layout_known(lay) || !is.null(o$in_var)) {
+  if (!descriptor_known(lay) || !is.null(o$in_var)) {
     return(NULL)
   }
   plan <- ds_in_plan(lay@names, o, name, src$line, sql = TRUE)
@@ -223,111 +223,195 @@ sql_layout_table <- function(src, inputs, ids) {
   })
 }
 
-# The layouts of the tables query `q` reads, from the session's metadata
-# (views and tables without metadata have none).  `header`: a member of a
-# permanent library the session holds no metadata for is described by its
-# file's header (sas_translate(), lib_header_meta()).
-sql_layout_inputs <- function(eng, q, header = FALSE) {
-  ses <- eng$session
-  out <- list()
-  for (nm in sql_layout_refs(q)) {
-    if (!is.null(ses$views[[nm]])) {
-      next
+# The plan of one SQL statement for the translation metadata: the pure
+# value sql_layout_plan() returned by sql_layout_plan_of() and applied by
+# the adapter in sql_adapter.R.
+sql_layout_plan <- S7::new_class(
+  "sql_layout_plan",
+  package = "sasonr",
+  properties = list(
+    kind = S7::class_character,
+    table = S7::class_character,
+    descriptor = S7::class_any,
+    sort_unknown = S7::class_any,
+    forget = S7::class_character,
+    ordered = S7::class_character,
+    last = S7::class_any,
+    into = S7::class_any
+  ),
+  validator = function(self) {
+    bad <- function(msg) paste0("Invalid sql_layout_plan: ", msg)
+    if (!rlang::is_string(self@kind) || is.na(self@kind) || !nzchar(self@kind)) {
+      return(bad("`kind` must be one non-empty string"))
     }
-    m <- ses$meta[[nm]]
-    if (is.null(m) && header && lib_is_key(nm) && !nm %in% eng$lib_written) {
-      m <- lib_header_meta(ses, nm)
+    if (!is.character(self@table) || anyNA(self@table)) {
+      return(bad("`table` must be character"))
     }
-    if (is.null(m)) {
-      next
+    if (
+      !is.null(self@descriptor) &&
+        !descriptor_known(self@descriptor) &&
+        !S7::S7_inherits(self@descriptor, sas_layout_undetermined)
+    ) {
+      return(bad("`descriptor` must be a descriptor, an undetermined layout or NULL"))
     }
-    lay <- tryCatch(layout_from_meta(m), error = function(e) NULL)
-    if (!is.null(lay)) out[[nm]] <- lay
-  }
-  out
-}
-
-# The planned layout of CREATE TABLE statement `st` over the session's tables
-# (list(layout, sort_unknown)).
-sql_create_plan_of <- function(eng, st, header = FALSE) {
-  sql_create_plan(st$query, sql_layout_inputs(eng, st$query, header = header))
-}
-
-# sas_translate(): the effect of PROC SQL statement `st` on the layouts the
-# translation knows (the session's metadata): a CREATE TABLE gives its table
-# the planned layout or none; a statement that changes a table in a way the
-# plan does not follow (ALTER, INSERT, UPDATE, DELETE, a view, column
-# definitions) leaves it without a layout, so that the steps that read it
-# are kept as SAS text.  The metadata planned, by table (list() for none).
-sql_layout_stmt <- function(eng, st) {
-  ses <- eng$session
-  made <- list()
-  forget <- function(t) {
-    for (x in t) {
-      ses$meta[[x]] <- NULL
-      if (lib_is_key(x)) eng$lib_written <- union(eng$lib_written, x)
+    if (
+      !is.logical(self@sort_unknown) || length(self@sort_unknown) != 1L || is.na(self@sort_unknown)
+    ) {
+      return(bad("`sort_unknown` must be one logical"))
     }
-  }
-  switch(
-    st$kind %||% "",
-    select = sql_layout_into(eng, st$query$into),
-    create_table = {
-      forget(st$table)
-      if (is.null(st$target)) {
-        p <- sql_create_plan_of(eng, st, header = TRUE)
-        if (layout_known(p$layout)) {
-          m <- layout_meta(p$layout)
-          if (!is.null(m[["sortedby", exact = TRUE]])) {
-            m$sort_trust <- TRUE
-          }
-          if (p$sort_unknown) {
-            m$sortedby_unknown <- TRUE
-          }
-          ses$meta[[st$table]] <- m
-          ses$unordered <- setdiff(ses$unordered, st$table)
-          made <- stats::setNames(list(m), st$table)
-        }
+    if (!is.character(self@forget) || anyNA(self@forget)) {
+      return(bad("`forget` must be character"))
+    }
+    if (!is.character(self@ordered) || anyNA(self@ordered)) {
+      return(bad("`ordered` must be character"))
+    }
+    if (!all(self@ordered %in% self@table)) {
+      return(bad("`ordered` must name tables in `table`"))
+    }
+    if (!is.null(self@last)) {
+      if (
+        !is.list(self@last) ||
+          !identical(sort(names(self@last)), c("name", "view")) ||
+          !rlang::is_string(self@last$name) ||
+          !is.logical(self@last$view) ||
+          length(self@last$view) != 1L ||
+          is.na(self@last$view)
+      ) {
+        return(bad("`last` must be NULL or list(name, view)"))
       }
-      session_set_last(ses, st$table)
-    },
-    create_like = {
-      m <- ses$meta[[st$source]]
-      forget(st$table)
-      ses$meta[[st$table]] <- m
-      session_set_last(ses, st$table)
-    },
+      if (!self@last$name %in% self@table) {
+        return(bad("`last$name` must be in `table`"))
+      }
+    }
+    if (!is.null(self@into)) {
+      if (
+        !is.list(self@into) ||
+          !identical(sort(names(self@into)), c("rt_prefixes", "rt_vars")) ||
+          !is.character(self@into$rt_vars) ||
+          !is.character(self@into$rt_prefixes) ||
+          anyNA(self@into$rt_vars) ||
+          anyNA(self@into$rt_prefixes)
+      ) {
+        return(bad("`into` must be NULL or list(rt_vars, rt_prefixes)"))
+      }
+    }
+    NULL
+  }
+)
+
+# The members of a G5-shaped member data frame as a named list of layouts by
+# the names the query uses: WORK names lower case, other members
+# LIB.MEMBER lower case. A view or a member without a usable descriptor has
+# NULL (unknown layout).
+sql_layout_members <- function(inputs) {
+  if (!is.data.frame(inputs) || !nrow(inputs)) {
+    return(list())
+  }
+  lib <- toupper(inputs$libname)
+  mem <- tolower(inputs$memname)
+  keys <- ifelse(lib == "WORK", mem, paste0(tolower(inputs$libname), ".", mem))
+  out <- vector("list", nrow(inputs))
+  names(out) <- keys
+  for (i in seq_len(nrow(inputs))) {
+    d <- inputs$descriptor[[i]]
+    out[i] <- list(if (!is.null(d) && descriptor_known(d)) d else NULL)
+  }
+  out[!duplicated(keys)]
+}
+
+# The known layouts of the member data frame (NULL entries dropped), as
+# sql_create_plan() takes them.
+sql_layout_known <- function(inputs) {
+  lay <- sql_layout_members(inputs)
+  lay[!vapply(lay, is.null, NA)]
+}
+
+# The run-time macro variable names a SELECT ... INTO sets (spec 20, D12).
+sql_layout_into_targets <- function(into) {
+  if (!length(into)) {
+    return(NULL)
+  }
+  vars <- vector("list", length(into))
+  pref <- vector("list", length(into))
+  for (k in seq_along(into)) {
+    tg <- into[[k]]
+    if (isTRUE(tg$open)) {
+      pref[[k]] <- split_trailing_digits(tg$name)$base
+    } else if (!is.null(tg$to)) {
+      base <- split_trailing_digits(tg$name)
+      from <- if (is.na(base$width)) 1L else base$width
+      to <- split_trailing_digits(tg$to)$width
+      vars[[k]] <- paste0(base$base, seq(from, to))
+    } else {
+      vars[[k]] <- tg$name
+    }
+  }
+  list(
+    rt_vars = unique(unlist(vars, use.names = FALSE) %||% character()),
+    rt_prefixes = unique(unlist(pref, use.names = FALSE) %||% character())
+  )
+}
+
+# The pure plan of SQL statement `st` over the members `inputs` (the G5
+# member data frame). It reads no session; the adapter applies the plan.
+sql_layout_plan_of <- function(st, inputs) {
+  kind <- st$kind %||% "other"
+  known <- sql_layout_known(inputs)
+  table <- switch(
+    kind,
+    drop = as.character(st$tables),
+    select = character(),
+    reset = character(),
+    if (is.null(st$table)) character() else as.character(st$table)
+  )
+  forget <- switch(
+    kind,
+    create_table = ,
+    create_like = ,
     create_view = ,
-    create_cols = {
-      forget(st$table)
-      session_set_last(ses, st$table, view = identical(st$kind, "create_view"))
-    },
-    drop = forget(st$tables),
+    create_cols = ,
     alter = ,
     insert_values = ,
     insert_set = ,
     insert_query = ,
     update = ,
-    delete = forget(st$table),
-    NULL
+    delete = table,
+    drop = table,
+    character()
   )
-  made
-}
-
-# sas_translate(): the macro variables a SELECT ... INTO statement sets are
-# known only at run time (mv_rt_read(); spec 20, D12).
-sql_layout_into <- function(eng, into) {
-  ses <- eng$session$macro
-  for (tg in into) {
-    if (isTRUE(tg$open)) {
-      ses$rt_prefixes <- union(ses$rt_prefixes, split_trailing_digits(tg$name)$base)
-    } else if (!is.null(tg$to)) {
-      base <- split_trailing_digits(tg$name)
-      from <- if (is.na(base$width)) 1L else base$width
-      to <- split_trailing_digits(tg$to)$width
-      ses$rt_vars <- union(ses$rt_vars, paste0(base$base, seq(from, to)))
-    } else {
-      ses$rt_vars <- union(ses$rt_vars, tg$name)
-    }
+  last <- if (kind %in% c("create_table", "create_like", "create_view", "create_cols")) {
+    list(name = st$table, view = identical(kind, "create_view"))
+  } else {
+    NULL
   }
-  invisible()
+  descriptor <- NULL
+  sort_unknown <- FALSE
+  ordered <- character()
+  if (identical(kind, "create_table")) {
+    if (is.null(st$target) && !is.null(st$query)) {
+      p <- sql_create_plan(st$query, known)
+      descriptor <- p$layout
+      sort_unknown <- isTRUE(p$sort_unknown)
+      if (descriptor_known(descriptor)) {
+        ordered <- as.character(st$table)
+      }
+    }
+  } else if (identical(kind, "create_like") && !is.null(st$source)) {
+    descriptor <- sql_layout_members(inputs)[[tolower(st$source)]]
+  }
+  into <- if (identical(kind, "select") && !is.null(st$query)) {
+    sql_layout_into_targets(st$query$into)
+  } else {
+    NULL
+  }
+  sql_layout_plan(
+    kind = kind,
+    table = table,
+    descriptor = descriptor,
+    sort_unknown = sort_unknown,
+    forget = forget,
+    ordered = ordered,
+    last = last,
+    into = into
+  )
 }

@@ -186,7 +186,14 @@ mp_function <- function(nm, src, ses, mode) {
       if (trim_word) {
         mods <- gsub("[rR]", "", mods)
       }
-      out <- as.character(sas_fn_scan(x, n, dlm, mods))
+      old_macro <- .fn_state$scan_macro
+      .fn_state$scan_macro <- TRUE
+      out <- tryCatch(
+        as.character(sas_fn_scan(x, n, dlm, mods)),
+        finally = {
+          .fn_state$scan_macro <- old_macro
+        }
+      )
       out[is.na(out)] <- ""
       if (trim_word) {
         out <- sub("^ +| +$", "", out)
@@ -608,7 +615,7 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   } else {
     get(
       paste0("sas_fn_", fname),
-      envir = asNamespace("sasonr")
+      envir = asNamespace("sasonr.functions")
     )
   }
   res <- switch(
@@ -617,8 +624,8 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
     attrn = mac_sysfunc_attrn(vals[[1]], vals[[2]], line, ses),
     varnum = mac_sysfunc_varnum(vals[[1]], vals[[2]], line, ses),
     close = mac_sysfunc_close(vals[[1]], line, ses),
-    putn = sas_format(vals[[1]], vals[[2]]),
-    putc = sas_format(vals[[1]], vals[[2]]),
+    putn = sas_fmt_apply(vals[[1]], vals[[2]]),
+    putc = sas_fmt_apply(vals[[1]], vals[[2]]),
     # LENGTH inside %SYSFUNC counts the whole argument text including the
     # trailing blanks (the same as LENGTHC: %sysfunc(length(%str(abc  ))) =
     # 5); the DATA step LENGTH strips trailing blanks: length("abc  ") = 3).
@@ -634,7 +641,7 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
       if (!isTRUE(ses$executes)) {
         abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
       }
-      sas_fn_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], .work = sas_rt_active()$work)
+      sas_rt_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], work = sas_rt_active()$work)
     },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs
@@ -677,13 +684,13 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   )
   if (is.numeric(res)) {
     if (!is.null(fmt)) {
-      return(sas_format(res, fmt))
+      return(sas_fmt_apply(res, fmt))
     }
     # numeric results without a format: BEST32. without blanks (15 significant digits)
-    return(trimws(sas_fmt_best(res, 32L)))
+    return(trimws(sas_fmt_apply(res, 32L)))
   }
   if (!is.null(fmt)) {
-    return(sas_format(res, fmt))
+    return(sas_fmt_apply(res, fmt))
   }
   res
 }

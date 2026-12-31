@@ -80,12 +80,12 @@ run;"
                 sas_lt(age, 65) ~ "ADULT",
                 .else = "OLD"
               ),
-              flag = sas_eq(aval, sas_missing(".A"))
+              flag = sas_eq(aval, sas_na(".A"))
             ) |>
             sas_data_output(
               "adsl",
               attrs = sas_attrs(
-                agegr = sas_char(5, label = "Age group"),
+                agegr = sas_char(length = 5, label = "Age group"),
                 age = sas_num(format = "5.1")
               )
             ) |>
@@ -362,13 +362,13 @@ run;"
   # the new character variable needs its length
   expect_error(run_form(NULL), class = "sasonr_form_mismatch")
   # the label of AGE comes from the LABEL statement
-  expect_error(run_form(sas_attrs(g = sas_char(3))), class = "sasonr_form_mismatch")
+  expect_error(run_form(sas_attrs(g = sas_char(length = 3))), class = "sasonr_form_mismatch")
   expect_error(
-    run_form(sas_attrs(g = sas_char(4), age = sas_num(label = "Age"))),
+    run_form(sas_attrs(g = sas_char(length = 4), age = sas_num(label = "Age"))),
     class = "sasonr_form_mismatch"
   )
   expect_identical(
-    run_form(sas_attrs(g = sas_char(3), age = sas_num(label = "Age")))$g,
+    run_form(sas_attrs(g = sas_char(length = 3), age = sas_num(label = "Age")))$g,
     "abc"
   )
 })
@@ -607,8 +607,8 @@ test_that("character values reach the function with their trailing blanks; sas_e
   expect_identical(as.vector(seen), c("01-001  ", "01-002  ", "01-003  "))
   expect_identical(sas_eq("AB  ", "AB"), 1)
   expect_identical(sas_eq(c("a", "b "), "b"), c(0, 1))
-  expect_identical(sas_eq(c(NA, 1, sas_missing(".A")), NA), c(1, 0, 0))
-  expect_identical(sas_eq(sas_missing(".A"), sas_missing(".A")), 1)
+  expect_identical(sas_eq(c(NA, 1, sas_na(".A")), NA), c(1, 0, 0))
+  expect_identical(sas_eq(sas_na(".A"), sas_na(".A")), 1)
   expect_error(sas_eq("1", 1), class = "sasonr_unsupported")
   expect_error(sas_eq(list(1), 1), class = "sasonr_error")
 })
@@ -683,7 +683,7 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
     sas_data_step(s, data = "q", set = "dm", \(df) {
       df |>
         dplyr::mutate(g = "abc") |>
-        sas_data_output("q", attrs = sas_attrs(g = sas_char(5, label = "G"))) |>
+        sas_data_output("q", attrs = sas_attrs(g = sas_char(length = 5, label = "G"))) |>
         sas_step()
     })
   })
@@ -695,7 +695,7 @@ test_that("attributes: statements in sas_attrs(), the rest derived (first assign
   expect_error(
     form_by_hand(pre_dm, \(s) {
       sas_data_step(s, data = "q", set = "dm", \(df) {
-        df |> sas_data_output("q", attrs = sas_attrs(age = sas_char(3))) |> sas_step()
+        df |> sas_data_output("q", attrs = sas_attrs(age = sas_char(length = 3))) |> sas_step()
       })
     }),
     class = "sasonr_form_mismatch"
@@ -758,7 +758,7 @@ test_that(".sas_src is optional in the procedure form only", {
 test_that("sas_cumsum() is the running total of a sum statement", {
   expect_identical(sas_cumsum(c(1, NA, 2)), c(1, 1, 3))
   expect_identical(sas_cumsum(c(1, 2), init = 10), c(11, 13))
-  expect_identical(sas_cumsum(sas_missing(".A")), 0)
+  expect_identical(sas_cumsum(sas_na(".A")), 0)
   expect_identical(sas_cumsum(numeric()), numeric())
   expect_error(sas_cumsum("a"), class = "sasonr_error")
   expect_identical(sas_cumsum(c(NA, 2, NA), init = NA), c(NA, 2, 2))

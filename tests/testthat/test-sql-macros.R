@@ -496,7 +496,7 @@ test_that("sql_macro_finalize() decodes special missing codes and repairs sparse
 
   # DIVIDE: {value, miss_code, invalid} handles .I/.M AND special-missing / subnormal rows
   df_div <- data.frame(
-    a = c(10, 0, 1, -1, 1e300, sas_missing("A")),
+    a = c(10, 0, 1, -1, 1e300, sas_na(".A")),
     b = c(4, 0, 0, 0, 1e-300, 2)
   )
   duckdb::duckdb_register(con, "_div", df_div, overwrite = TRUE)
@@ -586,7 +586,7 @@ test_that("special missing values, signed zeros and multi-row batches keep each 
   con <- local_duck_macros()
 
   # special missing values (.A, .B, ._) flagged invalid and finalized identically to R
-  a <- c(1.0, NA_real_, sas_missing("A"), sas_missing("B"), sas_missing("_"))
+  a <- c(1.0, NA_real_, sas_na(".A"), sas_na(".B"), sas_na("._"))
   b <- c(5.0, 5.0, 5.0, 5.0, 5.0)
   df <- data.frame(row_id = seq_along(a), a = a, b = b)
   duckdb::duckdb_register(con, "_h1", df, overwrite = TRUE)

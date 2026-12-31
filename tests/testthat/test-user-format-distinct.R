@@ -28,11 +28,6 @@ test_that("ranges, LOW, HIGH, missing and OTHER give the same texts for repeated
   expect_identical(chr_rtrim(res$work$f$sx), rep(ufd_sx, 40L))
 })
 
-test_that("special missing values and negative zero are distinct values", {
-  x <- c(NA, sas_missing(".A"), sas_missing("._"), -0, 0, NA, sas_missing(".A"))
-  expect_identical(value_group_id(x), c(1L, 2L, 3L, 4L, 5L, 1L, 2L))
-  expect_identical(value_group_id(c("a", "a ", "a", NA, NA)), c(1L, 2L, 1L, 3L, 3L))
-})
 
 test_that("the distinct values are matched against the entries in one call", {
   s <- sas_session()
@@ -40,15 +35,18 @@ test_that("the distinct values are matched against the entries in one call", {
   invisible(sas_run(ufd_prog(1L), session = s))
   n <- integer()
   orig <- user_fmt_match
-  local_mocked_bindings(user_fmt_match = function(x, ...) {
-    n <<- c(n, length(x))
-    orig(x, ...)
-  })
+  local_mocked_bindings(
+    user_fmt_match = function(x, ...) {
+      n[length(n) + 1L] <<- length(x)
+      orig(x, ...)
+    },
+    .package = "sasonr.functions"
+  )
   with_fmt_catalog(sas_settings(s)$formats, {
-    invisible(sas_format(rep(c(1, 20, 70, NA), 5000L), list(name = "agegrp", char = FALSE)))
+    invisible(sas_fmt_apply(rep(c(1, 20, 70, NA), 5000L), list(name = "agegrp", char = FALSE)))
     expect_identical(n, 4L)
     n <- integer()
-    invisible(sas_format(rep(c("M", "F", "Q"), 5000L), list(name = "sexf", char = TRUE)))
+    invisible(sas_fmt_apply(rep(c("M", "F", "Q"), 5000L), list(name = "sexf", char = TRUE)))
     expect_identical(n, 3L)
   })
 })
@@ -68,7 +66,7 @@ test_that("latin1 and UTF-8 values are grouped apart; values marked bytes are no
   invisible(sas_run("proc format; value $tf 'M' = 'Male'; run;", session = s))
   with_fmt_catalog(sas_settings(s)$formats, {
     # (text outside ASCII is outside the exact domain of PUT: a warning)
-    out <- suppressWarnings(sas_format(c(u1, l1, u1, l1, "M"), list(name = "tf", char = TRUE)))
+    out <- suppressWarnings(sas_fmt_apply(c(u1, l1, u1, l1, "M"), list(name = "tf", char = TRUE)))
     e_txt <- as.raw(c(0xc3, 0xa9, 0x20, 0x20, 0x20))
     expect_identical(lapply(out, charToRaw), list(e_txt, e_txt, e_txt, e_txt, charToRaw("Male")))
   })

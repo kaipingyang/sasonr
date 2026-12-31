@@ -4,19 +4,65 @@
 # features that are not SAS value semantics.  They moved out of the
 # function-layer files (spec 23 row 3).
 
+#' EXIST runtime adapter
+#'
+#' Ask the function layer for EXIST() and answer membership from the step's
+#' WORK (or the SASHELP directory), preserving the library rules of the core.
+#' @param name,type EXIST() arguments.
+#' @param work The step's WORK environment (or view).
+#' @param .at The source place.
+#' @export
+#' @keywords internal
+sas_rt_exist <- function(name, type = NULL, work = NULL, .at = NULL) {
+  sas_fn_exist(
+    name,
+    type,
+    members = function(member, type) {
+      dot <- regexpr(".", member, fixed = TRUE)
+      lib <- substr(member, 1L, dot - 1L)
+      mem <- substr(member, dot + 1L, nchar(member))
+      if (identical(lib, "WORK")) {
+        if (is.null(work)) {
+          abort_unsupported("EXIST() outside a DATA step environment")
+        }
+        return(tolower(mem) %in% tolower(work_view_names(work)))
+      }
+      if (identical(lib, "SASHELP")) {
+        if (fn_sashelp_has(mem)) {
+          return(TRUE)
+        }
+        abort_unsupported(paste0(
+          "EXIST('SASHELP.",
+          toupper(mem),
+          "'): the member is not in the SASHELP directory ",
+          "(EXIST cannot tell whether it is a SASHELP member)"
+        ))
+      }
+      abort_unsupported(paste0(
+        "EXIST('",
+        toupper(lib),
+        ".",
+        toupper(mem),
+        "') for a library other than WORK or SASHELP (not supported)"
+      ))
+    },
+    .at = .at
+  )
+}
+
 #' Text written by PUT for one value (list or named output)
 #' @export
 #' @keywords internal
 sas_rt_put_value <- function(value, fmt = NULL) {
   # list and named output write character values without leading blanks
   if (is.character(value)) {
-    out <- strip_both(sas_format(value, fmt))
+    out <- strip_both(sas_fmt_apply(value, fmt))
     # a blank character value is written as one blank (a direct PUT of a
     # blank character variable writes a blank, then the item's blank)
     out[!nzchar(out)] <- " "
     return(out)
   }
-  trimws(sas_format(value, fmt))
+  trimws(sas_fmt_apply(value, fmt))
 }
 
 #' @export
@@ -374,7 +420,7 @@ sas_rt_idx <- function(i, lo, dim) {
 #' Formatted PUT output (`put x 8.2;`): the field keeps its alignment blanks
 #' @export
 #' @keywords internal
-sas_rt_put_fvalue <- function(value, fmt) sas_format(value, fmt)
+sas_rt_put_fvalue <- function(value, fmt) sas_fmt_apply(value, fmt)
 
 #' PUT with column/line pointer controls (`@n`, `+n`, `/`)
 #'

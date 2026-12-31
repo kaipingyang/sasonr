@@ -200,7 +200,7 @@ test_that("a statically planned PROC TRANSPOSE writes the planned columns and gu
   )
   # the translation carries the plan: the next step sees the planned columns
   tr <- sas_translate(prog)
-  m <- tr$steps[[2]]$meta$wide
+  m <- meta_list(tr$steps[[2]]$meta$wide)
   expect_identical(m$vars, c("grp", "_name_", "col1", "col2", "col3"))
   # a data set option on the input: no plan at translation time (the runtime
   # path; the rows could change), the result is still the runtime one
@@ -348,7 +348,7 @@ test_that("an error in an earlier program does not leak the static plan state", 
   r <- sas_run(prog)
   expect_identical(names(r$work$wide), c("grp", "_NAME_", "col1", "col2"))
   expect_identical(
-    sas_translate(prog)$steps[[2]]$meta$wide$vars,
+    meta_list(sas_translate(prog)$steps[[2]]$meta$wide)$vars,
     c("grp", "_name_", "col1", "col2")
   )
 })

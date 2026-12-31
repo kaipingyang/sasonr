@@ -113,7 +113,40 @@ lib_step_refs <- function(x) {
 
 # The metadata a step is analysed with (its library members were loaded by
 # lib_prepare()).
-lib_step_meta <- function(session, step) session$meta
+lib_step_meta <- function(session, step) {
+  if (identical(step$type, "data") && !step_reads_dataset(step)) {
+    return(list())
+  }
+  session$meta
+}
+
+# Whether a DATA step reads a data set (SET, MERGE, UPDATE or a hash
+# DECLARE DATASET=); a step with no reader needs no input metadata.
+step_reads_dataset <- function(step) {
+  stmt_reads <- function(s) {
+    if (!is.list(s)) {
+      return(FALSE)
+    }
+    if (identical(s$stmt, "declare") || !is.null(s$datasets)) {
+      return(TRUE)
+    }
+    for (nm in c("body", "then", "else")) {
+      v <- s[[nm]]
+      if (!is.list(v)) {
+        next
+      }
+      if (!is.null(v$stmt)) {
+        if (stmt_reads(v)) {
+          return(TRUE)
+        }
+      } else if (any(vapply(v, stmt_reads, NA))) {
+        return(TRUE)
+      }
+    }
+    FALSE
+  }
+  any(vapply(step$stmts, stmt_reads, NA))
+}
 
 # Load the library members a step reads and check those it writes; the CEDA
 # NOTE for each member read from a file that is not native to the session.
@@ -317,19 +350,15 @@ lib_load <- function(session, key, line = NULL, need = NULL) {
     lib_read_sas7bdat(f, ref, mem, line, need = need)
   }
   # the sort information of the file, as far as it is decoded
-  if (identical(got$sort$status, "sorted")) {
-    got$meta$sortedby <- got$sort$sortedby
-  } else if (!identical(got$sort$status, "unsorted")) {
-    got$meta$sortedby_unknown <- TRUE
-  }
+  gm <- lib_meta_sort(got$meta, got$sort)
   assign(key, got$data, envir = session$work)
-  session$meta[[key]] <- got$meta
+  session$meta[[key]] <- gm
   st <- list(
     path = f,
     sig = sig,
     ceda = isTRUE(got$ceda),
     data = got$data,
-    meta = got$meta,
+    meta = gm,
     cols = got$cols
   )
   session$lib_files[[key]] <- st
@@ -344,7 +373,7 @@ lib_holds <- function(st, need) {
   if (is.null(need)) {
     return(FALSE)
   }
-  want <- need(st$meta$vars)
+  want <- need(st$meta@names)
   !is.null(want) && all(want %in% st$cols)
 }
 
@@ -695,7 +724,7 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL, header = FALSE) {
 # The values of the variables `sel` of an uncompressed .sas7bdat file read by
 # the package's own reader (src/sas7bdat_read.cpp), as a data frame in the
 # form lib_value_numbers() gives: stored numbers (no date conversion), special
-# missing values as sas_missing()'s, character values without trailing blanks.
+# missing values as sas_na()'s, character values without trailing blanks.
 # NULL when the reader does not handle the file (compressed rows, deleted
 # observations, another layout, a non-ASCII value ...): the caller reads it
 # through haven as before. `options(sasonr.sas7bdat_reader = "haven")` turns
@@ -787,12 +816,7 @@ lib_header_meta <- function(session, key, line = NULL) {
   if (is.null(got)) {
     return(NULL)
   }
-  if (identical(got$sort$status, "sorted")) {
-    got$meta$sortedby <- got$sort$sortedby
-  } else if (!identical(got$sort$status, "unsorted")) {
-    got$meta$sortedby_unknown <- TRUE
-  }
-  got$meta
+  lib_meta_sort(got$meta, got$sort)
 }
 
 # The metadata (variable names and observation count) of a library member
@@ -811,14 +835,14 @@ lib_member_info <- function(session, key, line = NULL) {
   }
   f <- lib_member_file(lib, mem)
   h <- sas7bdat_header(f)
-  sc <- sas7bdat_scan(f, length(meta$vars))
+  sc <- sas7bdat_scan(f, length(meta@names))
   rs <- sc$rowsize
   if (is.null(rs)) {
     return(NULL)
   }
   le <- function(o, n) sum(as.numeric(rs[o + seq_len(n)]) * 256^(seq_len(n) - 1L))
   isz <- if (isTRUE(h$u64)) 8L else 4L
-  list(vars = meta$vars, nobs = le(if (isTRUE(h$u64)) 48L else 24L, isz))
+  list(vars = meta@names, nobs = le(if (isTRUE(h$u64)) 48L else 24L, isz))
 }
 
 # A character column read from a file (no value longer than `len`) as WORK
@@ -866,7 +890,7 @@ lib_value_numbers <- function(x, var, key, line) {
   tags <- haven::na_tag(x)
   if (any(!is.na(tags))) {
     at <- which(!is.na(tags))
-    x[at] <- vapply(tags[at], function(t) sas_missing(paste0(".", t)), 1, USE.NAMES = FALSE)
+    x[at] <- vapply(tags[at], function(t) sas_na(paste0(".", t)), 1, USE.NAMES = FALSE)
   }
   x
 }
@@ -943,19 +967,52 @@ lib_finish <- function(
   fmts <- stats::setNames(lapply(fmt, pf), vars)
   infs <- stats::setNames(lapply(informat, pf), vars)
   labs <- stats::setNames(lapply(label, function(l) if (nzchar(l)) l), vars)
-  meta <- list(
-    vars = vars,
-    type = stats::setNames(as.list(type), vars),
-    len = stats::setNames(as.list(as.integer(len)), vars),
-    formats = Filter(Negate(is.null), fmts),
-    disp = stats::setNames(as.list(disp), vars),
-    labels = Filter(Negate(is.null), labs),
-    informats = Filter(Negate(is.null), infs)
+  m <- new_descriptor(
+    names = vars,
+    disp = disp,
+    types = unname(vapply(type, as.character, "")),
+    lengths = unname(vapply(len, as.integer, 1L)),
+    formats = unname(fmts),
+    informats = unname(infs),
+    labels = unname(labs),
+    memlabel = memlabel
   )
-  if (nzchar(memlabel)) {
-    meta$memlabel <- memlabel
+  attr(m, "sasonr_meta_order") <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "disp",
+    "labels",
+    "informats",
+    if (nzchar(memlabel)) "memlabel"
+  )
+  list(data = tibble::as_tibble(df), meta = m, ceda = ceda)
+}
+
+# `m` (a descriptor from the reader) with the sort information `sort` of the
+# file recorded and the old meta field order kept for the bridge.
+lib_meta_sort <- function(m, sort) {
+  old_order <- attr(m, "sasonr_meta_order", exact = TRUE)
+  if (is.null(old_order)) {
+    old_order <- names(meta_list(m))
   }
-  list(data = tibble::as_tibble(df), meta = meta, ceda = ceda)
+  status <- sort$status
+  if (identical(status, "sorted")) {
+    m@sortedby <- sort$sortedby
+    m@sort_known <- TRUE
+    m@sort_validated <- TRUE
+    extra <- "sortedby"
+  } else if (!identical(status, "unsorted")) {
+    m@sort_validated <- FALSE
+    m@sortedby <- NULL
+    m@sort_known <- FALSE
+    extra <- "sortedby_unknown"
+  } else {
+    extra <- character()
+  }
+  attr(m, "sasonr_meta_order") <- c(old_order, extra)
+  m
 }
 
 # Write the library members that changed since the session last read or
@@ -1063,26 +1120,22 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   if (!haven_writes_sas()) {
     abort_unsupported(paste0("writing ", what, " (needs haven 2.6.0.9000 or later)"))
   }
-  if (!is.null(m$memlabel)) {
+  if (nzchar(m@memlabel)) {
     abort_unsupported(paste0("the data set label of ", what, " in a .sas7bdat file"))
   }
-  if (!is.null(m[["sortedby", exact = TRUE]]) || isTRUE(m$sortedby_unknown)) {
+  if (!is.null(m@sortedby) || !isTRUE(m@sort_known)) {
     abort_unsupported(paste0("the sort information of ", what, " in a .sas7bdat file"))
   }
-  if (!is.null(m$typemem)) {
+  if (nzchar(m@typemem)) {
     abort_unsupported(paste0("the data set type of ", what, " in a .sas7bdat file"))
   }
-  short <- vapply(
-    m$vars,
-    function(v) m$type[[v]] == "num" && !identical(as.integer(m$len[[v]]), 8L),
-    NA
-  )
+  short <- m@types == "num" & m@lengths != 8L
   if (any(short)) {
     abort_unsupported(paste0(
       "the numeric length ",
-      m$len[[m$vars[short][1]]],
+      m@lengths[short][1],
       " of ",
-      toupper(m$vars[short][1]),
+      toupper(m@names[short][1]),
       " in a .sas7bdat file (",
       what,
       ")"
@@ -1094,9 +1147,10 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   # (non-ASCII names, labels and values: the file is written in UTF-8, the
   # encoding of the session, GETOPTION(ENCODING))
   vmeta <- new.env(parent = emptyenv())
-  cols <- lapply(m$vars, function(v) {
+  cols <- lapply(seq_along(m@names), function(j) {
+    v <- m@names[[j]]
     x <- d[[v]]
-    if (m$type[[v]] == "char") {
+    if (m@types[[j]] == "char") {
       # (the trailing blanks off: each distinct value trimmed once; a
       # column without attributes is not copied)
       if (!is.null(attributes(x))) {
@@ -1106,14 +1160,14 @@ lib_write_sas7bdat <- function(d, m, f, key) {
     } else {
       x <- lib_haven_num(x)
     }
-    fmt <- m$formats[[v]]
-    inf <- m$informats[[v]]
+    fmt <- m@formats[[j]]
+    inf <- m@informats[[j]]
     # the writer splits "NAMEw.d" into name, width and decimals; a format
     # without decimals is given without its period ("DATE9", "$CHAR12")
     ftext <- function(f) if (!is.null(f)) sub("[.]$", "", toupper(f$text))
     fm <- ftext(fmt)
     im <- ftext(inf)
-    w <- as.integer(m$len[[v]])
+    w <- as.integer(m@lengths[[j]])
     # (one meta object per distinct format, informat and width: variables
     # share them, and each S7 constructor call validates its properties)
     mk <- paste(fm %||% "\001", im %||% "\001", w, sep = "\002")
@@ -1123,13 +1177,13 @@ lib_write_sas7bdat <- function(d, m, f, key) {
       vmeta[[mk]] <- hm
     }
     attr(x, "haven_meta") <- hm
-    lab <- m$labels[[v]]
+    lab <- m@labels[[j]]
     if (!is.null(lab)) {
       attr(x, "label") <- lab
     }
     x
   })
-  names(cols) <- vapply(m$vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE)
+  names(cols) <- m@disp
   df <- tibble::new_tibble(cols, nrow = nrow(d))
   attr(df, "haven_meta") <- haven::meta_df_sas(table_name = toupper(lib_key_mem(key)))
   tmp <- tempfile(tmpdir = dirname(f), fileext = ".sas7bdat.tmp")
@@ -1170,13 +1224,13 @@ proc_sort_check_lib_input <- function(name, meta, by, line) {
   if (is.null(m)) {
     return(invisible())
   }
-  if (isTRUE(m$sortedby_unknown)) {
+  if (!isTRUE(m@sort_known)) {
     abort_unsupported(
       paste0("PROC SORT of ", toupper(name), " (its sort information is not read)"),
       line
     )
   }
-  sb <- m[["sortedby", exact = TRUE]]
+  sb <- m@sortedby
   if (!is.null(sb) && identical(tolower(by$vars[1]), tolower(sb$vars[1]))) {
     abort_unsupported(paste0("PROC SORT of ", toupper(name), " by the key it is sorted by"), line)
   }

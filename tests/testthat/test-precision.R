@@ -49,7 +49,7 @@ test_that("at E0 only the status decides, as before the option", {
 })
 
 test_that("an approximate feature runs when its level is accepted", {
-  local_mocked_bindings(precision_level = function() "E2")
+  local_mocked_bindings(precision_level = function() "E2", .package = "sasonr.functions")
   expect_false(feature_gated("approximate", "E1"))
   expect_false(feature_gated("approximate", "E2"))
   expect_true(feature_gated("approximate", "E3"))
@@ -62,7 +62,7 @@ test_that("an approximate feature runs when its level is accepted", {
 })
 
 test_that("a feature below the accepted level is gated", {
-  local_mocked_bindings(precision_level = function() "E1")
+  local_mocked_bindings(precision_level = function() "E1", .package = "sasonr.functions")
   expect_true(feature_gated("supported", "E2"))
   expect_false(feature_gated("supported", "E1"))
   expect_true(feature_gated("supported", "E9"))
@@ -75,7 +75,16 @@ test_that("the gate in a program follows the registered level", {
     feature_precision = function(kind, name) {
       if (kind == "function" && toupper(name) == "PROBT") "E1" else NA_character_
     },
-    feature_contexts = function(name) c("data", "where", "sql", "sysfunc")
+    feature_contexts = function(name) c("data", "where", "sql", "sysfunc"),
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
+    precision_option = function() level,
+    feature_precision = function(kind, name) {
+      if (kind == "function" && toupper(name) == "PROBT") "E1" else NA_character_
+    },
+    feature_contexts = function(name) c("data", "where", "sql", "sysfunc"),
+    .package = "sasonr"
   )
   code <- "data a; y = probt(1.5, 10); run;"
   withr::local_options(sasonr.strict = TRUE)
@@ -98,7 +107,19 @@ test_that("the option is read once per submission", {
     feature_precision = function(kind, name) {
       if (kind == "function" && toupper(name) == "PROBT") "E3" else NA_character_
     },
-    feature_contexts = function(name) c("data", "where", "sql", "sysfunc")
+    feature_contexts = function(name) c("data", "where", "sql", "sysfunc"),
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
+    precision_option = function() {
+      n <<- n + 1L
+      "E3"
+    },
+    feature_precision = function(kind, name) {
+      if (kind == "function" && toupper(name) == "PROBT") "E3" else NA_character_
+    },
+    feature_contexts = function(name) c("data", "where", "sql", "sysfunc"),
+    .package = "sasonr"
   )
   withr::local_options(sasonr.strict = TRUE)
   res <- sas_run("data a; y = probt(1.5, 10); z = probt(2, 5); run;")
@@ -110,8 +131,12 @@ test_that("a PROC statistic follows its registered level", {
   level <- "E1"
   local_mocked_bindings(
     precision_level = function() level,
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
-    proc_stat_precision = function(proc, stat, condition = "default") "E2"
+    proc_stat_precision = function(proc, stat, condition = "default") "E2",
+    .package = "sasonr.functions"
   )
   withr::local_options(sasonr.strict = TRUE)
   expect_error(proc_stat_check("MEANS", "SKEWNESS"), class = "sasonr_strict_error")
@@ -123,7 +148,8 @@ test_that("the registries read without a precision column give no level", {
   local_mocked_bindings(
     sas_proc_stat_registry = function() {
       data.frame(proc = "MEANS", statistic = "N", condition = "default", status = "supported")
-    }
+    },
+    .package = "sasonr.functions"
   )
-  expect_identical(proc_stat_precision("MEANS", "N"), NA_character_)
+  expect_identical(sasonr.functions:::proc_stat_precision("MEANS", "N"), NA_character_)
 })

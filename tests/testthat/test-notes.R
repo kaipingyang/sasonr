@@ -520,7 +520,7 @@ data out2; update master trans updatemode=nomissingcheck; by id; run;"
   expect_identical(r$work$out$id, c(1, 2, 3))
   expect_identical(r$work$out$x, c(15, 20, 30))
   expect_identical(r$work$out$y[1:2], c(111, 200))
-  expect_identical(sasonr:::sas_miss_code(r$work$out$y[3]), 2L)
+  expect_identical(sasonr.functions:::sas_miss_code(r$work$out$y[3]), 2L)
   expect_identical(r$work$out2$y[1], NA_real_)
   expect_error(
     sas_run("data m; id = 1; run; data t; id = 1; run; data o; update m t; run;"),

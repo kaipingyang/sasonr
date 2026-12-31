@@ -2,7 +2,7 @@
 # code) give what the general branch gives.
 
 test_that("comparisons of two numbers agree with the general branch", {
-  vals <- list(0, -0, 1, -1, 0.5, 1e308, -1e308, 2.5e-308, NA_real_, sas_missing(".A"))
+  vals <- list(0, -0, 1, -1, 0.5, 1e308, -1e308, 2.5e-308, NA_real_, sas_na(".A"))
   ops <- list(
     sas_eq = `==`,
     sas_ne = `!=`,
@@ -15,14 +15,17 @@ test_that("comparisons of two numbers agree with the general branch", {
     f <- get(nm, asNamespace("sasonr"))
     # every pair: the one-value form, the vector form (general branch) and the
     # sign of sas_cmp(), collected and compared once per operator
-    one <- gen <- ref <- numeric()
-    lab <- character()
+    n_pairs <- length(vals)^2L
+    one <- gen <- ref <- numeric(n_pairs)
+    lab <- character(n_pairs)
+    i <- 0L
     for (a in vals) {
       for (b in vals) {
-        one <- c(one, f(a, b))
-        gen <- c(gen, f(c(a, a), c(b, b))[1])
-        ref <- c(ref, as.numeric(ops[[nm]](sasonr:::sas_cmp(c(a, a), c(b, b))[1], 0L)))
-        lab <- c(lab, paste(format(a), format(b)))
+        i <- i + 1L
+        one[[i]] <- f(a, b)
+        gen[[i]] <- f(c(a, a), c(b, b))[1]
+        ref[[i]] <- as.numeric(ops[[nm]](sasonr.functions:::sas_cmp(c(a, a), c(b, b))[1], 0L))
+        lab[[i]] <- paste(format(a), format(b))
       }
     }
     expect_identical(stats::setNames(one, lab), stats::setNames(gen, lab), info = nm)
@@ -31,7 +34,7 @@ test_that("comparisons of two numbers agree with the general branch", {
 })
 
 test_that("sas_true() of one number agrees with the general branch", {
-  for (x in list(0, -0, 1, -2.5, 1e308, NA_real_, sas_missing(".B"))) {
+  for (x in list(0, -0, 1, -2.5, 1e308, NA_real_, sas_na(".B"))) {
     expect_identical(sas_true(x), sas_true(c(x, x))[1], info = format(x))
   }
   expect_error(sas_true(4.9e-324), class = "sasonr_unsupported")
@@ -59,7 +62,7 @@ test_that("+ - * of one missing number agree with the general branch", {
     v <- expr
     list(value = v, places = sasonr:::log_places_save(rt))
   }
-  vals <- list(0, -0, 1, 1e-310, NA_real_, sas_missing(".A"), sas_missing("._"))
+  vals <- list(0, -0, 1, 1e-310, NA_real_, sas_na(".A"), sas_na("._"))
   for (op in c("+", "-", "*")) {
     op_fun <- switch(op, "+" = sas_add, "-" = sas_sub, "*" = sas_mul)
     for (a in vals) {
@@ -111,7 +114,7 @@ test_that("missing values of the row loop are counted at their places", {
 
 test_that("MISSING() of one value in the rewritten loop agrees with sas_fn_missing()", {
   f1 <- sasonr:::frame_missing1
-  vals <- list(0, -0, 1, NA_real_, sas_missing(".A"), sas_missing("._"), "", "  ", "a")
+  vals <- list(0, -0, 1, NA_real_, sas_na(".A"), sas_na("._"), "", "  ", "a")
   for (x in vals) {
     expect_identical(f1(x), sas_fn_missing(x), info = format(x))
   }
@@ -228,7 +231,7 @@ test_that("fn_call() of one value per argument agrees with the general branch", 
 })
 
 test_that("dom_or() of one code each gives the first code that is not ok", {
-  dom_or <- sasonr:::dom_or
+  dom_or <- sasonr.functions:::dom_or
   expect_identical(dom_or(), "ok")
   expect_identical(dom_or("ok", "ok"), "ok")
   expect_identical(dom_or("ok", "math"), "math")
@@ -303,7 +306,7 @@ test_that("a row-by-row DO loop with function calls takes time linear in its ite
 })
 
 test_that("ROUND of one number agrees with the general branch", {
-  rf <- sasonr:::round_family
+  rf <- sasonr.functions:::round_family
   set.seed(20261212)
   xs <- c(
     0,
@@ -332,21 +335,29 @@ test_that("ROUND of one number agrees with the general branch", {
     stats::runif(50, -1, 1)
   )
   units <- c(1, 0.1, 0.01, 0.001, 1e-10, 10, 100, 1e10, 0.5, 0.25, 1 / 3, 0.07, 3)
+  # every pair checked, the pairs that differ collected and reported once per
+  # unit (one expectation per value made this the slowest block of the file)
   for (u in units) {
-    for (x in xs) {
-      one <- tryCatch(rf(x, u, "round", "round"), error = function(e) class(e)[1])
-      gen <- tryCatch(rf(c(x, x), u, "round", "round")[1], error = function(e) class(e)[1])
-      expect_true(
-        identical(one, gen, num.eq = FALSE),
-        info = paste(format(x, digits = 17), u)
-      )
-    }
+    same <- vapply(
+      xs,
+      function(x) {
+        one <- tryCatch(rf(x, u, "round", "round"), error = function(e) class(e)[1])
+        gen <- tryCatch(rf(c(x, x), u, "round", "round")[1], error = function(e) class(e)[1])
+        identical(one, gen, num.eq = FALSE)
+      },
+      NA
+    )
+    expect_identical(
+      format(xs[!same], digits = 17),
+      character(),
+      info = paste("unit", u)
+    )
   }
   expect_identical(sas_fn_round(2.345, 0.01), 2.35)
 })
 
 test_that("the standard numeric read of one field agrees with the general branch", {
-  rd <- sasonr:::read_std_num_vec
+  rd <- sasonr.functions:::read_std_num_vec
   fields <- c(
     "12345",
     "  12.5 ",

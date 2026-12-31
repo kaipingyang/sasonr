@@ -546,7 +546,7 @@ mac_float_text <- function(x) {
   if (x == trunc(x) && abs(x) < 1e15) {
     return(sprintf("%.0f", x))
   }
-  trimws(sas_fmt_best(x, 16L))
+  trimws(sas_fmt_apply(x, 16L))
 }
 
 # A date, time or datetime literal ('15JAN2020'd, '12:00't, '...'dt) as an

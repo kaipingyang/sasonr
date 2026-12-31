@@ -70,7 +70,7 @@ rows only. \code{n = Inf} writes all of them, which takes time for large data
 sets.
 
 A format that sasonr does not support, or that strict mode does not
-accept (see \link{sasonr_strict}), stops with an error, as in a program.
+accept (see \link[sasonr.functions:sasonr_strict]{sasonr_strict}), stops with an error, as in a program.
 
 In a session that is not interactive (\code{Rscript}, tests), while knitr
 renders a document and with \code{options(sasonr.ide = FALSE)}, \code{sas_view()}

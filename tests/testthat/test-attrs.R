@@ -57,7 +57,7 @@ test_that("T1: session metadata -> columns -> metadata is the identity, values u
   s <- attrs_fixture_session()
   on.exit(sas_session_close(s))
   # every field kind is present in the fixture
-  m <- s$meta
+  m <- lapply(s$meta, descriptor_meta)
   expect_true(all(c("a", "b", "q", "u", "e") %in% names(m)))
   expect_false(is.null(m$a$memlabel))
   expect_true(length(m$a$informats) > 0)
@@ -65,9 +65,9 @@ test_that("T1: session metadata -> columns -> metadata is the identity, values u
   expect_identical(m$u$typemem, "OUT")
   for (nm in names(m)) {
     df <- get(nm, envir = s$work)
-    snap <- meta_to_columns(df, m[[nm]], unordered = nm %in% s$unordered)
+    snap <- meta_to_columns(df, s$meta[[nm]], unordered = nm %in% s$unordered)
     back <- meta_from_columns(snap)
-    expect_identical(meta_canon(back), meta_canon(m[[nm]]), label = nm)
+    expect_identical(meta_canon(descriptor_meta(back)), meta_canon(m[[nm]]), label = nm)
     expect_identical(df_attrs_get(snap)$unordered, nm %in% s$unordered)
     expect_identical(snapshot_values(snap), df, label = nm)
   }
@@ -87,13 +87,15 @@ test_that("T1: the snapshot uses display-case names and stamps every column", {
   )
 })
 
-test_that("T1: a numeric library length of NA is written as 8", {
-  m <- list(
-    vars = "x",
-    type = list(x = "num"),
-    len = list(x = NA_integer_),
-    formats = list(),
-    disp = list(x = "X")
+test_that("T1: a numeric descriptor keeps its length", {
+  m <- new_descriptor(
+    names = "x",
+    disp = "X",
+    types = "num",
+    lengths = 8L,
+    formats = list(NULL),
+    informats = list(NULL),
+    labels = list(NULL)
   )
   snap <- meta_to_columns(tibble::tibble(x = 1), m)
   expect_identical(attr(snap$X, "sasonr.length"), 8L)
@@ -103,8 +105,8 @@ test_that("T2: the legacy form is written and read", {
   local_mocked_bindings(haven_form = function() "legacy")
   a <- list(
     label = "Start",
-    format = sas_fmt_text("date9."),
-    informat = sas_fmt_text("yymmdd10."),
+    format = sas_fmt("date9."),
+    informat = sas_fmt("yymmdd10."),
     length = 8L,
     var = "d"
   )
@@ -119,8 +121,8 @@ test_that("T2: haven's meta() form is written and read", {
   skip_if_not(haven_form() == "meta")
   a <- list(
     label = "Name",
-    format = sas_fmt_text("$char10."),
-    informat = sas_fmt_text("$10."),
+    format = sas_fmt("$char10."),
+    informat = sas_fmt("$10."),
     length = 10L,
     var = "nm"
   )
@@ -132,7 +134,7 @@ test_that("T2: haven's meta() form is written and read", {
   # written by haven itself
   y <- c(1, 2)
   haven::meta(y) <- haven::meta_var_sas(format = "DATE9.", width = 8L)
-  expect_identical(col_attrs_get(y)$format, sas_fmt_text("date9."))
+  expect_identical(col_attrs_get(y)$format, sas_fmt("date9."))
 })
 
 test_that("T2: haven_meta and format.sas that disagree fail loud", {
@@ -142,7 +144,7 @@ test_that("T2: haven_meta and format.sas that disagree fail loud", {
   attr(x, "format.sas") <- "YYMMDD10."
   expect_error(col_attrs_get(x, "d"), class = "sasonr_attr_conflict")
   attr(x, "format.sas") <- "date9."
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("date9."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("date9."))
 })
 
 test_that("T2: a haven_meta attribute without a haven that reads it fails loud", {
@@ -160,12 +162,12 @@ test_that("T2: writing removes stale format.sas, width and other attributes", {
   attr(x, "display_width") <- 8L
   attr(x, "sasonr.informat") <- "DATE9."
   attr(x, "label") <- "old"
-  x <- col_attrs_set(x, list(format = sas_fmt_text("best12.")))
+  x <- col_attrs_set(x, list(format = sas_fmt("best12.")))
   expect_null(attr(x, "width"))
   expect_null(attr(x, "display_width"))
   expect_null(attr(x, "label"))
   expect_null(attr(x, "sasonr.informat"))
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("best12."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("best12."))
   if (haven_form() == "meta") {
     expect_null(attr(x, "format.sas"))
   }
@@ -217,27 +219,27 @@ test_that("T2: data-frame attributes are written and read", {
   )
 })
 
-test_that("T3: meta_default() counts bytes, ignores missing values and gives numbers 8", {
-  expect_identical(meta_default("abc"), 3L)
-  expect_identical(meta_default(c("été", "ab")), 5L)
-  expect_identical(meta_default(c(NA_character_, NA_character_)), 1L)
-  expect_identical(meta_default(character()), 1L)
-  expect_identical(meta_default(c("", "")), 1L)
-  expect_identical(meta_default(c(NA, "abcd")), 4L)
-  expect_identical(meta_default(c(1.5, NA)), 8L)
-  expect_identical(meta_default(1L), 8L)
+test_that("T3: descriptor_default() counts bytes, ignores missing values and gives numbers 8", {
+  expect_identical(descriptor_default("abc"), 3L)
+  expect_identical(descriptor_default(c("été", "ab")), 5L)
+  expect_identical(descriptor_default(c(NA_character_, NA_character_)), 1L)
+  expect_identical(descriptor_default(character()), 1L)
+  expect_identical(descriptor_default(c("", "")), 1L)
+  expect_identical(descriptor_default(c(NA, "abcd")), 4L)
+  expect_identical(descriptor_default(c(1.5, NA)), 8L)
+  expect_identical(descriptor_default(1L), 8L)
 })
 
-test_that("T3: meta_from_df() lengths equal the earlier inline rule", {
+test_that("T3: descriptor_from_df() lengths equal the earlier inline rule", {
   df <- data.frame(a = c("x", "éé", NA), b = c(1, 2, 3), c = NA_character_)
   old <- lapply(df, function(x) if (is.character(x)) max(1L, chr_bytes(x), na.rm = TRUE) else 8L)
-  expect_identical(unname(meta_from_df(df)$len), unname(old))
-  expect_identical(meta_from_df(df)$len$a, 4L)
+  expect_identical(unname(descriptor_from_df(df)$len), unname(old))
+  expect_identical(descriptor_from_df(df)$len$a, 4L)
 })
 
 test_that("T4: the format text round trip is the identity for every registry format", {
   reg <- utils::read.csv(
-    system.file("registry", "formats.csv", package = "sasonr"),
+    system.file("registry", "formats.csv", package = "sasonr.functions"),
     stringsAsFactors = FALSE
   )
   texts <- character()
@@ -254,8 +256,8 @@ test_that("T4: the format text round trip is the identity for every registry for
     }
   }
   # every text parsed once; both round trips compared once over all texts
-  fs <- stats::setNames(lapply(texts, sas_fmt_text), texts)
-  expect_identical(lapply(fs, function(f) sas_fmt_text(toupper(f$text))), fs)
+  fs <- stats::setNames(lapply(texts, sas_fmt), texts)
+  expect_identical(lapply(fs, function(f) sas_fmt(toupper(f$text))), fs)
   expect_identical(
     lapply(fs, function(f) {
       col <- if (f$char) "a" else 1
@@ -268,18 +270,19 @@ test_that("T4: the format text round trip is the identity for every registry for
 test_that("T4: a width-only format text reads as the width", {
   x <- c(1, 2)
   attr(x, "format.sas") <- "2"
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("2."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("2."))
   expect_identical(col_attrs_get(x)$format$w, 2L)
   attr(x, "format.sas") <- "2."
-  expect_identical(col_attrs_get(x)$format, sas_fmt_text("2."))
+  expect_identical(col_attrs_get(x)$format, sas_fmt("2."))
 })
 
 test_that("meta_from_columns() takes defaults for bare columns", {
   df <- tibble::tibble(Age = c(1, 2), Name = c("ab", NA))
   m <- meta_from_columns(df)
-  expect_identical(m$vars, c("age", "name"))
-  expect_identical(m$len, list(age = 8L, name = 2L))
-  expect_identical(m$disp, list(age = "Age", name = "Name"))
-  expect_length(m$formats, 0L)
-  expect_null(m$memlabel)
+  expect_identical(m@names, c("age", "name"))
+  expect_identical(m@lengths, c(8L, 2L))
+  expect_identical(m@disp, c("Age", "Name"))
+  expect_length(m@formats, 2L)
+  expect_true(all(vapply(m@formats, is.null, NA)))
+  expect_identical(m@memlabel, "")
 })

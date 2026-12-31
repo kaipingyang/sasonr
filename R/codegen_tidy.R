@@ -87,7 +87,7 @@ mvz_static <- function(e, cx) {
 }
 
 # Missing value literal: `.` or a special missing value.
-missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_missing", code)
+missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_na", code)
 
 gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
 
@@ -1082,7 +1082,7 @@ sc_free_calls <- c(
   "sas_in",
   "sas_between",
   "sas_fn_missing",
-  "sas_missing",
+  "sas_na",
   "(",
   "!",
   "-",
@@ -1283,7 +1283,7 @@ gen_call <- function(e, cx) {
     # EXIST(member <, type>): the generated DATA step environment carries the
     # WORK library (`work`, see engine_eval()); SASHELP from the store of R/sashelp.R
     a2 <- if (length(e$args) > 1) g(e$args[[2]]) else quote(NULL)
-    return(rlang::call2("sas_fn_exist", g(e$args[[1]]), a2, rlang::sym("work")))
+    return(rlang::call2("sas_rt_exist", g(e$args[[1]]), a2, rlang::sym("work")))
   }
   args <- unlist(
     lapply(e$args, function(a) {
@@ -1333,13 +1333,25 @@ gen_call <- function(e, cx) {
     return(rlang::call2("sas_fn_dif", x, n))
   }
   args <- chr_arg_gates(e, args, cx)
+  if (isTRUE(cx$where) && e$name == "substr") {
+    # an invalid SUBSTR position in WHERE makes the row false; the wrapper
+    # returns a missing value for that position (the DATA step keeps the row)
+    return(cg_call(
+      "sas_fn_substr",
+      c(args, list(.where = TRUE), if (!is.null(e$col)) cg_at(e$line, e$col))
+    ))
+  }
+  in_sql <- identical(cx$an$context, "sql")
   if (!is.null(e$age_whole)) {
     args <- c(args, list(.whole = TRUE))
   }
   if (e$name == "symget") {
-    args <- c(list(rlang::sym(".symtab")), args)
+    at <- if (!is.null(e$col) && cx$mode == "row") cg_at(e$line, e$col) else list()
+    return(cg_call(
+      "sas_rt_symget",
+      c(args, list(rlang::sym(".symtab")), at)
+    ))
   }
-  in_sql <- identical(cx$an$context, "sql")
   if (fn_direct_ok(e, args, in_sql, inexact)) {
     # the wrapper itself: it runs the same policy step as fn_call()
     # (fn_layer_call(), zzz_fn_layer.R) with the place `.at`
@@ -1380,7 +1392,12 @@ gen_call <- function(e, cx) {
     )
   }
   if (e$name %in% c("catx", "cat", "cats", "catt")) {
-    at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
+    len <- e$buf_len
+    if (is.null(len)) {
+      len <- if (isTRUE(cx$where) && identical(e$name, "catx")) 200L else 32767L
+    }
+    len_at <- c(at, list(.len = as.integer(len)))
+    at <- len_at
     if (isTRUE(e$buf_self)) {
       at <- c(at, list(.self = TRUE))
     }
@@ -1610,7 +1627,7 @@ proto_lang <- function(inf, use_init = TRUE) {
   }
   code <- sas_miss_code(init)
   if (!is.na(code) && code != 1L) {
-    return(rlang::call2("sas_missing", paste0(".", miss_label(code))))
+    return(rlang::call2("sas_na", paste0(".", miss_label(code))))
   }
   cg_num(init)
 }
@@ -1719,14 +1736,16 @@ ds_read_code <- function(d, an, where = NULL) {
   x <- ds_code(d, an, where = where)
   m <- an$meta[[d$name]]
   fix <- list()
+  types <- descriptor_lookup(m, "types", d$vars)
+  lens <- descriptor_lookup(m, "lengths", d$vars)
   for (j in seq_along(d$vars)) {
     v <- d$vars[j]
     o <- d$out_names[j]
-    if (!identical(m$type[[v]], "char")) {
+    if (!identical(types[[j]], "char")) {
       next
     }
     lp <- an$info[[o]]$len
-    ld <- m$len[[v]]
+    ld <- lens[[j]]
     if (!is.null(lp) && !is.na(lp) && !is.null(ld) && !identical(as.integer(lp), as.integer(ld))) {
       fix[[o]] <- rlang::call2("sas_as_char", rlang::sym(o), as.integer(lp))
     }
@@ -2216,10 +2235,14 @@ hl_table_item <- function(t, an) {
   d <- t$ds_read
   # the lengths of the character variables as the data set is read (by their
   # names after RENAME= when DATASET: has data set options)
-  ds_vars <- if (is.null(d)) m$vars else d$vars
-  ds_names <- if (is.null(d)) m$vars else d$out_names
-  is_ch <- vapply(ds_vars, function(v) identical(m$type[[v]], "char"), NA)
-  ds_len <- stats::setNames(lapply(m$len[ds_vars[is_ch]], as.integer), ds_names[is_ch])
+  ds_vars <- if (is.null(d)) m@names else d$vars
+  ds_names <- if (is.null(d)) m@names else d$out_names
+  ds_types <- descriptor_lookup(m, "types", ds_vars)
+  is_ch <- vapply(ds_types, identical, NA, "char")
+  ds_len <- stats::setNames(
+    lapply(descriptor_lookup(m, "lengths", ds_vars[is_ch]), as.integer),
+    ds_names[is_ch]
+  )
   ds_ch <- intersect(ch, names(ds_len))
   args <- list(
     quote(work),
@@ -4068,8 +4091,12 @@ declare_lengths <- function(s, an) {
     # with data set options: the data set as SET reads it (ds_code()), read
     # when DEFINEDONE loads it; the lengths of its variables by their new names
     m <- an$meta[[d$name]]
-    ch <- d$vars[vapply(d$vars, function(v) identical(m$type[[v]], "char"), NA)]
-    lens <- stats::setNames(lapply(m$len[ch], as.integer), d$out_names[match(ch, d$vars)])
+    types <- descriptor_lookup(m, "types", d$vars)
+    ch <- d$vars[vapply(types, identical, NA, "char")]
+    lens <- stats::setNames(
+      lapply(descriptor_lookup(m, "lengths", ch), as.integer),
+      d$out_names[match(ch, d$vars)]
+    )
     load <- ds_code(d, list(arrays = list()))$lang
     return(list(
       .work = quote(work),
@@ -4086,8 +4113,9 @@ declare_lengths <- function(s, an) {
       s$line
     )
   }
-  ch <- Filter(function(v) identical(m$type[[v]], "char"), m$vars)
-  lens <- lapply(m$len[ch], as.integer)
+  types <- descriptor_lookup(m, "types")
+  ch <- m@names[vapply(types, identical, NA, "char")]
+  lens <- lapply(descriptor_lookup(m, "lengths", ch), as.integer)
   list(.work = quote(work), .lengths = cg_call("c", stats::setNames(lens, ch)))
 }
 
@@ -4830,6 +4858,8 @@ partial_step_meta <- function(step, meta) {
     m <- meta[[nm]]
     l <- if (inherits(m, "sas_meta_partial")) {
       layout_partial(segments = m$segments, reason = m$reason)
+    } else if (descriptor_known(m)) {
+      attr(m, "sasonr_meta_extra", exact = TRUE)$partial_layout
     } else {
       m$partial_layout
     }
@@ -4858,7 +4888,7 @@ partial_step_meta <- function(step, meta) {
     if (!u$ok) {
       next
     }
-    meta[[nm]] <- layout_meta(layout_partial_materialize(l, u$expect))
+    meta[[nm]] <- layout_partial_materialize(l, u$expect)
     n_part <- n_part + 1L
     expect_parts[[n_part]] <- u$expect
     data_parts[[n_part]] <- nm
@@ -4936,7 +4966,13 @@ translate_step_code <- function(step, meta, level = "auto") {
       rlang::call2(
         "<-",
         quote(.lst),
-        rlang::call2("sas_rt_print_file", quote(.fput), quote(.titles), quote(.settings))
+        rlang::call2(
+          "sas_rt_print_file",
+          quote(.fput),
+          quote(.titles),
+          quote(.settings),
+          quote(sas_rt_print_n)
+        )
       )
     } else {
       rlang::call2("sas_rt_file_write", an$file$path, quote(.fput), mod = isTRUE(an$file$mod))

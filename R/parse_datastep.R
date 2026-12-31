@@ -28,7 +28,8 @@ parse_program <- function(
   resolved = FALSE,
   sql_open = FALSE,
   recover = FALSE,
-  dd_open = NULL
+  dd_open = NULL,
+  allow_named_input = FALSE
 ) {
   toks <- if (is.data.frame(code)) code else sas_lex(code)
   # (the column replaced only when a token changes: replacing a column of
@@ -39,10 +40,15 @@ parse_program <- function(
   p <- new_parser(toks)
   p$resolved <- resolved
   p$recover <- recover
+  p$allow_named_input <- allow_named_input
   steps <- list()
   # a chunk that continues an open PROC SQL (statements are executed one by one)
   if (sql_open) {
-    res <- parse_sql_stmts(p)
+    res <- parse_sql_stmts(
+      p,
+      parse_where = parse_where_expr,
+      parse_global = parse_global_stmt
+    )
     steps <- step_span(p, res$steps, 0L, 1L)
     sql_open <- res$open
   }
@@ -104,7 +110,11 @@ parse_program <- function(
       next
     }
     if (low == "proc" && is_kw(p, "sql", 1L)) {
-      res <- parse_sql_block(p)
+      res <- parse_sql_block(
+        p,
+        parse_where = parse_where_expr,
+        parse_global = parse_global_stmt
+      )
       steps <- c(steps, res$steps)
       sql_open <- res$open
       next
@@ -276,7 +286,7 @@ parse_ds_ref <- function(p, context) {
       }
       opts <- list()
       if (tk_type(p) == "lparen") {
-        opts <- parse_ds_options(p, context)
+        opts <- parse_ds_options(p, context, parse_where = parse_where_expr)
       }
       return(list(
         name = paste0(lib, ".", name),
@@ -290,156 +300,9 @@ parse_ds_ref <- function(p, context) {
   }
   opts <- list()
   if (tk_type(p) == "lparen") {
-    opts <- parse_ds_options(p, context)
+    opts <- parse_ds_options(p, context, parse_where = parse_where_expr)
   }
   list(name = name, options = opts, line = line)
-}
-
-parse_ds_options <- function(p, context) {
-  advance(p)
-  opts <- list()
-  while (tk_type(p) != "rparen") {
-    line <- tk_line(p)
-    if (tk_type(p) != "name" || !is_op(p, "=", 1L)) {
-      abort_syntax(paste("expected a data set option but found", tok_desc(p)), line)
-    }
-    opt <- tk_low(p)
-    advance(p, 2L)
-    if (opt %in% c("keep", "drop")) {
-      items <- list()
-      while (tk_type(p) == "name" && !is_op(p, "=", 1L)) {
-        items <- c(items, list(parse_varlist_item(p)))
-      }
-      opts[[opt]] <- items
-    } else if (opt == "rename") {
-      opts$rename <- parse_rename_pairs(p, paren = TRUE)
-    } else if (opt == "where") {
-      expect_type(p, "lparen", "'(' after WHERE=")
-      opts$where <- parse_where_expr(p)
-      expect_type(p, "rparen", "')'")
-    } else if (opt == "in" && context == "input") {
-      opts$in_var <- tk_low(p)
-      expect_type(p, "name", "a variable name after IN=")
-    } else if (opt == "label" && context == "data_output") {
-      # the data set label of a DATA step output (at most 256 characters)
-      if (!tk_type(p) %in% c("str", "str_macro")) {
-        abort_syntax("expected a quoted label after LABEL=", line)
-      }
-      opts$label <- substr(tk_val(p), 1L, 256L)
-      advance(p)
-    } else if (opt %in% c("firstobs", "obs") && context == "input") {
-      # n, nK / nM / nG / nT (multiples of 1024), MIN or MAX (the largest count);
-      # MIN is 1 for FIRSTOBS= and 0 for OBS=
-      if (tk_type(p) == "name" && tk_low(p) %in% c("min", "max")) {
-        opts[[opt]] <- if (tk_low(p) == "min") (if (opt == "firstobs") 1 else 0) else 2^63 - 1
-        advance(p)
-      } else {
-        v <- as.numeric(tk_val(p))
-        expect_type(p, "num", "a number")
-        if (tk_type(p) == "name" && tk_adjacent(p, -1L, 0L)) {
-          k <- match(tk_low(p), c("k", "m", "g", "t"))
-          if (is.na(k)) {
-            abort_syntax(paste0("invalid value for data set option ", toupper(opt), "="), line)
-          }
-          v <- v * 1024^k
-          advance(p)
-        }
-        opts[[opt]] <- v
-      }
-    } else {
-      abort_unsupported(
-        paste0("data set option ", toupper(opt), "= on ", sub("data_", "", context), " data set"),
-        line
-      )
-    }
-  }
-  advance(p)
-  opts
-}
-
-parse_rename_pairs <- function(p, paren) {
-  if (paren) {
-    expect_type(p, "lparen", "'(' after RENAME=")
-  }
-  out <- character()
-  while (tk_type(p) == "name" && is_op(p, "=", 1L) && tk_type(p, 2L) == "name") {
-    out[tk_low(p)] <- tk_low(p, 2L)
-    advance(p, 3L)
-  }
-  if (paren) {
-    expect_type(p, "rparen", "')'")
-  }
-  out
-}
-
-# Formats -----------------------------------------------------------------
-
-is_format_ahead <- function(p) {
-  k <- 0L
-  if (is_op(p, "$")) {
-    if (!tk_adjacent(p, 0L, 1L)) {
-      return(FALSE)
-    }
-    k <- 1L
-  }
-  t <- tk_type(p, k)
-  if (t == "num") {
-    return(grepl(".", tk_val(p, k), fixed = TRUE))
-  }
-  if (t == "name") {
-    if (tk_type(p, k + 1L) == "dot" && tk_adjacent(p, k, k + 1L)) {
-      return(TRUE)
-    }
-    if (
-      tk_type(p, k + 1L) == "num" && tk_adjacent(p, k, k + 1L) && startsWith(tk_val(p, k + 1L), ".")
-    ) {
-      return(TRUE)
-    }
-  }
-  FALSE
-}
-
-parse_format <- function(p) {
-  line <- tk_line(p)
-  char <- FALSE
-  if (is_op(p, "$")) {
-    char <- TRUE
-    advance(p)
-  }
-  name <- ""
-  w <- NA_integer_
-  d <- NA_integer_
-  if (tk_type(p) == "num") {
-    parts <- strsplit(tk_val(p), ".", fixed = TRUE)[[1]]
-    w <- as.integer(parts[1])
-    if (length(parts) > 1 && nzchar(parts[2])) {
-      d <- as.integer(parts[2])
-    }
-    advance(p)
-  } else if (tk_type(p) == "name") {
-    sp <- split_trailing_digits(tk_low(p))
-    name <- sp$base
-    w <- sp$width
-    advance(p)
-    if (tk_type(p) == "dot" && tk_adjacent(p, -1L, 0L)) {
-      advance(p)
-      if (tk_type(p) == "num" && tk_adjacent(p, -1L, 0L) && !grepl(".", tk_val(p), fixed = TRUE)) {
-        d <- as.integer(tk_val(p))
-        advance(p)
-      }
-    } else if (tk_type(p) == "num" && tk_adjacent(p, -1L, 0L) && startsWith(tk_val(p), ".")) {
-      d <- as.integer(substring(tk_val(p), 2L))
-      advance(p)
-    } else if (isTRUE(p$fmt_no_period) && tk_type(p) == "rbrace") {
-      # a format in brackets (PROC FORMAT label [fmt]) needs no period
-    } else {
-      abort_syntax("a format name must end with a period", line)
-    }
-  } else {
-    abort_syntax(paste("expected a format but found", tok_desc(p)), line)
-  }
-  text <- paste0(if (char) "$", name, if (!is.na(w)) w, ".", if (!is.na(d)) d)
-  list(name = name, w = w, d = d, char = char, text = text)
 }
 
 # Statements ----------------------------------------------------------------
@@ -1793,7 +1656,11 @@ parse_input_var <- function(p, line) {
   }
   advance(p)
   if (is_op(p, "=")) {
-    abort_unsupported("named INPUT (var=)", line)
+    if (!isTRUE(p$allow_named_input)) {
+      abort_unsupported("named INPUT (var=)", line)
+    }
+    item$named <- TRUE
+    advance(p)
   }
   item <- parse_input_modifiers(p, item)
   if (is_op(p, "$") && !is_format_ahead(p)) {
@@ -1831,6 +1698,12 @@ parse_input_var <- function(p, line) {
   }
   if (!is.null(item$fmt)) {
     item$char <- item$char || item$fmt$char
+  }
+  if (isTRUE(item$named) && identical(item$mode, "column")) {
+    abort_unsupported("named INPUT with a column range", line)
+  }
+  if (isTRUE(item$named)) {
+    item$mode <- "named"
   }
   item
 }
@@ -2112,22 +1985,6 @@ parse_file <- function(p) {
   }
   advance(p)
   list(stmt = "file", dest = dest, opts = opts, line = line)
-}
-
-hex_to_str <- function(h, line = NULL, literal = NULL) {
-  h <- gsub(" ", "", h, fixed = TRUE)
-  if (nchar(h) %% 2 != 0 || grepl("[^0-9A-Fa-f]", h)) {
-    if (is.null(literal)) {
-      literal <- paste0("'", h, "'x")
-    }
-    abort_syntax(paste0("Invalid hexadecimal constant string ", literal, "."), line)
-  }
-  bytes <- strtoi(substring(h, seq(1, nchar(h), 2), seq(2, nchar(h), 2)), 16L)
-  # an R string cannot hold the byte 00
-  if (any(bytes == 0L)) {
-    abort_unsupported("a hexadecimal constant with the byte 00", line)
-  }
-  rawToChar(as.raw(bytes))
 }
 
 parse_datalines <- function(p) {

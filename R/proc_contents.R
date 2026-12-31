@@ -102,18 +102,15 @@ parse_contents_stmt <- function(p, kw, sline) {
 
 # Rows of the variable table (attributes of one member).
 contents_vars <- function(m) {
-  vars <- m$vars
-  disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
-  type <- vapply(vars, function(v) m$type[[v]], "")
-  len <- vapply(vars, function(v) vctrs::vec_cast(m$len[[v]] %||% 8L, integer()), 1L)
+  vars <- m@names
   list(
     vars = vars,
-    disp = unname(disp),
-    type = unname(type),
-    len = unname(len),
-    fmt = unname(vapply(vars, function(v) contents_fmt_text(m$formats[[v]]), "")),
-    infmt = unname(vapply(vars, function(v) contents_fmt_text(m$informats[[v]]), "")),
-    label = unname(vapply(vars, function(v) m$labels[[v]] %||% "", ""))
+    disp = unname(m@disp),
+    type = unname(m@types),
+    len = unname(m@lengths),
+    fmt = unname(vapply(m@formats, contents_fmt_text, "")),
+    infmt = unname(vapply(m@informats, contents_fmt_text, "")),
+    label = unname(vapply(m@labels, function(x) x %||% "", ""))
   )
 }
 
@@ -145,6 +142,8 @@ contents_alpha_order <- function(disp, how = "ascii") {
 # procedure form build the same computation.
 contents_member <- function(m) {
   cv <- contents_vars(m)
+  formats <- stats::setNames(m@formats, m@names)
+  informats <- stats::setNames(m@informats, m@names)
   fpart <- function(f, part) {
     vapply(
       cv$vars,
@@ -174,16 +173,16 @@ contents_member <- function(m) {
   c(
     cv,
     list(
-      fmtname = fname(m$formats),
-      fmtw = fpart(m$formats, "w"),
-      fmtd = fpart(m$formats, "d"),
-      infname = fname(m$informats),
-      infw = fpart(m$informats, "w"),
-      infd = fpart(m$informats, "d"),
-      memlabel = m$memlabel %||% "",
-      typemem = m$typemem %||% "",
-      sortedby = m[["sortedby", exact = TRUE]],
-      sortedby_unknown = isTRUE(m$sortedby_unknown)
+      fmtname = fname(formats),
+      fmtw = fpart(formats, "w"),
+      fmtd = fpart(formats, "d"),
+      infname = fname(informats),
+      infw = fpart(informats, "w"),
+      infd = fpart(informats, "d"),
+      memlabel = m@memlabel,
+      typemem = m@typemem,
+      sortedby = m@sortedby,
+      sortedby_unknown = !isTRUE(m@sort_known)
     )
   )
 }
@@ -526,7 +525,7 @@ contents_step_spec <- function(step, meta, last) {
   if (length(ref$options) > 0) {
     abort_unsupported("data set options on PROC CONTENTS DATA=", step$line)
   }
-  m <- meta[[ref$name]]
+  m <- meta_descriptor(meta[[ref$name]])
   if (is.null(m)) {
     abort_runtime(ds_missing_text(ref$name), step$line)
   }
@@ -994,16 +993,27 @@ engine_datasets <- function(eng, step) {
   }
   resolve_vars <- function(items, m, line) {
     st <- new_state(list())
-    st$order <- m$vars
-    st$info <- lapply(stats::setNames(m$vars, m$vars), function(v) {
-      list(type = m$type[[v]], kind = "data")
+    st$order <- m@names
+    st$info <- lapply(stats::setNames(m@names, m@names), function(v) {
+      list(type = descriptor_value(m, "types", v), kind = "data")
     })
     vs <- resolve_items(items, st, line, register = FALSE)
-    miss <- setdiff(vs, m$vars)
+    miss <- setdiff(vs, m@names)
     if (length(miss) > 0) {
       abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), line)
     }
     vs
+  }
+  set_var_prop <- function(m, prop, v, value) {
+    i <- match(v, m@names)
+    if (identical(prop, "formats")) {
+      m@formats[i] <- list(value)
+    } else if (identical(prop, "informats")) {
+      m@informats[i] <- list(value)
+    } else {
+      m@labels[i] <- list(value)
+    }
+    m
   }
   lst <- character()
   for (s in step$stmts) {
@@ -1085,12 +1095,13 @@ engine_datasets <- function(eng, step) {
         }
         cur <- s$name
         modified <- s$name
+        m <- eng$session$meta[[cur]]
         if (!is.null(s$label)) {
-          eng$session$meta[[cur]]$memlabel <- s$label
+          m@memlabel <- s$label
         }
-        eng$session$meta[[cur]]$sortedby <- eng$session$meta[[cur]][["sortedby", exact = TRUE]]
         # (a changed table: sql_order_input_sorted())
-        eng$session$meta[[cur]]$sort_trust <- NULL
+        m@sort_validated <- FALSE
+        eng$session$meta[[cur]] <- m
       },
       length_ignored = note(
         "NOTE: The LENGTH attribute cannot be changed and is therefore being ignored."
@@ -1104,7 +1115,7 @@ engine_datasets <- function(eng, step) {
         m <- eng$session$meta[[cur]]
         for (sp in s$specs) {
           for (v in resolve_vars(sp$vars, m, s$line)) {
-            m[[slot]][[v]] <- dd_named_fmt(sp$fmt)
+            m <- set_var_prop(m, slot, v, dd_named_fmt(sp$fmt))
           }
         }
         eng$session$meta[[cur]] <- m
@@ -1115,10 +1126,15 @@ engine_datasets <- function(eng, step) {
         }
         m <- eng$session$meta[[cur]]
         for (v in names(s$labels)) {
-          if (!v %in% m$vars) {
+          if (!v %in% m@names) {
             abort_runtime(paste0("Variable ", toupper(v), " not found."), s$line)
           }
-          m$labels[[v]] <- if (nzchar(s$labels[[v]])) s$labels[[v]] else NULL
+          m <- set_var_prop(
+            m,
+            "labels",
+            v,
+            if (nzchar(s$labels[[v]])) s$labels[[v]] else NULL
+          )
         }
         eng$session$meta[[cur]] <- m
       },
@@ -1132,10 +1148,15 @@ engine_datasets <- function(eng, step) {
             for (k in names(g$set)) {
               val <- g$set[[k]]
               if (k == "label") {
-                m$labels[[v]] <- if (nzchar(val)) val else NULL
+                m <- set_var_prop(m, "labels", v, if (nzchar(val)) val else NULL)
               } else {
                 slot <- if (k == "format") "formats" else "informats"
-                m[[slot]][[v]] <- if (isTRUE(val$remove)) NULL else dd_named_fmt(val)
+                m <- set_var_prop(
+                  m,
+                  slot,
+                  v,
+                  if (isTRUE(val$remove)) NULL else dd_named_fmt(val)
+                )
               }
             }
           }
@@ -1150,29 +1171,21 @@ engine_datasets <- function(eng, step) {
         d <- get(cur, envir = eng$session$work)
         for (old in names(s$pairs)) {
           new <- s$pairs[[old]]
-          if (!old %in% m$vars) {
+          if (!old %in% m@names) {
             abort_runtime(
               paste0("Variable ", toupper(old), " is not on file WORK.", toupper(cur), "."),
               s$line
             )
           }
-          if (new %in% m$vars) {
+          if (new %in% m@names) {
             abort_runtime(
               paste0("Variable ", toupper(new), " already exists on file WORK.", toupper(cur), "."),
               s$line
             )
           }
-          ren <- function(l) {
-            if (length(l) && old %in% names(l)) {
-              names(l)[names(l) == old] <- new
-            }
-            l
-          }
-          m$vars[m$vars == old] <- new
-          for (sl in c("type", "len", "formats", "informats", "labels", "disp")) {
-            m[[sl]] <- ren(m[[sl]])
-          }
-          m$disp[[new]] <- new
+          i <- match(old, m@names)
+          m@names[i] <- new
+          m@disp[i] <- new
           names(d)[names(d) == old] <- new
           note(sprintf("NOTE: Renaming variable %s to %s.", old, new))
         }
@@ -1299,7 +1312,10 @@ datasets_append <- function(eng, s) {
   notes <- sprintf("NOTE: Appending WORK.%s to WORK.%s.", toupper(dn), toupper(bn))
   if (!exists(bn, envir = eng$session$work, inherits = FALSE)) {
     assign(bn, dd, envir = eng$session$work)
-    eng$session$meta[[bn]] <- dm[setdiff(names(dm), c("sortedby", "memlabel"))]
+    dm@sortedby <- NULL
+    dm@sort_validated <- FALSE
+    dm@memlabel <- ""
+    eng$session$meta[[bn]] <- dm
     # APPEND sets _LAST_ to the BASE= data set, new or not
     session_set_last(eng$session, bn)
     return(c(
@@ -1315,10 +1331,16 @@ datasets_append <- function(eng, s) {
   }
   bd <- get(bn, envir = eng$session$work)
   bm <- eng$session$meta[[bn]]
-  extra <- setdiff(dm$vars, bm$vars)
-  missing_in_data <- setdiff(bm$vars, dm$vars)
-  for (v in intersect(bm$vars, dm$vars)) {
-    if (!identical(bm$type[[v]], dm$type[[v]])) {
+  extra <- setdiff(dm@names, bm@names)
+  missing_in_data <- setdiff(bm@names, dm@names)
+  both <- intersect(bm@names, dm@names)
+  for (v in both) {
+    if (
+      !identical(
+        descriptor_value(bm, "types", v),
+        descriptor_value(dm, "types", v)
+      )
+    ) {
       if (!s$force) {
         abort_runtime(sprintf("Variable %s not appended because of type mismatch.", v), s$line)
       }
@@ -1326,8 +1348,11 @@ datasets_append <- function(eng, s) {
     }
   }
   longer <- Filter(
-    function(v) identical(bm$type[[v]], "char") && dm$len[[v]] > bm$len[[v]],
-    intersect(bm$vars, dm$vars)
+    function(v) {
+      identical(descriptor_value(bm, "types", v), "char") &&
+        descriptor_value(dm, "lengths", v) > descriptor_value(bm, "lengths", v)
+    },
+    both
   )
   if ((length(extra) > 0 || length(longer) > 0) && !s$force) {
     abort_runtime(
@@ -1335,17 +1360,24 @@ datasets_append <- function(eng, s) {
       s$line
     )
   }
-  add <- dd[intersect(dm$vars, bm$vars)]
+  add <- dd[both]
   for (v in missing_in_data) {
-    add[[v]] <- if (identical(bm$type[[v]], "char")) "" else rep(NA_real_, nrow(add))
+    add[[v]] <- if (identical(descriptor_value(bm, "types", v), "char")) {
+      ""
+    } else {
+      rep(NA_real_, nrow(add))
+    }
   }
-  add <- add[bm$vars]
-  for (v in bm$vars) {
-    if (identical(bm$type[[v]], "char")) add[[v]] <- sas_as_char(add[[v]], bm$len[[v]])
+  add <- add[bm@names]
+  for (v in bm@names) {
+    if (identical(descriptor_value(bm, "types", v), "char")) {
+      add[[v]] <- sas_as_char(add[[v]], descriptor_value(bm, "lengths", v))
+    }
   }
   out <- dplyr::bind_rows(bd, add)
   assign(bn, tibble::as_tibble(out), envir = eng$session$work)
-  bm$sortedby <- NULL
+  bm@sortedby <- NULL
+  bm@sort_validated <- FALSE
   eng$session$meta[[bn]] <- bm
   session_set_last(eng$session, bn)
   c(

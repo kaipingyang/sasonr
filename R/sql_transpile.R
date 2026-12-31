@@ -40,7 +40,7 @@ sqt_state <- function(eng) {
 # another one inside it: DICTIONARY views).
 sqt_nm <- function(eng, prefix = "q") {
   if (prefix != "q") {
-    s <- eng$session$sql
+    s <- eng$s$sql
     s$sqt_n <- (s$sqt_n %||% 0L) + 1L
     return(paste0(prefix, s$sqt_n))
   }
@@ -56,7 +56,7 @@ sqt_end <- function(eng) {
     return(invisible())
   }
   eng$sqt <- NULL
-  con <- eng$session$sql$con
+  con <- eng$s$sql$con
   if (is.null(con) || !DBI::dbIsValid(con)) {
     return(invisible())
   }
@@ -67,7 +67,7 @@ sqt_end <- function(eng) {
     try(DBI::dbExecute(con, paste0("RESET VARIABLE ", v)), silent = TRUE)
   }
   for (r in s$regs) {
-    try(sql_duck_unregister(con, r, eng$session$sql), silent = TRUE)
+    try(sql_duck_unregister(con, r, eng$s$sql), silent = TRUE)
   }
   invisible()
 }
@@ -77,7 +77,7 @@ sqt_end <- function(eng) {
 # else the statement fails loud.
 sqt_get <- function(eng, sql, line = NULL) {
   con <- sql_duck(eng)
-  if (length(eng$session$sql$reg_wait)) {
+  if (length(eng$s$sql$reg_wait)) {
     sql_duck_reg_wait(eng)
   }
   tryCatch(
@@ -103,7 +103,7 @@ sqt_get <- function(eng, sql, line = NULL) {
 
 sqt_exec <- function(eng, sql, line = NULL) {
   con <- sql_duck(eng)
-  if (length(eng$session$sql$reg_wait)) {
+  if (length(eng$s$sql$reg_wait)) {
     sql_duck_reg_wait(eng)
   }
   tryCatch(
@@ -219,7 +219,7 @@ sqt_nrow <- function(eng, rel, line = NULL) {
 # Register data frame `df` for the statement; its DuckDB name.
 sqt_register <- function(eng, df) {
   nm <- sqt_nm(eng, "sqt_f")
-  s <- eng$session$sql
+  s <- eng$s$sql
   sql_duck_register(s, sql_duck(eng), nm, df)
   st <- sqt_state(eng)
   st$regs <- c(st$regs, nm)
@@ -273,24 +273,18 @@ sqt_table <- function(src, eng, line) {
   dict <- sql_dict_name(src$libref, name)
   df <- NULL
   if (!is.null(dict)) {
-    dd <- sql_dict_data(eng, dict, line)
+    dd <- sql_dict_data(eng$tables_lookup(), dict, line)
     d <- dd$data
     m <- dd$meta
     key <- paste0(".dict.", dict)
     df <- d
   } else if (identical(src$libref, "sashelp")) {
     d <- sashelp_member(name, line)
-    m <- meta_from_df(d)
-    sm <- attr(d, "sashelp_meta")
-    if (!is.null(sm)) {
-      for (i in seq_len(nrow(sm))) {
-        m$len[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
-      }
-    }
+    m <- descriptor_meta(sas_descriptor(d))
     key <- paste0(".sashelp.", name)
     df <- d
   } else {
-    v <- eng$session$views[[name]]
+    v <- eng$s$views[[name]]
     if (!is.null(v)) {
       if (length(src$options)) {
         abort_unsupported("data set options on a PROC SQL view", line)
@@ -308,19 +302,23 @@ sqt_table <- function(src, eng, line) {
       rel$view <- TRUE
       return(rel)
     }
-    d <- get0(name, envir = eng$session$work, inherits = FALSE)
+    d <- get0(name, envir = eng$s$work, inherits = FALSE)
     if (is.null(d)) {
       # found while the statement is read: no syntax-check mode at QUIT;
       # SQLOBS 0 and SQLRC 8 (engine_step_error())
       sasonr_abort(
-        paste0("Runtime error: ", ds_missing_text(name)),
+        paste0("Runtime error: ", sql_ds_missing_text(name)),
         "sasonr_runtime_error",
         line,
         sql_timing = "syntax",
         sql_missing = TRUE
       )
     }
-    m <- eng$session$meta[[name]] %||% meta_from_df(d)
+    m <- eng$s$meta[[name]]
+    if (is.null(m)) {
+      m <- sas_descriptor(d)
+    }
+    m <- meta_list(m)
     key <- name
   }
   o <- src$options
@@ -355,7 +353,7 @@ sqt_table <- function(src, eng, line) {
       quals = quals,
       tname = src$member %||% name,
       type = if (char) "char" else "num",
-      len = m$len[[v]] %||% meta_default(d[[v]]),
+      len = m$len[[v]] %||% descriptor_default(d[[v]]),
       format = m$formats[[v]],
       informat = m$informats[[v]],
       label = m$labels[[v]],
@@ -652,7 +650,7 @@ sqt_cx <- function(eng, sc, line) {
   cx$pidx <- new.env(parent = emptyenv())
   cx$proj <- FALSE
   cx$single_table <- FALSE
-  cx$yearcutoff <- eng$session$options$yearcutoff %||% 1940L
+  cx$yearcutoff <- eng$s$options$yearcutoff %||% 1940L
   cx$dropped <- FALSE
   cx$depth <- 0L
   cx$line <- line
@@ -1105,7 +1103,7 @@ sqt_run_checks <- function(eng, line) {
   }
   for (j in seq_along(nt)) {
     if (isTRUE(res[[paste0("n", j)]][1])) {
-      sql_msg(eng, "sql.invalid_missing_args", fn = nt[[j]]$fn)
+      sql_event_msg(eng, "sql.invalid_missing_args", fn = nt[[j]]$fn)
     }
   }
   invisible()
@@ -1304,7 +1302,7 @@ sqt_subq_once <- function(eng, rel, c, line) {
     sprintf("SET VARIABLE %s = (SELECT {%s} FROM (%s) _sq)", var, fields, rel$sql),
     line
   )
-  env_append_vec(sqt_state(eng), "vars", var)
+  sql_env_append_vec(sqt_state(eng), "vars", var)
   g <- sprintf("getvariable('%s')", var)
   if (c$type == "char") {
     x <- list(
@@ -2565,7 +2563,7 @@ sql_noremerge <- function(eng) {
   if (isTRUE(o$remerge)) {
     return(FALSE)
   }
-  isTRUE(o$noremerge) || isTRUE(eng$session$options$nosqlremerge)
+  isTRUE(o$noremerge) || isTRUE(eng$s$options$nosqlremerge)
 }
 
 # The ERROR of query `q`, which needs remerging when remerging is disallowed.
@@ -2840,7 +2838,7 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
     )
     unknown <- NULL
   } else {
-    sql_msg(eng, "sql.remerge")
+    sql_event_msg(eng, "sql.remerge")
     if (!length(enc)) {
       ord <- "_W._r"
     } else {
@@ -3161,7 +3159,7 @@ sqt_order <- function(eng, P, order, J, jsc, shape, q, W, line, setop = FALSE) {
     desc <- c(desc, rep(d, length(ke)))
   }
   if (!setop && not_sel) {
-    sql_msg(eng, "sql.order_not_selected")
+    sql_event_msg(eng, "sql.order_not_selected")
   }
   # (a key with a subquery is computed first as a column of its own: DuckDB
   # takes no subquery with a window function in a window definition)
@@ -3301,7 +3299,7 @@ sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
   b <- sqt_query(q$rhs, eng, outer)
   shape <- sql_setop_shape(a$cols, b$cols, q)
   if (shape$widened) {
-    sql_msg(eng, "sql.null_columns", op = toupper(q$op))
+    sql_event_msg(eng, "sql.null_columns", op = toupper(q$op))
   }
   cols <- shape$cols
   out <- vector("list", length(cols))
@@ -3460,7 +3458,7 @@ sqt_trim <- function(rel) {
 # do not decide fails loud when it has rows that differ.
 sqt_fetch <- function(eng, rel, line, check = TRUE) {
   sqt_run_checks(eng, line)
-  xs <- sql_xing(eng$session)
+  xs <- sql_xing(eng$s)
   # (columns copied unchanged from a member held in R: its row numbers are
   # fetched instead, sqt_gather_src())
   gat <- if (!is.null(rel$rid)) {

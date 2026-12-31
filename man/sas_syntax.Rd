@@ -34,7 +34,7 @@ so \code{filter(df, sas_expr("x < 1"))} keeps the rows where \code{x} is missing
 \item in \code{dplyr::mutate()} and the other verbs it gives the SAS value (1 or 0
 for a comparison);
 \item in a grouped data frame it sees the rows of the group, in a branch of
-\code{\link[=sas_if_else]{sas_if_else()}} or \code{\link[=sas_select]{sas_select()}} the rows of the branch.
+\code{\link[sasonr.functions:sas_if_else]{sas_if_else()}} or \code{\link[sasonr.functions:sas_select]{sas_select()}} the rows of the branch.
 }
 
 Variable names are matched without regard to case. The text is parsed

@@ -3,24 +3,27 @@
 # layer.
 
 test_that("every public value function passes the checker of the function layer", {
-  for (fn in sasonr:::fn_layer_values) {
-    f <- getExportedValue("sasonr", fn)
+  for (fn in sasonr.functions:::fn_layer_values) {
+    f <- getExportedValue("sasonr.functions", fn)
     b <- body(f)
     expect_identical(as.character(b[[2]][[3]][[2]][[2]][[1]]), "fn_layer_value_call", info = fn)
-    expect_identical(formals(f), formals(sasonr:::fn_layer_value_impl[[fn]]), info = fn)
+    expect_identical(formals(f), formals(sasonr.functions:::fn_layer_value_impl[[fn]]), info = fn)
   }
   # LAG and DIF are functions of the function layer without a registry entry
   for (fn in c("sas_fn_lag", "sas_fn_dif")) {
-    expect_identical(as.character(body(getExportedValue("sasonr", fn))[[3]][[1]]), "fn_layer_call")
+    expect_identical(
+      as.character(body(getExportedValue("sasonr.functions", fn))[[3]][[1]]),
+      "fn_layer_call"
+    )
   }
   withr::local_options(sasonr.strict = TRUE)
   expect_identical(sas_fn_lag(1:2 + 0), c(NA, 1))
 })
 
 test_that("comparisons: missing values sort lowest, special missing values by kind", {
-  a <- sas_missing(".A")
-  u <- sas_missing("._")
-  z <- sas_missing(".Z")
+  a <- sas_na(".A")
+  u <- sas_na("._")
+  z <- sas_na(".Z")
   expect_identical(sas_lt(NA, -1e308), 1)
   expect_identical(sas_lt(u, NA), 1)
   expect_identical(sas_lt(NA, a), 1)
@@ -68,7 +71,7 @@ test_that("the colon modifier cuts both values to the shorter length in bytes", 
 
 test_that("IN and BETWEEN-AND", {
   expect_identical(sas_in(c("A  ", "C", ""), c("A", "B", " ")), c(1, 0, 1))
-  expect_identical(sas_in(c(NA, 1, sas_missing(".A")), c(NA, 2)), c(1, 0, 0))
+  expect_identical(sas_in(c(NA, 1, sas_na(".A")), c(NA, 2)), c(1, 0, 0))
   expect_identical(sas_in(c(1, 3), list(1, 2)), c(1, 0))
   expect_identical(sas_in(c("AB1", "C", "XY"), c("AB", "X"), colon = TRUE), c(1, 0, 1))
   expect_identical(sas_in(1, numeric()), 0)
@@ -80,7 +83,7 @@ test_that("IN and BETWEEN-AND", {
 })
 
 test_that("truth values and logical operators: missing and 0 are false, results are 1 or 0", {
-  expect_identical(sas_true(c(1, 0, NA, -2, sas_missing(".A"))), c(TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_identical(sas_true(c(1, 0, NA, -2, sas_na(".A"))), c(TRUE, FALSE, FALSE, TRUE, FALSE))
   expect_identical(sas_true(c(TRUE, NA, FALSE)), c(TRUE, FALSE, FALSE))
   expect_error(sas_true("1"), class = "sasonr_unsupported")
   expect_identical(sas_and(c(1, 1, NA, 0), c(2, NA, 1, 1)), c(1, 0, 0, 0))
@@ -90,7 +93,7 @@ test_that("truth values and logical operators: missing and 0 are false, results 
 })
 
 test_that("BETWEEN orders special missing values among themselves, below numbers", {
-  sm <- sas_missing
+  sm <- sas_na
   x <- c(sm(".A"), sm(".B"), sm("._"), NA, 1, sm(".Z"))
   expect_identical(sas_between(x, sm(".A"), sm(".B")), c(1, 1, 0, 0, 0, 0))
   expect_identical(sas_between(x, sm(".B"), sm(".A")), c(1, 1, 0, 0, 0, 0))
@@ -99,15 +102,15 @@ test_that("BETWEEN orders special missing values among themselves, below numbers
 })
 
 test_that("arithmetic: missing operands, special missing values, overflow and division by 0", {
-  a <- sas_missing(".A")
+  a <- sas_na(".A")
   expect_identical(sas_add(c(1, NA), 2), c(3, NA))
   # a special missing operand gives the ordinary missing value
   r <- sas_mul(a, 2)
-  expect_identical(sasonr:::sas_miss_code(r), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_sub(1, a)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_div(a, 2)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_pow(a, 2)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_neg(a)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(r), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_sub(1, a)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_div(a, 2)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_pow(a, 2)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_neg(a)), 1L)
   expect_identical(sas_neg(c(2, -0)), c(-2, 0))
   expect_identical(sas_sub(0.3, 0.1), 0.3 - 0.1)
   # division by 0: a missing value and a data error
@@ -148,7 +151,7 @@ test_that("concatenation, MIN and MAX operators", {
   expect_identical(sas_concat(NA, "x"), "           .x")
   expect_identical(sas_concat(NA_character_, "x"), " x")
   expect_identical(sas_concat(c("a", "b"), character()), character())
-  expect_identical(sas_min_op(c(NA, 3, sas_missing(".A")), 1), c(NA, 1, sas_missing(".A")))
+  expect_identical(sas_min_op(c(NA, 3, sas_na(".A")), 1), c(NA, 1, sas_na(".A")))
   expect_identical(sas_max_op(c(NA, 3), 1), c(1, 3))
   expect_identical(sas_max_op("b ", "a"), "b ")
   expect_identical(sas_min_op("b", "a  "), "a  ")
@@ -158,7 +161,7 @@ test_that("FIRST. and LAST. flags", {
   g <- c("a", "a ", "b", "b", "c")
   expect_identical(sas_first(g), c(1, 0, 1, 0, 1))
   expect_identical(sas_last(g), c(0, 1, 0, 1, 1))
-  a <- sas_missing(".A")
+  a <- sas_na(".A")
   expect_identical(sas_first(c(NA, NA, a, a, 1)), c(1, 0, 1, 0, 1))
   expect_identical(sas_first(c(1, 1, 2), c(5, 6, 6)), c(1, 1, 1))
   expect_identical(sas_last(c(1, 1, 2), c(5, 5, 5)), c(0, 1, 1))
@@ -172,12 +175,15 @@ test_that("LAG and DIF over a whole vector", {
   expect_identical(sas_fn_lag(c(1, 2, 3)), c(NA, 1, 2))
   expect_identical(sas_fn_lag(c(1, 2, 3), 2), c(NA, NA, 1))
   expect_identical(sas_fn_lag(c("a", "b")), c(" ", "a"))
-  a <- sas_missing(".A")
+  a <- sas_na(".A")
   # LAG returns the value as stored, a special missing value included
-  expect_identical(sasonr:::sas_miss_code(sas_fn_lag(c(a, 1))[2]), sasonr:::sas_miss_code(a))
+  expect_identical(
+    sasonr.functions:::sas_miss_code(sas_fn_lag(c(a, 1))[2]),
+    sasonr.functions:::sas_miss_code(a)
+  )
   expect_identical(sas_fn_dif(c(1, 4, 9, NA, 25)), c(NA, 3, 5, NA, NA))
   expect_identical(sas_fn_dif(c(1, 4, 9, 16), 2), c(NA, NA, 8, 12))
-  expect_identical(sasonr:::sas_miss_code(sas_fn_dif(c(1, a))[2]), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_fn_dif(c(1, a))[2]), 1L)
   expect_identical(sas_fn_lag(numeric()), numeric())
   expect_error(sas_fn_lag(1, 0), class = "sasonr_error")
   expect_error(sas_fn_lag(1, 1.5), class = "sasonr_error")
@@ -213,7 +219,7 @@ test_that("sas_cumsum() adds one row after the other in double precision", {
     }
     out
   }
-  x <- c(0.1, 0.2, NA, 1e16, 1, -1e16, sas_missing(".A"), 0.3, -0, 2.5, 1e-300, -0.1, 7)
+  x <- c(0.1, 0.2, NA, 1e16, 1, -1e16, sas_na(".A"), 0.3, -0, 2.5, 1e-300, -0.1, 7)
   for (init in c(0, 10, -2.5, 1e16)) {
     expect_identical(sas_cumsum(x, init), seq_total(x, init), info = init)
     expect_identical(sas_cumsum(rev(x), init), seq_total(rev(x), init), info = init)

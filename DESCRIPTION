@@ -11,7 +11,8 @@ Description: sasonr is an independent implementation of 'SAS' 9.4 program
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
-    R (>= 4.3.0)
+    R (>= 4.3.0),
+    sasonr.functions (>= 0.0.0.9010)
 Imports:
     cli,
     collapse (>= 2.1.0),
@@ -25,6 +26,8 @@ Imports:
     R6 (>= 2.4.0),
     rlang,
     S7 (>= 1.0.1),
+    sasonr.lang (>= 0.0.0.9002),
+    sasonr.ods (>= 0.0.0.9000),
     stringi (>= 1.8.0),
     stringr,
     tibble,
@@ -50,4 +53,8 @@ Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 URL: https://kaipingyang.github.io/sasonr/, https://github.com/kaipingyang/sasonr
 BugReports: https://github.com/kaipingyang/sasonr/issues
+Remotes:
+    kaipingyang/sasonr.functions,
+    kaipingyang/sasonr.lang,
+    kaipingyang/sasonr.ods
 Config/roxygen2/version: 8.1.2

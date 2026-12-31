@@ -2309,7 +2309,8 @@ script_submit <- function(
   form = FALSE,
   echo = TRUE,
   src = NULL,
-  override_by = NULL
+  override_by = NULL,
+  prog = NULL
 ) {
   check_session(session)
   if (!rlang::is_string(text)) {
@@ -2346,6 +2347,10 @@ script_submit <- function(
   # a step built from R arguments (proc_api.R): run instead of parsing `text`
   if (!is.null(step)) {
     eng$prog_override <- structure(list(steps = list(step)), class = "sasonr_program")
+  }
+  if (!is.null(prog)) {
+    eng$prog_override <- prog
+    eng$skip_open_code <- TRUE
   }
   old <- .active$session
   on.exit(sas_rt_active(old), add = TRUE)
@@ -2392,10 +2397,14 @@ script_submit <- function(
     # PROC SQL runs each statement as soon as it is complete (as the macro
     # processor passes it on, code_sink()): an ERROR in one statement leaves
     # the next ones and QUIT to run
-    chunks <- if (sql) script_sql_chunks(text, line) else list(list(text = text, line = line))
-    for (k in seq_along(chunks)) {
-      eng$chunk_no <- k
-      engine_exec(eng, chunks[[k]]$text, chunks[[k]]$line)
+    if (!is.null(prog)) {
+      engine_exec(eng, text, line)
+    } else {
+      chunks <- if (sql) script_sql_chunks(text, line) else list(list(text = text, line = line))
+      for (k in seq_along(chunks)) {
+        eng$chunk_no <- k
+        engine_exec(eng, chunks[[k]]$text, chunks[[k]]$line)
+      }
     }
   }
   # (also when the checks below fail: WORK and the mode have changed)

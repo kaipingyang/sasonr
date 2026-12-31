@@ -847,28 +847,50 @@ proc_input <- function(step, meta, last) {
 }
 
 proc_meta <- function(st, vars, out_names = vars) {
-  type <- lapply(vars, function(v) st$info[[v]]$type)
-  len <- lapply(vars, function(v) {
-    if (identical(st$info[[v]]$type, "char")) {
-      st$info[[v]]$len
-    } else {
-      vctrs::vec_cast(st$numlen[[v]] %||% 8L, integer())
-    }
-  })
+  type <- vapply(vars, function(v) st$info[[v]]$type %||% "num", "")
+  len <- vapply(
+    vars,
+    function(v) {
+      if (identical(st$info[[v]]$type, "char")) {
+        vctrs::vec_cast(st$info[[v]]$len %||% 8L, integer())
+      } else {
+        vctrs::vec_cast(st$numlen[[v]] %||% 8L, integer())
+      }
+    },
+    1L
+  )
   fmts <- lapply(vars, function(v) st$formats[[v]])
   infs <- lapply(vars, function(v) st$informats[[v]])
   labs <- lapply(vars, function(v) if (v %in% names(st$labels)) st$labels[[v]] else NULL)
-  disp <- Map(function(v, on) if (on == v) st$info[[v]]$disp %||% v else on, vars, out_names)
-  names(type) <- names(len) <- names(fmts) <- names(disp) <- names(infs) <- names(labs) <- out_names
-  list(
-    vars = out_names,
-    type = type,
-    len = len,
-    formats = Filter(Negate(is.null), fmts),
-    disp = disp,
-    labels = Filter(Negate(is.null), labs),
-    informats = Filter(Negate(is.null), infs)
+  disp <- vapply(
+    seq_along(vars),
+    function(i) {
+      v <- vars[[i]]
+      on <- out_names[[i]]
+      if (on == v) st$info[[v]]$disp %||% v else on
+    },
+    ""
   )
+  m <- new_descriptor(
+    names = out_names,
+    disp = disp,
+    types = unname(type),
+    lengths = unname(len),
+    formats = fmts,
+    informats = infs,
+    labels = labs
+  )
+  # (the field order of the metadata lists this function used to return)
+  attr(m, "sasonr_meta_order") <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "disp",
+    "labels",
+    "informats"
+  )
+  m
 }
 
 # The code that reads the main input `inp` (proc_input()); `obs_col`: with
@@ -949,7 +971,7 @@ translate_proc_code <- function(step, meta, last = NULL) {
           step$line
         )
       }
-      lens <- proc_meta(inp$st, vars)$len
+      lens <- proc_meta(inp$st, vars)@lengths
       noeq <- sum(vapply(lens, as.double, 1))
     }
     # the arguments that differ from their defaults
@@ -970,7 +992,7 @@ translate_proc_code <- function(step, meta, last = NULL) {
     )
     m <- proc_meta(inp$st, out_vars, out_names)
     if (all(by$vars %in% out_vars)) {
-      m$sortedby <- list(
+      m@sortedby <- list(
         vars = out_names[match(by$vars, out_vars)],
         descending = by$descending,
         nodupkey = isTRUE(step$options[["nodupkey"]]) || isTRUE(step$options[["nodupkeys"]]),
@@ -979,7 +1001,12 @@ translate_proc_code <- function(step, meta, last = NULL) {
           isTRUE(step$options[["nodup"]])
       )
       # sort information sasonr wrote itself (sql_order_input_sorted())
-      m$sort_trust <- TRUE
+      m@sort_validated <- TRUE
+      attr(m, "sasonr_meta_order") <- c(
+        attr(m, "sasonr_meta_order", exact = TRUE),
+        "sortedby",
+        "sort_trust"
+      )
     }
     res_meta <- stats::setNames(list(m), out$name)
     return(list(
@@ -1147,7 +1174,7 @@ print_num_column <- function(x) {
       out[!miss]
     ))
   }
-  s <- trimws(sas_fmt_best(abs(v), 7L))
+  s <- trimws(sas_fmt_apply(abs(v), 7L))
   has_e <- grepl("E", s, fixed = TRUE)
   dec <- ifelse(grepl(".", s, fixed = TRUE) & !has_e, nchar(sub("^[^.]*\\.", "", s)), 0L)
   d <- max(dec)
@@ -1502,7 +1529,7 @@ parse_format_def <- function(p, kind, line) {
       advance(p)
     } else if (tk_type(p) %in% c("missing", "dot")) {
       lab$label <- if (tk_type(p) == "dot") "." else tk_val(p)
-      lab$num <- if (tk_type(p) == "dot") NA_real_ else sas_missing(tk_val(p))
+      lab$num <- if (tk_type(p) == "dot") NA_real_ else sas_na(tk_val(p))
       advance(p)
     } else {
       abort_syntax(paste("expected a label in", toupper(kind), "but found", tok_desc(p)), line)
@@ -1572,7 +1599,7 @@ format_def_value <- function(d) {
     pt <- function(x) switch(x$kind, num = x$value, str = x$value, miss = NA_real_, NULL)
     if (!out$other) {
       if (identical(e$lo$kind, "miss")) {
-        out$miss <- sas_miss_code(if (e$lo$code == ".") NA_real_ else sas_missing(e$lo$code))
+        out$miss <- sas_miss_code(if (e$lo$code == ".") NA_real_ else sas_na(e$lo$code))
         # a missing-value key is matched by its code: one code or a range of
         # special missing values (.A-.C); the other forms are not established
         if (d$kind != "value" || d$char) {
@@ -1587,7 +1614,7 @@ format_def_value <- function(d) {
             abort_unsupported("a format range between a missing value and a number", d$line)
           }
           out$miss_hi <- sas_miss_code(
-            if (e$hi$code == ".") NA_real_ else sas_missing(e$hi$code)
+            if (e$hi$code == ".") NA_real_ else sas_na(e$hi$code)
           )
           if (out$miss_hi < out$miss) {
             abort_unsupported("a missing-value range whose end is below its start", d$line)

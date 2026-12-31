@@ -2,6 +2,34 @@
 # SYMPUTX and CALL EXECUTE.  Engine code (macro layer), moved out of
 # runtime.R unchanged (spec 04 section 4.7).
 
+#' SYMGET runtime adapter
+#'
+#' Resolve the macro symbol table and pass the values of the requested names
+#' to `sas_fn_symget()`, which keeps the name rules and the result.
+#' @param name The macro variable name(s).
+#' @param symtab The macro symbol table (a macro session or the values).
+#' @param .at The source place.
+#' @export
+#' @keywords internal
+sas_rt_symget <- function(name, symtab, .at = NULL) {
+  if (!inherits(symtab, "sasonr_macro_session")) {
+    return(sas_fn_symget(name, symtab, .at = .at))
+  }
+  keys <- tolower(chr_rtrim(auto_num_to_chr(name)))
+  keys[is.na(keys)] <- ""
+  values <- new.env(parent = emptyenv())
+  for (k in unique(keys)) {
+    if (!nzchar(k)) {
+      next
+    }
+    v <- mv_get(symtab, k)
+    if (!is.null(v)) {
+      assign(k, v, envir = values)
+    }
+  }
+  sas_fn_symget(name, values, .at = .at)
+}
+
 #' CALL SYMPUT / SYMPUTX
 #' @export
 #' @keywords internal
@@ -19,10 +47,10 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL, .line 
       ifelse(
         !is.na(value) & value == trunc(value) & abs(value) < 1e15,
         sprintf("%.0f", value),
-        sas_fmt_best(value, 12L)
+        sas_fmt_apply(value, 12L)
       )
     } else {
-      sas_fmt_best(value, 12L)
+      sas_fmt_apply(value, 12L)
     }
   }
   if (trim) {

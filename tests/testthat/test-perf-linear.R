@@ -257,7 +257,10 @@ test_that("a step of many HEX16. reads builds no condition object", {
       collapse = "\n"
     )
   }
-  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  local_mocked_bindings(
+    unsupported_cond = function(msg) stop("condition built"),
+    .package = "sasonr.functions"
+  )
   res <- sas_run(step(10L))
   expect_identical(res$work$p$id, as.character(1:10))
   expect_identical(res$work$p$u, rep(0.5, 10))
@@ -278,7 +281,10 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
       collapse = "\n"
     )
   }
-  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  local_mocked_bindings(
+    unsupported_cond = function(msg) stop("condition built"),
+    .package = "sasonr.functions"
+  )
   res <- sas_run(step(10L))
   expect_identical(res$work$p$id, as.character(1:10))
   expect_identical(res$work$p$u, rep(0.5, 10))
@@ -379,7 +385,7 @@ test_that("sas_analyze() time grows linearly with the DO loops of a step", {
     }))
     sas_parse(paste(c("data b; set a;", body, "run;"), collapse = "\n"))$steps[[1]]
   }
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = sas_descriptor(data.frame(x = c(1, 2))))
   t <- function(n) {
     st <- step(n)
     min(replicate(2, system.time(sas_analyze(st, meta))[["elapsed"]]))
@@ -537,7 +543,7 @@ test_that("lst_paginate() time grows linearly with the lines and pages", {
   expect_lt(t(40000) / max(t(10000), 0.05), 10)
   tc <- function(k) {
     x <- lst_lines(sprintf("%*s", seq_len(k) %% 30L, "x"))
-    min(replicate(2, system.time(lst_center(x, 80L))[["elapsed"]]))
+    min(replicate(2, system.time(sasonr.ods:::lst_center(x, 80L))[["elapsed"]]))
   }
   expect_lt(tc(8000) / max(tc(2000), 0.01), 10)
 })
@@ -583,7 +589,7 @@ test_that("a PROC SQL SELECT's time grows linearly with its columns", {
 test_that("classify_step() plans the sums", {
   # every sum and retained variable scanned every statement for its
   # assignments and reads: 400 sum statements took 30 s to classify
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = sas_descriptor(data.frame(x = c(1, 2))))
   an_of <- function(n) {
     code <- paste(
       c(
@@ -604,7 +610,7 @@ test_that("classify_step() time grows linearly with sum and RETAIN statements", 
   skip_if_not_perf()
   # every sum and retained variable scanned every statement for its
   # assignments and reads: 400 sum statements took 30 s to classify
-  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  meta <- list(a = sas_descriptor(data.frame(x = c(1, 2))))
   an_of <- function(n) {
     code <- paste(
       c(

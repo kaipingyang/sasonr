@@ -78,7 +78,7 @@ test_that("the HTML view uses the sasonr CSS classes", {
   for (cl in c("sas-note", "sas-warning", "sas-error", "sas-put", "sas-src")) {
     expect_match(h, cl, fixed = TRUE)
   }
-  expect_true(file.exists(system.file("css", "sasonr.css", package = "sasonr")))
+  expect_true(file.exists(system.file("css", "sasonr.css", package = "sasonr.ods")))
 })
 
 test_that("print() uses the ANSI view unless sasonr.log_style is plain", {
@@ -908,7 +908,7 @@ test_that("OPTIONS that a macro generates take effect at the line of the invocat
 })
 
 test_that("the log stops on NA lines", {
-  expect_error(sasonr:::log_split_lines(c("a", NA)), class = "rlang_error")
+  expect_error(sasonr.ods:::log_split_lines(c("a", NA)), class = "rlang_error")
 })
 
 test_that("the echo of a long line always ends", {

@@ -80,7 +80,10 @@ test_that("BY, ID and VAR: the step's products equal the program's, and the proc
       .settings = sas_settings(s0)
     )
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(wide = sas_meta(r$s1)$wide))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(wide = sas_meta(r$s1)$wide)
+  )
   expect_identical(get("wide", envir = work), get("wide", envir = r$s1$work))
   expect_identical(res$obs, list(read = 6L, used = 6L, excluded = 0L))
   o <- res@out[[1]]

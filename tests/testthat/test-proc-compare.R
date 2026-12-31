@@ -20,7 +20,7 @@ test_that("the comparison kernel matches observations by position without ID", {
 
 test_that("the comparison kernel separates the special missing values", {
   a <- data.frame(x = c(1, NA_real_))
-  b <- data.frame(x = c(1, sas_missing(".A")))
+  b <- data.frame(x = c(1, sas_na(".A")))
   r <- compare_kernel(a, b)
   expect_identical(r$total_unequal, 1L)
   # two plain missing values are equal
@@ -440,12 +440,15 @@ test_that("the OUTSTATS= data set labels its columns", {
     ),
     "STAT"
   )
-  expect_identical(st$meta$labels[["_pctdif_"]], "Statistic for Percent Difference Values")
-  expect_identical(st$meta$len[["_var_"]], 1L)
+  expect_identical(
+    st$meta@labels[[match("_pctdif_", st$meta@names)]],
+    "Statistic for Percent Difference Values"
+  )
+  expect_identical(st$meta@lengths[[match("_var_", st$meta@names)]], 1L)
   # WORK names are lower case, the display case is in the metadata
   expect_identical(names(st$data), c("_var_", "_type_", "_base_", "_comp_", "_dif_", "_pctdif_"))
   expect_identical(
-    unlist(st$meta$disp, use.names = FALSE),
+    st$meta@disp,
     c("_VAR_", "_TYPE_", "_BASE_", "_COMP_", "_DIF_", "_PCTDIF_")
   )
 })
@@ -469,12 +472,21 @@ test_that("PROC PRINT fails loud on a value too small for the decimals of its co
 })
 
 test_that("WORK variable names must be lower case with the display case in the metadata", {
+  m <- new_descriptor(
+    names = c("_type_", "id"),
+    disp = c("_TYPE_", "Id"),
+    types = c("num", "num"),
+    lengths = c(8L, 8L),
+    formats = list(NULL, NULL),
+    informats = list(NULL, NULL),
+    labels = list(NULL, NULL)
+  )
   expect_identical(
-    work_disp_names(c("_type_", "id"), list(disp = list(`_type_` = "_TYPE_", id = "Id")), "d"),
+    work_disp_names(c("_type_", "id"), m, "d"),
     c("_TYPE_", "Id")
   )
   expect_error(
-    work_disp_names("_TYPE_", list(disp = list(`_TYPE_` = "_TYPE_")), "d"),
+    work_disp_names("_TYPE_", m, "d"),
     class = "sasonr_internal_error"
   )
 })
@@ -501,13 +513,13 @@ test_that("more differences than the default MAXPRINT limits fail loud", {
 test_that("the kernel keeps every difference in one table, by variable then observation", {
   a <- data.frame(
     id = 1:5,
-    x = c(1, NA, 3, 0, sas_missing(".A")),
+    x = c(1, NA, 3, 0, sas_na(".A")),
     s = c("a", "b ", NA, "", "e"),
     stringsAsFactors = FALSE
   )
   b <- data.frame(
     id = 1:5,
-    x = c(2, NA, 3, 4, sas_missing(".B")),
+    x = c(2, NA, 3, 4, sas_na(".B")),
     s = c("z", "b", NA, "q", "e  "),
     stringsAsFactors = FALSE
   )

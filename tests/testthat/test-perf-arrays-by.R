@@ -70,10 +70,9 @@ test_that("a step with many BY variables gives the FIRST./LAST. of each", {
   expect_identical(m$l10, c(0, 0, 1, 0, 0, 1, 0, 1))
 })
 
-test_that("many small DO loops over arrays unroll and give the row-wise values", {
-  a <- data.frame(id = 1:5, x = c(1, 2, NA, 4, 5))
-  n <- 450L
-  code <- paste(
+# a step of `n` arrays, each filled by a small DO loop
+many_array_loops <- function(n) {
+  paste(
     c(
       "data b;",
       "  set a;",
@@ -87,6 +86,26 @@ test_that("many small DO loops over arrays unroll and give the row-wise values",
     ),
     collapse = "\n"
   )
+}
+
+test_that("many small DO loops over arrays unroll and give the row-wise values", {
+  # 40 loops: the same unrolling and lowering; the performance tier keeps the
+  # 450 loops that passed the former fixed limit on the unrolled statements
+  a <- data.frame(id = 1:5, x = c(1, 2, NA, 4, 5))
+  code <- many_array_loops(40L)
+  tr <- sas_translate(code, work = list(a = a))
+  expect_false(any(grepl("level L3", format(sas_script(tr)), fixed = TRUE)))
+  r1 <- sas_run(code, work = list(a = a))$work$b
+  r3 <- sas_run(code, work = list(a = a), level = "L3")$work$b
+  expect_identical(r1, r3)
+  expect_identical(r1$a40_3, 3 * a$x + 40)
+  expect_identical(r1$i, rep(4, 5))
+})
+
+test_that("450 small DO loops over arrays (past the former fixed limit) stay vectorised", {
+  skip_if_not_perf()
+  a <- data.frame(id = 1:5, x = c(1, 2, NA, 4, 5))
+  code <- many_array_loops(450L)
   tr <- sas_translate(code, work = list(a = a))
   expect_false(any(grepl("level L3", format(sas_script(tr)), fixed = TRUE)))
   r1 <- sas_run(code, work = list(a = a))$work$b

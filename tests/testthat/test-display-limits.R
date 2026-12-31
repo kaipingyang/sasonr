@@ -15,14 +15,14 @@ test_that("PERCENT: rounding down just below a half point fails loud", {
   expect_equal(trimws(f(1.0049999999999997, "PERCENT8.")), "101%")
   # PERCENT is the w.d rule on fl(100 |x|)
   expect_equal(trimws(f(-0.0049999999999999975, "PERCENT12.0")), "(        1%)")
-  expect_false("down_at" %in% names(formals(sasonr:::fixed_body)))
-  expect_false("down_at" %in% names(formals(sasonr:::fit_number)))
-  expect_false("down_at" %in% names(formals(sasonr:::sci_dec_text)))
-  expect_false("down_at" %in% names(formals(sasonr:::display_round_text)))
+  expect_false("down_at" %in% names(formals(sasonr.functions:::fixed_body)))
+  expect_false("down_at" %in% names(formals(sasonr.functions:::fit_number)))
+  expect_false("down_at" %in% names(formals(sasonr.functions:::sci_dec_text)))
+  expect_false("down_at" %in% names(formals(sasonr.functions:::display_round_text)))
 })
 
 test_that("exact integer digits where supported (up to 2^53 with 3 decimals)", {
-  drt <- sasonr:::display_round_text
+  drt <- sasonr.functions:::display_round_text
   expect_identical(drt(939586291501115008, 0L), "939586291501115008") # 32.
   expect_error(drt(1e18, 0L), class = "sasonr_unsupported") # 1E18-1E21: the known point only
   expect_identical(drt(26745296926266265600, 0L), "26745296926266265600") # 32. of 2.6745296926266266E19
@@ -40,7 +40,7 @@ test_that("BESTw. narrow E form and HOURw.d go through the display engine", {
   expect_identical(trimws(sas_fn_putn(-1.0240438392976625e-12, "BEST8.")), "-102E-14")
   expect_identical(
     trimws(sas_fn_putn(1.25e-6, "BEST8.")),
-    trimws(sasonr:::sci_dec_text(1.25e-6, 2L)$text)
+    trimws(sasonr.functions:::sci_dec_text(1.25e-6, 2L)$text)
   )
   # HOUR4.1 of 900 seconds (0.25 hours, an exact half) rounds as 4.1 does
   expect_identical(trimws(sas_fn_putn(900, "HOUR4.1")), trimws(sas_fn_putn(0.25, "4.1")))
@@ -109,9 +109,21 @@ test_that("WHERE note: a variable compared with any non-variable is written firs
   expect_error(wt("x + 1 = 2"), class = "sasonr_unsupported")
 })
 
+test_that("WHERE note: an omitted argument is written as an empty string", {
+  wt <- function(src) sasonr:::where_text(sas_parse_expr(src, where = TRUE))
+  expect_identical(wt("scan(w1, w2, , w4) = 'cd'"), "SCAN(w1, w2, , w4)='cd'")
+  expect_false(grepl("?", wt("scan(w1, w2, , w4) = 'cd'"), fixed = TRUE))
+})
+
 test_that("WHERE: a concatenation beyond 32767 characters fails loud", {
   withr::local_options(list(sasonr.strict = FALSE))
-  src <- "data a; length s $32767; s = repeat('x', 32766); r = s || '|'; run; data b; set a; where s || '|' = r; run;"
+  src <- "data a; length s $32767; s = repeat('x', 32766); run; data b; set a; where s || '|' = 'x'; run;"
+  expect_error(sas_run(src), class = "sasonr_unsupported")
+})
+
+test_that("a DATA step character expression result beyond 32767 fails loud", {
+  withr::local_options(list(sasonr.strict = FALSE))
+  src <- "data a; length s $32767; s = repeat('x', 32767); r = s || '|'; run;"
   expect_error(sas_run(src), class = "sasonr_unsupported")
 })
 

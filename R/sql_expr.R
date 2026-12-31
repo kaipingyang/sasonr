@@ -32,8 +32,8 @@ sql_agg_fns <- c(
 )
 
 sql_new_id <- function(eng, prefix = ".c") {
-  eng$session$sql$id <- (eng$session$sql$id %||% 0L) + 1L
-  paste0(prefix, eng$session$sql$id)
+  eng$s$sql$id <- (eng$s$sql$id %||% 0L) + 1L
+  paste0(prefix, eng$s$sql$id)
 }
 
 # A summary function call (one argument, COUNT(*), or DISTINCT).
@@ -135,8 +135,8 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE, q
   ctx$qt <- qt %||% sql_new_qt()
   ctx$calc_stack <- character()
   ctx$env <- new.env(parent = asNamespace("sasonr"))
-  # EXIST() looks up WORK members (codegen: sas_fn_exist(..., work))
-  ctx$env$work <- eng$session$work
+  # EXIST() looks up WORK members (codegen: sas_rt_exist(..., work))
+  ctx$env$work <- eng$s$work
   ctx$st <- new_state(list())
   ctx$st$context <- "sql"
   for (c in rel$cols) {
@@ -614,7 +614,10 @@ sql_lower_call <- function(e, ctx) {
 # `acc`: an environment that collects the NOTEs of the evaluation (fields
 # `notes`, `math`) instead of writing them (sql_join_filter()).
 sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
-  rt <- rt_diag()
+  rt <- ctx$eng$diag
+  old_rt <- .active$rt
+  .active$rt <- rt
+  on.exit(.active$rt <- old_rt, add = TRUE)
   low <- an_expr(low, ctx$st)
   cx <- new_cx("vec", as.list(ctx$st))
   lang <- gen_lang(low, cx)
@@ -642,6 +645,23 @@ sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
   rt$notes <- character()
   log_places_reset(rt)
   v <- eval(lang, env)
+  st <- .fn_state$diag
+  n_events <- st$event_n %||% 0L
+  if (n_events) {
+    new_notes <- character(n_events)
+    for (k in seq_len(n_events)) {
+      rec <- st$event_buf[[k]]
+      line <- paste0(rec$info$severity, ": ", fn_message_body(rec))
+      if (!is.na(rec$info$wrap_indent)) {
+        line <- log_wrap(line, indent = rec$info$wrap_indent)
+      }
+      new_notes[[k]] <- line
+    }
+    n0 <- length(rt$notes)
+    rt$notes[n0 + seq_along(new_notes)] <- new_notes
+    st$event_n <- 0L
+    st$event_buf <- list()
+  }
   if (is.null(acc)) {
     sql_function_notes(rt$notes, ctx)
     sql_count_notes(
@@ -697,7 +717,7 @@ sql_function_notes <- function(notes, ctx) {
       ")"
     ))
   }
-  sql_msg(ctx$eng, "sql.invalid_arg", fn = fn)
+  sql_event_msg(ctx$eng, "sql.invalid_arg", fn = fn)
   invisible()
 }
 

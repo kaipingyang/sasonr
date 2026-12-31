@@ -52,7 +52,7 @@ univ_r6_column <- function(v) {
   out
 }
 
-univ_best <- function(v, w) if (is.na(v)) just_right(".", w) else sas_fmt_best(v, w)
+univ_best <- function(v, w) if (is.na(v)) just_right(".", w) else sas_fmt_apply(v, w)
 
 # A table of lines: its title centred over it (rounding down).
 univ_titled <- function(title, lines) {

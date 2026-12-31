@@ -138,6 +138,15 @@ test_that("only R/log*.R writes the log stores", {
   expect_identical(setdiff(bad, accepted), character())
 })
 
+test_that("the SQL layout planner reads no session", {
+  src <- paste(
+    readLines(file.path(pkg_r_dir(), "sql_layout.R"), warn = FALSE),
+    collapse = "\n"
+  )
+  expect_false(grepl("\\b(eng|ses|s)\\$", src))
+  expect_false(grepl("session_set_last|lib_header_meta|lib_is_key|lib_written", src))
+})
+
 test_that("the log store check finds writes", {
   ex <- parse(
     text = c(
@@ -276,8 +285,6 @@ test_that("the ods layer sits between codegen and engine (spec 14 section E)", {
     match(c("codegen", "ods", "engine"), arch_layer_order),
     match("codegen", arch_layer_order) + 0:2
   )
-  layers <- arch_read_csv("architecture_layers.csv")
-  expect_identical(layers$layer[layers$file == "ods_render_model.R"], "ods")
 })
 
 test_that("every file of R/ has a layer, and calls run from higher layers to lower ones", {
@@ -400,6 +407,7 @@ arch_fn_crossings <- function(rdir, layers) {
 test_that("the function layer uses only itself and base (allow-list can only shrink)", {
   rdir <- pkg_r_dir()
   layers <- arch_read_csv("architecture_layers.csv")
+  testthat::skip_if_not(any(layers$layer == "fn"), "the function layer is in sasonr.functions")
   expect_true(any(layers$layer == "fn"))
   e <- arch_fn_crossings(rdir, layers)
   found <- unique(paste(e$from_file, e$from_fn, "->", e$to_file, e$to_fn))

@@ -498,7 +498,7 @@ means_form_outputs <- function(spec) {
   # will have
   ir <- means_ir_of(spec)
   lay <- proc_plan(ir, layout_of_info(spec$info))
-  static_meta <- lapply(seq_along(outputs), function(k) layout_meta(lay[[k]]))
+  static_meta <- lay
   names(static_meta) <- outs
   # the WARNINGs of KEEP=/DROP=/RENAME= on the OUTPUT data sets
   warns <- vctrs::list_unchop(
@@ -506,7 +506,7 @@ means_form_outputs <- function(spec) {
       if (length(x$ds_opts) == 0) {
         return(character())
       }
-      ds_out_plan(means_out_layout(spec, x)$meta$vars, x$ds_opts, x$name, x$line)$warnings
+      ds_out_plan(means_out_layout(spec, x)$meta@names, x$ds_opts, x$name, x$line)$warnings
     }),
     ptype = character(),
     name_spec = rlang::zap()
@@ -759,7 +759,7 @@ means_step_spec <- function(step, meta, last) {
 }
 
 # Every statistic the step computes (printed table and OUTPUT data sets) is
-# checked against the PROC statistics registry (proc_stats_registry.R).
+# checked against the sasonr.functions PROC statistics registry.
 means_stat_gate <- function(spec, line) {
   out_stats <- lapply(spec$outputs, function(o) {
     st <- vapply(o$specs, `[[`, "", "stat")
@@ -1130,7 +1130,7 @@ class_formatted_order <- function(v, info, proc) {
         if (!is.null(info$fmt)) paste0(" (format ", info$fmt$text, ")")
       ))
     }
-    txt <- sas_format(v, info$fmt)
+    txt <- sas_fmt_apply(v, info$fmt)
   }
   order(txt, method = "radix")
 }
@@ -1520,7 +1520,7 @@ means_out_data <- function(df, sp, o, lay, cells_by, out_types, all_stats, two_s
       }
     }
   }
-  nm <- lay$meta$vars
+  nm <- lay$meta@names
   if (length(rows) == 0) {
     cols <- lapply(c(lay$cols, lay$stat_cols), function(c) if (c$char) character() else numeric())
     names(cols) <- nm
@@ -1610,7 +1610,7 @@ means_num_text <- function(v, w, maxdec) {
       s <- display_fixed(v, dd, edge = "up")
       if (nchar(s) <= w) return(display_fixed(v, dd))
     }
-    return(trimws(sas_fmt_best(v, w)))
+    return(trimws(sas_fmt_apply(v, w)))
   }
   if (v == 0) {
     return("0")
@@ -1633,7 +1633,7 @@ means_num_text <- function(v, w, maxdec) {
     s <- display_fixed(v, dd, edge = "up")
     if (nchar(sub("^-", "", s)) <= w - 1L) return(display_fixed(v, dd))
   }
-  trimws(sas_fmt_best(v, w))
+  trimws(sas_fmt_apply(v, w))
 }
 
 means_stat_text <- function(s, v, sp) {
@@ -1851,7 +1851,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
   multi <- length(sp$vars) > 1
   has_label <- any(vapply(sp$vars, function(v) !is.null(info[[v]]$label), TRUE))
   by_nw <- means_by_count_width(df, sp, k)
-  stat_fmt <- function(s) {
+  stat_fmt <- function(s, vals) {
     list(
       engine = "means",
       stat = s,
@@ -1859,7 +1859,8 @@ means_tables <- function(df, sp, cells_by, print_types) {
       maxdec = sp$maxdec,
       alpha = sp$alpha,
       freq = !is.null(sp$freq),
-      count_width = by_nw
+      count_width = by_nw,
+      text = vapply(vals, function(x) means_stat_text(s, x, sp), "")
     )
   }
   tables <- list()
@@ -1907,11 +1908,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
         add_head(info[[v]]$disp, info[[v]]$disp, "class")
       }
       if (k > 0 && any(sel) && !sp$nonobs) {
-        x[["NObs"]] <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
+        vals <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
+        x[["NObs"]] <- vals
         cols[[n_cols <- n_cols + 1L]] <- ods_cols(
           "NObs",
           label = "N Obs",
-          format = list(list(engine = "count")),
+          format = list(list(
+            engine = "count",
+            text = ifelse(is.na(vals), ".", sprintf("%.0f", vals))
+          )),
           stat = "nobs"
         )
         add_head(c("N", "Obs"), "NObs", "stat")
@@ -1924,14 +1929,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
       for (v in sp$vars) {
         for (s in stats) {
           nm <- paste0(info[[v]]$disp, "_", means_autoname[[s]])
-          x[[nm]] <- vctrs::vec_c(
+          vals <- vctrs::vec_c(
             numeric(),
             !!!lapply(cells, function(c) as.numeric(c$stats[[v]][[s]]))
           )
+          x[[nm]] <- vals
           cols[[n_cols <- n_cols + 1L]] <- ods_cols(
             nm,
             label = paste(means_stat_heading(s, sp$alpha), collapse = " "),
-            format = list(stat_fmt(s)),
+            format = list(stat_fmt(s, vals)),
             var = v,
             stat = s,
             info = list(info[[v]])

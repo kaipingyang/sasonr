@@ -109,6 +109,7 @@ test_that("a rolled-back step leaves no DuckDB registration of its outputs", {
       sas_run(code, session = s, on_error = "abort"),
       step_finish = function(eng, ...) {
         # the step's own registration of the member it replaced
+        eng$s <- eng$session
         sql_duck_reg_entry(eng, "a", "y")
         abort_unsupported("a probe of the step's end")
       }

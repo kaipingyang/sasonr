@@ -25,16 +25,6 @@
 # Work is linear in the number of cells: the cells are built as column
 # vectors, the body positions by findInterval().
 
-tab_layout_fail <- function(dest) {
-  what <- switch(
-    dest,
-    listing = "listing",
-    html = "HTML output",
-    rtf = "ODS RTF output"
-  )
-  function(x) abort_unsupported(paste0("the PROC TABULATE ", what, " of ", x))
-}
-
 # `dest`: "listing", "html" or "rtf".
 layout_tabulate <- function(tb, dest) {
   fail <- tab_layout_fail(dest)
@@ -182,7 +172,7 @@ tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
             }
             return(substr(misstext, 1L, w))
           }
-          s <- sas_format(xj[i], fj[[i]])
+          s <- sas_fmt_apply(xj[i], fj[[i]])
           if (nchar(s) != w) {
             fail("a cell value that is not as wide as its format")
           }
@@ -206,7 +196,7 @@ tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
           }
           return(misstext)
         }
-        trimws(sas_format(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
+        trimws(sas_fmt_apply(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
       },
       ""
     )

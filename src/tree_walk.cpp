@@ -3,7 +3,7 @@
 //
 // list_field_values_cpp(x, field): the `field` element (`y[[field]]`, exact
 // name, first match) of `x` and of every list nested in it, for the lists
-// that have one, in no particular order (R/ast_walk.R list_field_values()
+// that have one, in no particular order (list_field_values() of sasonr.lang
 // without the NULLs of the lists that have none). NULL when the value holds
 // a pairlist: the caller takes the R walk.
 //

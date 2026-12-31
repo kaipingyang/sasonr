@@ -59,6 +59,21 @@ sql_proc_options <- c(
   "_method"
 )
 
+# The date, time or datetime constant at the cursor, checked before the
+# token is read; NULL for other tokens.  The value comes from the functions
+# literal conversion; the node itself is built by constant_operand().
+sql_dt_constant_value <- function(p) {
+  t <- tk_type(p)
+  if (!t %in% c("date", "time", "datetime")) {
+    return(NULL)
+  }
+  val <- sas_parse_dt_literal(tk_val(p), t)
+  if (is.na(val)) {
+    abort_syntax(paste0("invalid ", t, " constant '", tk_val(p), "'"), tk_line(p))
+  }
+  val
+}
+
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
 # LOOPS= take an integer constant: another token (2.5, -1, abc) is the syntax
 # ERROR 22-322 with the expecting list below (the same for both statements),
@@ -151,11 +166,11 @@ parse_sql_options <- function(p, line) {
 }
 
 # The PROC SQL statement and the statements that follow it.
-parse_sql_block <- function(p) {
+parse_sql_block <- function(p, parse_where = NULL, parse_global = NULL) {
   line <- tk_line(p)
   advance(p, 2L)
   opts <- parse_sql_options(p, line)
-  res <- parse_sql_stmts(p)
+  res <- parse_sql_stmts(p, parse_where = parse_where, parse_global = parse_global)
   res$steps <- c(
     list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)),
     res$steps
@@ -164,7 +179,8 @@ parse_sql_block <- function(p) {
 }
 
 # SQL statements up to QUIT, the next DATA/PROC statement or the end of text.
-parse_sql_stmts <- function(p) {
+parse_sql_stmts <- function(p, parse_where = NULL, parse_global = NULL) {
+  p$parse_where <- parse_where
   steps <- list()
   repeat {
     if (at_eof(p)) {
@@ -192,7 +208,15 @@ parse_sql_stmts <- function(p) {
     }
     low <- tk_low(p)
     if (grepl("^(title|footnote)", low) || low %in% c("options", "option", "filename", "libname")) {
-      steps <- c(steps, list(parse_global_stmt(p)))
+      if (!is.function(parse_global)) {
+        abort_unsupported(
+          "global statement in PROC SQL without a parse_global parser",
+          line
+        )
+      }
+      n <- length(steps) + 1L
+      length(steps) <- n
+      steps[[n]] <- parse_global(p)
       next
     }
     st <- parse_sql_statement(p)
@@ -363,7 +387,7 @@ parse_sql_select <- function(p) {
     # FROM and a name right after the comma of the select list: FROM is read
     # as a column, so the name after it is ERROR 79-322
     if (is_kw(p, "from") && tk_type(p, 1L) == "name") {
-      abort_syntax_numbered(
+      lang_abort_syntax_numbered(
         "Expecting a FROM. (ERROR 79-322)",
         tk_line(p, 1L),
         tk_col(p, 1L),
@@ -611,7 +635,7 @@ parse_sql_source <- function(p) {
       member = tn$member,
       role = "input"
     )
-    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input")
+    if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input", p$parse_where)
   }
   if (is_kw(p, "as")) {
     advance(p)
@@ -985,7 +1009,7 @@ parse_sql_modify_col <- function(p) {
 
 # The Pratt loop of PROC SQL expressions: binding powers, chains and the
 # rules of conditions and prefix operators come from the operator table of
-# operators.R (context "sql"; shared with the DATA step parser).
+# sasonr.lang (context "sql"; shared with the DATA step parser).
 parse_sql_expr <- function(p, min_bp = 1L) {
   lhs <- parse_sql_prefix(p, min_bp)
   last_cmp <- FALSE
@@ -1204,7 +1228,12 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
   if (t != "name") {
-    return(parse_prefix(p))
+    dt_value <- sql_dt_constant_value(p)
+    k <- parse_sas_constant(p)
+    if (is.null(k)) {
+      sql_operand_error(p, t, line)
+    }
+    return(constant_operand(k, dt_value))
   }
   low <- tk_low(p)
   if (low == "not") {
@@ -1234,7 +1263,18 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     if (low %in% c("put", "input")) {
       # the first argument is an SQL expression (columns, table.column)
       advance(p, 2L)
-      return(parse_put_input_call(p, low, line, col, arg_parser = function(p) parse_sql_expr(p)))
+      arg <- parse_sql_expr(p)
+      f <- parse_put_input_format(p, low, line)
+      return(list(
+        node = "call",
+        name = low,
+        args = list(arg),
+        fmt = f$fmt,
+        qq = f$qq,
+        align = f$align,
+        line = line,
+        col = col
+      ))
     }
     return(parse_sql_call(p))
   }
@@ -1257,6 +1297,24 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
   }
   advance(p)
   list(node = "col", table = NULL, name = low, text = tk_val(p, -1L), line = line, col = col)
+}
+
+# A token that starts no operand of a PROC SQL expression (not a name,
+# constant, missing value, parenthesis or prefix operator).
+sql_operand_error <- function(p, t, line) {
+  v <- tk_val(p)
+  switch(
+    t,
+    str_macro = ,
+    macro = ,
+    macro_var = abort_unsupported(
+      paste0("macro reference ", v, " (macro language not implemented)"),
+      line
+    ),
+    namelit = abort_unsupported("name literals ('...'n)", line),
+    bitstr = abort_unsupported("bit-mask constants", line)
+  )
+  abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
 parse_sql_call <- function(p) {

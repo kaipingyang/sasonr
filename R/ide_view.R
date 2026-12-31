@@ -145,7 +145,7 @@ sas_view <- function(x, member = NULL, n = getOption("sasonr.view_rows", 1000), 
 
 # Table viewer (spec 13 section 8): the model turns the columns of a member
 # and its variables into the display copy, with the format engine of PUT()
-# (sas_format()); the adapter hands the copy to View().  The model
+# (sas_fmt_apply()); the adapter hands the copy to View().  The model
 # only reads the member: its values and metadata are not changed.
 
 # The display copy.  `cols`: the columns of the member in variable order;
@@ -204,20 +204,20 @@ ide_view_text <- function(x, type, fmt) {
   sub("^ +", "", chr_rtrim(ide_view_put(x, key, fmt)))
 }
 
-# sas_format() of the distinct values of `x` (by `key`), spread back.
+# sas_fmt_apply() of the distinct values of `x` (by `key`), spread back.
 ide_view_put <- function(x, key, fmt) {
   first <- !duplicated(key)
-  sas_format(x[first], fmt)[match(key, key[first])]
+  sas_fmt_apply(x[first], fmt)[match(key, key[first])]
 }
 
-# The variables of a member's metadata (session$meta, a result's meta).
+# The variables of a member's metadata (`sas_descriptor`).
 ide_view_meta_vars <- function(m) {
-  vars <- m$vars %||% character()
+  vars <- m@names
   list(
-    name = vapply(vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE),
-    type = vapply(vars, function(v) m$type[[v]], "", USE.NAMES = FALSE),
-    fmt = lapply(vars, function(v) m$formats[[v]]),
-    label = vapply(vars, function(v) m$labels[[v]] %||% "", "", USE.NAMES = FALSE)
+    name = m@disp,
+    type = m@types,
+    fmt = m@formats,
+    label = vapply(m@labels, function(x) x %||% "", "", USE.NAMES = FALSE)
   )
 }
 
@@ -256,7 +256,7 @@ ide_view_result_source <- function(x, member) {
   dsn <- names(x$work) %||% character()
   mem <- ide_view_pick(dsn, member, "program result")
   d <- x$work[[mem]]
-  m <- x$meta[[mem]]
+  m <- meta_descriptor(x$meta[[mem]])
   list(
     cols = unname(as.list(d)),
     vars = ide_view_meta_vars(m),
@@ -268,9 +268,9 @@ ide_view_result_source <- function(x, member) {
 ide_view_proc_source <- function(x, member) {
   mem <- ide_view_pick(names(x$out) %||% character(), member, "procedure result")
   o <- x$out[[mem]]
-  m <- o$meta
+  m <- meta_descriptor(o$meta)
   list(
-    cols = lapply(m$vars, function(v) o$data[[v]]),
+    cols = lapply(m@names, function(v) o$data[[v]]),
     vars = ide_view_meta_vars(m),
     title = paste0("WORK.", toupper(mem)),
     nobs = vctrs::vec_size(o$data)

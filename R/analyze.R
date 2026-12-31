@@ -583,9 +583,7 @@ an_compare_done <- function(e, st) {
 
 # The checks and conversions of a binary operator after its operands.
 an_binary_done <- function(e, st) {
-  # a WHERE concatenation longer than 32767 characters selects no row
-  # where the DATA step value (truncated to 32767) is compared; not
-  # implemented
+  # a WHERE concatenation longer than 32767 characters is not supported
   # WHERE and PROC SQL do not convert numbers for a concatenation
   if (
     e$op == "||" &&
@@ -1126,7 +1124,18 @@ assign_target_type <- function(st, name, value, line) {
   vt <- expr_type(value, st)
   inf <- st$info[[name]]
   if (is.na(inf$type)) {
-    reg_var(st, name, vt$type, if (vt$type == "char") vt$len else NA_integer_)
+    if (vt$type == "char" && vt$len > 32767L) {
+      abort_unsupported(
+        "a character expression result longer than 32767 bytes",
+        line
+      )
+    }
+    reg_var(
+      st,
+      name,
+      vt$type,
+      if (vt$type == "char") as.integer(vt$len) else NA_integer_
+    )
   } else if (inf$type != vt$type) {
     value <- an_convert(value, inf$type, st, len = if (inf$type == "char") inf$len)
   }
@@ -1931,7 +1940,7 @@ const_value <- function(e) {
     e$node,
     num = e$value,
     str = e$value,
-    missing = if (e$code == ".") NA_real_ else sas_missing(e$code)
+    missing = if (e$code == ".") NA_real_ else sas_na(e$code)
   )
 }
 
@@ -2299,19 +2308,19 @@ an_reader <- function(s, st) {
     m <- st$meta[[ds$name]]
     o <- ds$options
     # KEEP=/DROP=/RENAME=: the input role of the data set option component
-    plan <- ds_in_plan(m$vars, o, ds$name, line)
+    plan <- ds_in_plan(m@names, o, ds$name, line)
     vars <- plan$vars
     out_names <- plan$names
     # the metadata of the variables looked up once (hashed matches, not a
     # scan per variable); the lengths, informats, formats and labels that the
     # step does not have yet are added at once (the first of a name wins, as
     # assignments that skip a name already given)
-    m_type <- list_lookup(m$type, vars)
-    m_len <- list_lookup(m$len, vars)
-    m_inf <- list_lookup(m$informats, vars)
-    m_fmt <- list_lookup(m$formats, vars)
-    m_lab <- list_lookup(m$labels, vars)
-    m_disp <- list_lookup(m$disp, vars)
+    m_type <- descriptor_lookup(m, "types", vars)
+    m_len <- descriptor_lookup(m, "lengths", vars)
+    m_inf <- descriptor_lookup(m, "informats", vars)
+    m_fmt <- descriptor_lookup(m, "formats", vars)
+    m_lab <- descriptor_lookup(m, "labels", vars)
+    m_disp <- descriptor_lookup(m, "disp", vars)
     absent <- function(cur) vapply(list_lookup(cur, out_names), is.null, NA)
     is_char <- vapply(m_type, identical, NA, "char")
     has <- function(x) !vapply(x, is.null, NA)
@@ -2467,7 +2476,9 @@ resolve_ds_items <- function(items, vars, line) {
 #' Analyse a parsed DATA step
 #'
 #' @param step One element of `sas_parse(code)$steps`.
-#' @param meta Named list of input data set metadata (see [sas_translate()]).
+#' @param meta Named list of input data set metadata: `sas_descriptor` values
+#'   (the class of `sas_descriptor()` and of a session's `meta`), keyed by
+#'   member name.
 #' @param level `"auto"` or a forced level (`"L3"`).
 #' @return A list describing the PDV, annotated statements, and the level.
 #' @examples
@@ -2837,7 +2848,7 @@ an_hash_method <- function(e, st) {
     def$data <- c(
       def$data,
       if (all_yes && !is.null(def$dataset)) {
-        def$vars %||% st$meta[[def$dataset]]$vars
+        def$vars %||% st$meta[[def$dataset]]@names
       } else {
         strs() %||% NA_character_
       }
@@ -2957,47 +2968,57 @@ out_meta <- function(an) {
   for (k in seq_along(outs)) {
     o <- outs[[k]]
     infos <- list_lookup(an$info, o$vars)
-    type <- lapply(infos, `[[`, "type")
-    len <- lapply(infos, `[[`, "len")
+    type <- vapply(infos, function(inf) inf$type %||% "num", "")
     fmts <- list_lookup(an$formats, o$vars)
-    disp <- Map(
-      function(inf, v, on) if (on == v) inf$disp %||% v else on,
-      infos,
-      o$vars,
-      o$out_names
+    disp <- vapply(
+      seq_along(o$vars),
+      function(i) {
+        inf <- infos[[i]]
+        v <- o$vars[[i]]
+        on <- o$out_names[[i]]
+        if (on == v) inf$disp %||% v else on
+      },
+      ""
     )
-    names(type) <- names(len) <- names(fmts) <- names(disp) <- o$out_names
     numlen <- list_lookup(an$numlen, o$vars)
-    len <- Map(
-      function(inf, nl, l) {
+    len <- vapply(
+      seq_along(o$vars),
+      function(i) {
+        inf <- infos[[i]]
         if (identical(inf$type, "char")) {
-          l
+          as.integer(inf$len %||% 8L)
         } else {
-          vctrs::vec_cast(nl %||% 8L, integer())
+          as.integer(numlen[[i]] %||% 8L)
         }
       },
-      infos,
-      numlen,
-      len
+      1L
     )
     infs <- list_lookup(an$informats, o$vars)
     lab_at <- match(o$vars, names(an$labels))
     labs <- lapply(lab_at, function(k) {
       if (!is.na(k)) substr(an$labels[[k]], 1L, 256L) else NULL
     })
-    names(labs) <- names(infs) <- names(len) <- o$out_names
-    r <- list(
-      vars = o$out_names,
-      type = type,
-      len = len,
-      formats = Filter(Negate(is.null), fmts),
+    memlabel <- o$options$label %||% ""
+    r <- new_descriptor(
+      names = o$out_names,
       disp = disp,
-      labels = Filter(Negate(is.null), labs),
-      informats = Filter(Negate(is.null), infs)
+      types = type,
+      lengths = len,
+      formats = fmts,
+      informats = infs,
+      labels = labs,
+      memlabel = memlabel
     )
-    if (!is.null(o$options$label)) {
-      r$memlabel <- o$options$label
-    }
+    attr(r, "sasonr_meta_order") <- c(
+      "vars",
+      "type",
+      "len",
+      "formats",
+      "disp",
+      "labels",
+      "informats",
+      if (nzchar(memlabel)) "memlabel"
+    )
     res[[k]] <- r
     nms[[k]] <- o$name
   }

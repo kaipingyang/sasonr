@@ -105,7 +105,10 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(res$macro$sysinfo$value, "4096")
   expect_identical(res$obs, list(read = 4L, used = 4L, excluded = 0L))
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(diffs = sas_meta(s1)$diffs))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(diffs = sas_meta(s1)$diffs)
+  )
   expect_identical(get("diffs", envir = work), get("diffs", envir = s1$work))
   expect_identical(
     cf_lst(sas_ods_listing(res)),

@@ -29,8 +29,8 @@ run;
 
 layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp")
 
-test_that("sas_layout validates its variables", {
-  ok <- sas_layout(
+test_that("sas_descriptor validates its variables", {
+  ok <- new_descriptor(
     names = c("a", "b"),
     disp = c("A", "b"),
     types = c("num", "char"),
@@ -40,19 +40,19 @@ test_that("sas_layout validates its variables", {
     labels = list("x", NULL),
     sortedby = NULL
   )
-  expect_true(layout_known(ok))
+  expect_true(descriptor_known(ok))
   bad <- function(...) {
     args <- S7::props(ok)
     new <- list(...)
     args[names(new)] <- new
-    rlang::exec(sas_layout, !!!args)
+    rlang::exec(new_descriptor, !!!args)
   }
   expect_error(bad(lengths = c(2L, 3L)), "3 to 8")
   expect_error(bad(lengths = c(8L, 0L)), "1 to 32767")
   expect_error(bad(types = c("num", "date")), "num")
   expect_error(bad(names = c("a", "a")), "unique")
   expect_error(bad(labels = list("x")), "one entry per variable")
-  expect_false(layout_known(sas_layout_undetermined(reason = "ID values")))
+  expect_false(descriptor_known(sas_layout_undetermined(reason = "ID values")))
 })
 
 test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in order", {
@@ -72,7 +72,7 @@ test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in or
   )
   l <- transpose_partial_layout(sp)
   expect_true(S7::S7_inherits(l, sas_layout_partial))
-  expect_false(layout_known(l))
+  expect_false(descriptor_known(l))
   expect_identical(vapply(l@segments, `[[`, "", "kind"), c("fixed", "dynamic"))
   expect_identical(l@segments[[1]]$layout@names, c("g", "_name_"))
   rule <- l@segments[[2]]$rule
@@ -86,12 +86,12 @@ test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in or
   expect_false(an_partial_uses("_all_", l)$ok)
 })
 
-test_that("layout_meta() and layout_from_meta() keep the session metadata", {
-  m <- proc_out_meta(list(
+test_that("descriptor_meta() and descriptor_from_meta() keep the session metadata", {
+  m <- descriptor_meta(proc_out_meta(list(
     list(name = "g", disp = "G", char = TRUE, len = 4L, label = "Group"),
     list(name = "x", disp = "x", char = FALSE, len = 8L, fmt = list(name = "f", w = 5L, d = 1L))
-  ))
-  expect_identical(layout_meta(layout_from_meta(m)), m)
+  )))
+  expect_identical(descriptor_meta(descriptor_from_meta(m)), m)
 })
 
 test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
@@ -100,7 +100,7 @@ test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
   tr <- sas_translate(layout_means_code)
   planned <- list()
   for (st in tr$steps) {
-    planned[names(st$meta)] <- st$meta
+    planned[names(st$meta)] <- lapply(st$meta, meta_list)
   }
   for (n in c("m1", "m2", "m3", "m4")) {
     expect_identical(planned[[n]][layout_fields], r$meta[[n]][layout_fields])

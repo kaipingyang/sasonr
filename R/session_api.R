@@ -136,7 +136,9 @@ sas_work_add <- function(session, work, attrs = c("error", "keep", "columns")) {
 sas_meta <- function(session) {
   check_session(session)
   dsn <- work_members(session)
-  session$meta[intersect(dsn, names(session$meta))]
+  # (the accessor keeps the documented meta-list shape; the session holds
+  # descriptors, converted here at the boundary)
+  lapply(session$meta[intersect(dsn, names(session$meta))], meta_list)
 }
 
 #' @rdname sas_session_accessors
@@ -174,6 +176,27 @@ sas_ods_listing <- function(x, file = NULL) {
   }
   lines <- if (inherits(x, "sasonr_proc_result")) {
     lst_console(proc_result_listing(x)$marked %||% x$listing)
+  } else if (S7::S7_inherits(x, sas_sql_result)) {
+    pieces <- lapply(x@ods, function(tb) {
+      a <- attr(tb, "sql", exact = TRUE)
+      sas_sql_listing(
+        tb,
+        titles = character(),
+        options = list(linesize = a$linesize %||% 132L)
+      )
+    })
+    marked <- if (length(pieces) == 1L) {
+      pieces[[1L]]
+    } else if (length(pieces)) {
+      rlang::exec(lst_c, !!!pieces)
+    } else {
+      character()
+    }
+    lines <- lst_console(marked)
+    if (length(lines) && !nzchar(lines[[length(lines)]])) {
+      lines <- lines[-length(lines)]
+    }
+    lines
   } else if (inherits(x, "sasonr_result")) {
     lst_console(attr(x, "listing_pages", exact = TRUE) %||% x$listing)
   } else {

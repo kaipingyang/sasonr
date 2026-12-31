@@ -42,5 +42,5 @@ test_that("the user formats of a procedure come from its settings", {
     class = "sasonr_unsupported"
   )
   # the scope ends with the computation
-  expect_null(sasonr:::user_fmt("g", FALSE))
+  expect_null(sasonr.functions:::user_fmt("g", FALSE))
 })
