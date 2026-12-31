@@ -4,7 +4,7 @@
 \alias{sasonr_proc_result}
 \title{The output data sets and ODS tables of a procedure result}
 \value{
-\code{res@out} and \code{res@ods}: a named list of tibbles.
+\code{res@out} is a named list of tibbles; \code{res@ods} is a \code{sas_ods} object.
 }
 \description{
 A procedure function such as \code{\link[=sas_proc_means]{sas_proc_means()}} returns a result object
@@ -17,17 +17,19 @@ properties give its data:
 \item \code{res@out} gives the OUTPUT data sets (the data sets of OUT= and of the
 OUTPUT statement) as a named list of tibbles, one per data set, named by
 the data set in lower case (\code{res@out$stats}).
-\item \code{res@ods} gives the ODS tables of the result as the data sets that the
-ODS OUTPUT statement writes, as a named list of tibbles named by the ODS
-table names as SAS spells them (\code{res@ods$Summary}). \code{names(res@ods)}
-lists the tables of the result.
+\item \code{res@ods} gives a \code{sas_ods} value of \code{sasonr.ods}: its \verb{@tables} property
+is the list of ODS tables (\code{sas_ods_table}) of the result, and its computed
+\verb{@output} property gives the data sets that the ODS OUTPUT statement
+writes as a named list of tibbles named by the ODS table names as SAS
+spells them (\code{res@ods@output$Summary}). \code{res@ods@names} and \code{res@ods@paths}
+give the table names and paths.
 }
 
 Each tibble has the variable names as the step wrote them, character
 values without their trailing blanks, and the label, format, informat and
 length of each variable as column attributes.
 
-\code{res@ods} has one tibble per table name, the data set of
+\code{res@ods@output} has one tibble per table name, the data set of
 \verb{ODS OUTPUT <name>=<data set>}. The tables of one name (one per BY group,
 for example) are stacked into one data set, with the BY variables in
 front.
@@ -49,11 +51,11 @@ df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
 res <- df |> sas_proc_means(class = arm, var = aval, output = sas_means_output(out = "m", mean = m))
 res@out$m
 # the OUT= data set: one row per class level and the overall row
-names(res@ods)
+names(res@ods@output)
 # "Summary"
 
 # the Summary tables of the BY groups, stacked
 by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
-by_arm@ods$Summary
+by_arm@ods@output$Summary
 # one row per BY group
 }

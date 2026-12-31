@@ -415,7 +415,7 @@ proc format; value $gf 'a' = 'Alpha' 'z' = 'Zulu'; run;"
   run_cd <- function(code) {
     withr::local_options(sasonr.strict = FALSE)
     r <- suppressWarnings(sas_run(paste0(d, code)))
-    r$ods[[1]]
+    r$ods@tables[[1]]
   }
   t <- run_cd("proc tabulate data=t classdata=lv; class g; var v; table g, v*(n sum); run;")
   expect_identical(sasonr.ods::ods_table_data(t)$g, c("a", "b", "c"))

@@ -843,8 +843,7 @@ sas_log <- function(
 #' The log view of an object (the S3 generic behind sas_log())
 #'
 #' Methods: a result of [sas_run()] and a session (the log events of the
-#' submissions), an ODS table or list of tables, the data sets of
-#' `res@ods` (the WARNINGs and NOTEs of the computation that made
+#' submissions), an ODS table or list of tables (the WARNINGs and NOTEs of the computation that made
 #' them), and a
 #' procedure result ([sas_proc_means()]: the same).
 #' @param x The object.
@@ -898,8 +897,6 @@ log_view_lines <- function(x, format) {
 #' @export
 sas_log_view.sasonr_ods_list <- function(x, format, echo, compact) log_view_lines(x, format)
 
-#' @export
-sas_log_view.sasonr_ods_data <- function(x, format, echo, compact) log_view_lines(x, format)
 
 # The lines of a log view (sas_log()) with the class that prints them as text.
 new_sasonr_log <- function(x) structure(x, class = "sasonr_log")

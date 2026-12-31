@@ -134,6 +134,8 @@ SasSession <- R6::R6Class(
     log_programs = NULL,
     # listing: Cumulative procedure output of all submissions.
     listing = NULL,
+    # ods: ODS tables of all submissions so far, as a `sas_ods` value.
+    ods = NULL,
     # rt: Run-time diagnostics of the step being executed (data errors, NOTE counters,
     #   observations read, PRXPARSE ids) and the log callbacks of the current submission.
     rt = NULL,
@@ -182,6 +184,7 @@ SasSession <- R6::R6Class(
       self$work_res <- new.env(parent = emptyenv())
       log_session_init(self)
       self$listing <- character()
+      self$ods <- sas_ods()
       self$rt <- new_rt_state()
       self$ct <- new_ct_state()
       invisible(self)

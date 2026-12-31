@@ -119,8 +119,9 @@ new_sasonr_proc_result <- function(
 # properties computed from them when read:
 #   @out  the OUT= (and OUTPUT statement) data sets as tibbles, named by the data
 #         set in lower case
-#   @ods  the ODS OUTPUT data sets of the ODS tables, named by the ODS table names
-#         as SAS spells them (`Summary`), the tables of one name stacked
+#   @ods  a `sas_ods` value holding the ODS tables in `@tables` and giving their
+#         ODS OUTPUT data sets in `@output` (named by the ODS table names as
+#         SAS spells them, the tables of one name stacked)
 # `package = NULL` keeps the S3 class name `sasonr_proc_result` (its print,
 # format and as_tibble methods).
 sasonr_proc_result <- S7::new_class(
@@ -133,11 +134,59 @@ sasonr_proc_result <- S7::new_class(
       getter = function(self) lapply(.subset2(self, "out"), out_data_tibble)
     ),
     ods = S7::new_property(
-      S7::class_list,
+      sas_ods,
       getter = function(self) proc_result_ods(self)
     )
   ),
   constructor = function(.data = list()) S7::new_object(.data)
+)
+
+# The pure writer inputs of a procedure result's `@output` (an internal S7
+# value, no closures or environments): `proc` is the registry key of the
+# procedure's `ods_output` writer ("" when the procedure has none), `spec` its
+# step specification and `formats` the format catalog of its settings.
+sas_proc_ods_writer <- S7::new_class(
+  "sas_proc_ods_writer",
+  package = "sasonr",
+  properties = list(
+    proc = S7::new_property(S7::class_character, default = ""),
+    spec = S7::new_property(S7::class_list, default = list()),
+    formats = S7::new_property(S7::class_list, default = list()),
+    call = S7::new_property(S7::class_any, default = NULL),
+    untabled = S7::new_property(S7::class_logical, default = FALSE),
+    is_print = S7::new_property(S7::class_logical, default = FALSE)
+  ),
+  validator = function(self) {
+    if (length(self@proc) != 1L || is.na(self@proc)) {
+      return("`proc` must be a single string")
+    }
+    if (length(self@untabled) != 1L || is.na(self@untabled)) {
+      return("`untabled` must be a single logical value")
+    }
+    if (length(self@is_print) != 1L || is.na(self@is_print)) {
+      return("`is_print` must be a single logical value")
+    }
+    if (!is.null(self@call) && !is.call(self@call)) {
+      return("`call` must be a call or NULL")
+    }
+    NULL
+  }
+)
+
+# Internal subclass of `sas_ods` for a procedure result: only `@output` is
+# overridden, computing the procedure's ODS OUTPUT data sets on each read
+# from `@tables` and `@writer` (no data set is stored).
+sas_proc_ods <- S7::new_class(
+  "sas_proc_ods",
+  package = "sasonr",
+  parent = sas_ods,
+  properties = list(
+    writer = sas_proc_ods_writer,
+    output = S7::new_property(
+      S7::class_list,
+      getter = function(self) proc_ods_output_value(self@tables, self@writer)
+    )
+  )
 )
 
 validate_sasonr_proc_result <- function(x) {

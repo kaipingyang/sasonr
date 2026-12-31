@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* Breaking: procedure `res@ods`, the `sas_run()` result `$ods` and the new
+  session field `s$ods` hold a `sas_ods` value from `sasonr.ods` (stored
+  `@tables` of `sas_ods_table` and computed read-only `@output`, `@names`
+  and `@paths`; `@listing` arrives with the listing renderers in a later
+  block). The ODS OUTPUT data sets of a procedure result are now
+  `res@ods@output` (for example `res@ods@output$Summary`) instead of
+  `res@ods$Summary`; `s$ods` accumulates the session's ODS tables.
+
 * Internal: macro variable name syntax (mv_valid_name) and automatic
   macro variable names and write rules (mac_auto_write, mac_auto_rw,
   mac_auto_ro, with is_alpha_cp and is_name_cp) now come from

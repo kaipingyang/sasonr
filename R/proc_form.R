@@ -1060,16 +1060,18 @@ check_proc_result_tables <- function(x) {
 #' * `res@out` gives the OUTPUT data sets (the data sets of OUT= and of the
 #'   OUTPUT statement) as a named list of tibbles, one per data set, named by
 #'   the data set in lower case (`res@out$stats`).
-#' * `res@ods` gives the ODS tables of the result as the data sets that the
-#'   ODS OUTPUT statement writes, as a named list of tibbles named by the ODS
-#'   table names as SAS spells them (`res@ods$Summary`). `names(res@ods)`
-#'   lists the tables of the result.
+#' * `res@ods` gives a `sas_ods` value of `sasonr.ods`: its `@tables` property
+#'   is the list of ODS tables (`sas_ods_table`) of the result, and its computed
+#'   `@output` property gives the data sets that the ODS OUTPUT statement
+#'   writes as a named list of tibbles named by the ODS table names as SAS
+#'   spells them (`res@ods@output$Summary`). `res@ods@names` and `res@ods@paths`
+#'   give the table names and paths.
 #'
 #' Each tibble has the variable names as the step wrote them, character
 #' values without their trailing blanks, and the label, format, informat and
 #' length of each variable as column attributes.
 #'
-#' `res@ods` has one tibble per table name, the data set of
+#' `res@ods@output` has one tibble per table name, the data set of
 #' `ODS OUTPUT <name>=<data set>`. The tables of one name (one per BY group,
 #' for example) are stacked into one data set, with the BY variables in
 #' front.
@@ -1085,18 +1087,18 @@ check_proc_result_tables <- function(x) {
 #'
 #' In a session, the ODS OUTPUT statement ([sas_ods_output()]) writes the
 #' tables to WORK data sets ([sas_work()]).
-#' @return `res@out` and `res@ods`: a named list of tibbles.
+#' @return `res@out` is a named list of tibbles; `res@ods` is a `sas_ods` object.
 #' @examples
 #' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
 #' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_means_output(out = "m", mean = m))
 #' res@out$m
 #' # the OUT= data set: one row per class level and the overall row
-#' names(res@ods)
+#' names(res@ods@output)
 #' # "Summary"
 #'
 #' # the Summary tables of the BY groups, stacked
 #' by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
-#' by_arm@ods$Summary
+#' by_arm@ods@output$Summary
 #' # one row per BY group
 #' @name sasonr_proc_result
 NULL
@@ -1114,18 +1116,28 @@ out_data_tibble <- function(o) {
   meta_to_columns(d, m)
 }
 
-# `res@ods`: the ODS OUTPUT data sets of the tables of a result, the tables of
-# one name stacked (proc_ods_data()).
+# `res@ods`: the `sas_ods` container of the ODS tables; its computed `@output`
+# gives the ODS OUTPUT data sets (proc_ods_data(), tables of one name stacked),
+# computed on each read from `@tables` and the writer's pure inputs.
 proc_result_ods <- function(x) {
-  check_proc_result_tables(x)
-  # PROC FREQ tables whose full-precision values are not supported (strict mode)
-  freq_tables_gate(x$tables)
-  structure(
-    proc_ods_data(x),
-    class = c("sasonr_ods_data", "list"),
-    sasonr_log = x$messages
+  od <- x$ods
+  sas_proc_ods(
+    tables = x$tables,
+    writer = sas_proc_ods_writer(
+      proc = if (is.null(od)) "" else od$proc,
+      spec = if (is.null(od)) list() else od$spec,
+      formats = if (is.null(od) || is.null(od$formats)) list() else od$formats,
+      call = x$call,
+      untabled = proc_result_untabled(x),
+      is_print = identical(proc_result_name(x), "PRINT")
+    )
   )
 }
+
+#' @export
+sas_log_view.sas_ods <- function(x, format, echo, compact) log_view_lines(character(), format)
+
+S7::method(sas_log_view, sas_ods) <- sas_log_view.sas_ods
 
 # The main ODS table of a result as one tibble: the first data set of
 # `res@ods` (the tables named as the first one, the BY variables in front).

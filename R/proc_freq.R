@@ -4590,9 +4590,19 @@ freq_table_gate_stat <- function(tb) {
 
 # Gate the PROC FREQ ODS tables of a list before they are handed out at full
 # precision (see freq_table_gate_stat()).
-# The tables of a program result's `$ods` that strict mode keeps out: the
-# PROC FREQ tables whose full-precision values the gate would refuse.  (`$ods`
-# is a plain list, so the tables are left out instead of failing on access.)
+# program_result_ods() wraps a program result's ODS tables in `sas_ods`.
+# freq_ods_strict() leaves out the PROC FREQ tables whose full-precision
+# values strict mode refuses (the names go to `sasonr_left_out`).
+program_result_ods <- function(tables) {
+  tabs <- freq_ods_strict(tables)
+  left <- attr(tabs, "sasonr_left_out", exact = TRUE)
+  o <- sas_ods(tabs)
+  if (!is.null(left)) {
+    attr(o, "sasonr_left_out") <- left
+  }
+  o
+}
+
 freq_ods_strict <- function(tables) {
   if (!length(tables)) {
     return(tables)

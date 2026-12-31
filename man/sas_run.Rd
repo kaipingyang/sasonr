@@ -47,9 +47,9 @@ NOTEs, WARNINGs, ERRORs and PUT output; see \code{\link[=sas_log]{sas_log()}}), 
 (a tibble of the log events), \verb{$listing} (procedure output: the lines of
 the listing file, each page headed by the page break of the FORMDLIM=
 option, a line of that character between two lines with one blank, or
-a form feed at the start of its first line under \code{FORMDLIM=''}), \verb{$ods} (the
-ODS tables of the procedure output in output order, each a
-\code{sasonr_ods_table}; in strict mode the PROC FREQ statistic tables whose
+a form feed at the start of its first line under \code{FORMDLIM=''}), \verb{$ods} (a
+\code{sas_ods} object whose \verb{@tables} hold the ODS tables of the procedure output
+in output order; in strict mode the PROC FREQ statistic tables whose
 full-precision values are not supported yet are left out, their names in the
 attribute \code{sasonr_left_out}), \verb{$work} (output data sets with trailing blanks removed and column names in display case, as \code{\link[=sas_work]{sas_work()}} gives them),
 \verb{$translation} (the R code of each step, as \code{\link[=sas_translate]{sas_translate()}} gives it;
