@@ -9,7 +9,9 @@ sas_analyze(step, meta = list(), level = "auto")
 \arguments{
 \item{step}{One element of \code{sas_parse(code)$steps}.}
 
-\item{meta}{Named list of input data set metadata (see \code{\link[=sas_translate]{sas_translate()}}).}
+\item{meta}{Named list of input data set metadata: \code{sas_descriptor} values
+(the class of \code{sas_descriptor()} and of a session's \code{meta}), keyed by
+member name.}
 
 \item{level}{\code{"auto"} or a forced level (\code{"L3"}).}
 }

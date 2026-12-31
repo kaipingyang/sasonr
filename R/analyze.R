@@ -2476,7 +2476,9 @@ resolve_ds_items <- function(items, vars, line) {
 #' Analyse a parsed DATA step
 #'
 #' @param step One element of `sas_parse(code)$steps`.
-#' @param meta Named list of input data set metadata (see [sas_translate()]).
+#' @param meta Named list of input data set metadata: `sas_descriptor` values
+#'   (the class of `sas_descriptor()` and of a session's `meta`), keyed by
+#'   member name.
 #' @param level `"auto"` or a forced level (`"L3"`).
 #' @return A list describing the PDV, annotated statements, and the level.
 #' @examples

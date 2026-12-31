@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Breaking: `sas_analyze()` takes `sas_descriptor` values as the named input
+  metadata (the class held by a session's `meta`), not the old meta lists.
+
 * Internal: require sasonr.functions 0.0.0.9010 (the descriptor data set
   attributes and sort state).
 
