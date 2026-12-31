@@ -803,7 +803,7 @@ sql_noexec_check <- function(eng, st, tables) {
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
   views <- attr(tables, "views", exact = TRUE) %||% list()
   exists_tbl <- function(nm) {
-    nm %in% names(views) || !is.null(tables(nm))
+    nm %in% names(views) || nm %in% names(meta)
   }
   # (an ERROR found under NOEXEC leaves the way the step ends unchanged:
   # sql_timing "syntax")
@@ -831,16 +831,15 @@ sql_noexec_check <- function(eng, st, tables) {
     if (!exists_tbl(st$table)) {
       return(no_file(st$table))
     }
-    d <- tables(st$table)
-    if (is.null(d)) {
+    m <- meta[[st$table]]
+    if (is.null(m)) {
       return(NULL)
     }
-    m <- meta[[st$table]] %||% descriptor_from_df(d)
     is_char <- function(v) {
-      identical(m$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num"), "char")
+      identical(m$type[[v]], "char")
     }
     if (kind == "insert_values") {
-      cols <- st$cols %||% names(d)
+      cols <- tolower(st$cols %||% m$vars)
       for (ri in seq_along(st$rows)) {
         r <- st$rows[[ri]]
         if (length(r) != length(cols)) {
@@ -848,7 +847,7 @@ sql_noexec_check <- function(eng, st, tables) {
         }
         for (k in seq_along(cols)) {
           ch <- lit_char(r[[k]])
-          if (!is.na(ch) && cols[k] %in% names(d) && ch != is_char(cols[k])) {
+          if (!is.na(ch) && cols[k] %in% m$vars && ch != is_char(cols[k])) {
             return(err(sql_values_type_msg(k, ri)))
           }
         }
@@ -856,7 +855,8 @@ sql_noexec_check <- function(eng, st, tables) {
     }
     if (kind == "update") {
       for (s2 in st$sets) {
-        if (s2$name %in% names(d) && isTRUE(lit_char(s2$expr)) && !is_char(s2$name)) {
+        nm <- tolower(s2$name)
+        if (nm %in% m$vars && isTRUE(lit_char(s2$expr)) && !is_char(nm)) {
           return(err(paste0(
             s2$name,
             ", a numeric column, can only be updated with a numeric expression."
@@ -914,11 +914,11 @@ sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
   views <- attr(tables, "views", exact = TRUE) %||% list()
-  d <- tables(tbl$name)
-  if (is.null(d) || tbl$name %in% names(views)) {
+  m <- meta[[tbl$name]]
+  if (is.null(m) || tbl$name %in% names(views)) {
     return(character())
   }
-  have <- tolower(meta[[tbl$name]]$vars %||% names(d))
+  have <- tolower(m$vars)
   quals <- tolower(c(tbl$name, tbl$alias))
   aliases <- tolower(unlist(lapply(q$items, `[[`, "alias")))
   out <- character()

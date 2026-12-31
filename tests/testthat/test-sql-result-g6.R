@@ -156,6 +156,35 @@ test_that("an approximate-feature warning is an event, in statement order", {
   expect_true(any(grepl("without a defined order", ev$text, fixed = TRUE)))
 })
 
+test_that("a rolled-back segment restores work_out and the approximate features", {
+  s <- sas_session(work = list(a = data.frame(g = c(2, 1), x = c(0.1, 0.2))))
+  withr::defer(sas_session_close(s))
+  withr::local_options(sasonr.strict = FALSE)
+  local_mocked_bindings(lib_flush = function(...) abort_unsupported("probe"))
+  expect_error(
+    suppressWarnings(sas_run(
+      "proc sql noprint; create table b as select g, sum(x) as s from a group by g; quit;",
+      session = s
+    )),
+    "probe"
+  )
+  expect_false(exists("b", envir = s$work_out, inherits = FALSE))
+  expect_length(s$rt$approx, 0L)
+})
+
+test_that("NOEXEC does not run a view in its checks", {
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  withr::defer(sas_session_close(s))
+  sas_run("proc sql; create view v as select x from a; quit;", session = s)
+  prog <- parse_program("proc sql; select * from v; quit;", resolved = TRUE)
+  st <- prog$steps[[2]]$stmt
+  eng <- new.env(parent = emptyenv())
+  eng$session <- s
+  tables <- sasonr:::sql_session_tables(eng)
+  local_mocked_bindings(sql_to_duck = function(...) abort_unsupported("view executed"))
+  expect_null(sasonr:::sql_noexec_check(eng, st, tables))
+})
+
 test_that("DICTIONARY sees the tables made by the same segment", {
   res <- g6_exec(
     "proc sql noprint;

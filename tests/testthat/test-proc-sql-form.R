@@ -259,6 +259,25 @@ quit;
   )
 })
 
+test_that("a SQL step followed by open code matches sas_run()", {
+  prog <- paste(
+    "data a; x = 1; output; x = 2; output; run;",
+    "proc sql outobs = 1 noprint; create table b as select * from a; quit;",
+    "data c; set b; y = x * 2; run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  sc <- sas_script(sas_translate(prog))
+  env <- new.env(parent = globalenv())
+  eval(parse(text = as.character(sc)), envir = env)
+  expect_identical(sas_work(env$s), ref$work)
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(ref))
+})
+
 test_that("sas_deferred() runs a PROC SQL step statement by statement", {
   withr::local_options(sasonr.on_error = "sas")
   s <- sas_session(work = list(a = data.frame(x = c(1, 2))))

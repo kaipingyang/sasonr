@@ -1067,6 +1067,16 @@ log_approx_reset <- function(rt) {
   invisible()
 }
 
+log_approx_set <- function(rt, value) {
+  rt$approx <- value
+  invisible()
+}
+
+log_approx_bind <- function(fn) {
+  .fn_sink$approx <- fn
+  invisible()
+}
+
 log_approx_add <- function(rt, feature) {
   if (feature %in% rt$approx) {
     return(FALSE)

@@ -278,8 +278,12 @@ sql_form_work <- function(inputs) {
     return(inputs)
   }
   inputs <- prepare_work(inputs)
-  meta <- list()
-  for (nm in names(inputs)) {
+  nms <- names(inputs)
+  out <- vector("list", length(inputs))
+  meta <- vector("list", length(inputs))
+  names(out) <- names(meta) <- nms
+  for (k in seq_along(inputs)) {
+    nm <- nms[k]
     df <- work_stamps(inputs[[nm]], nm)
     m <- meta_from_columns(df)
     if (!is.null(m$sortedby)) {
@@ -290,9 +294,10 @@ sql_form_work <- function(inputs) {
       ))
     }
     sv <- work_store_values(df, m, nm)
-    inputs[[nm]] <- sv$df
-    meta[[nm]] <- m
+    out[[k]] <- sv$df
+    meta[[k]] <- m
   }
+  inputs <- out
   members <- tibble::tibble(
     libname = rep("WORK", length(inputs)),
     memname = toupper(names(inputs)),

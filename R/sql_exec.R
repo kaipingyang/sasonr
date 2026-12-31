@@ -720,9 +720,11 @@ sas_sql_execute <- function(
     d$prx_cache <- list()
     d
   })
+  log_approx_reset(eng$diag)
   old_sink <- as.list(.fn_sink)
   old_diag <- .fn_state$diag
   .fn_state$diag <- eng$diag
+  log_approx_bind(function(rt, feature) log_approx_add(eng$diag, feature))
   on.exit(
     {
       fn_sink_use(old_sink)

@@ -20,6 +20,10 @@ sql_adapter_undo <- function(eng, res) {
     stats::setNames(macro_names, macro_names),
     function(nm) s$macro$auto_unknown[[nm]]
   )
+  work_out <- lapply(
+    stats::setNames(names_touched, names_touched),
+    function(nm) get0(nm, envir = s$work_out, inherits = FALSE)
+  )
   list(
     data = data,
     meta = s$meta,
@@ -30,6 +34,10 @@ sql_adapter_undo <- function(eng, res) {
     last_ods = s$last_ods,
     macro = macro,
     auto_unknown = auto_unknown,
+    approx = s$rt$approx,
+    work_out = work_out,
+    work_out_queue = s$work_out$.queue,
+    work_out_pos = s$work_out$.pos,
     opts = eng$sql_opts,
     mono = eng$sql_mono_carry,
     log_mark = log_mark(eng),
@@ -82,6 +90,19 @@ sql_adapter_restore <- function(eng, undo) {
   s$last <- undo$last
   s$last_view <- undo$last_view
   s$last_ods <- undo$last_ods
+  log_approx_set(s$rt, undo$approx)
+  for (nm in names(undo$work_out)) {
+    v <- undo$work_out[[nm]]
+    if (is.null(v)) {
+      if (exists(nm, envir = s$work_out, inherits = FALSE)) {
+        rm(list = nm, envir = s$work_out)
+      }
+    } else {
+      assign(nm, v, envir = s$work_out)
+    }
+  }
+  s$work_out$.queue <- undo$work_out_queue
+  s$work_out$.pos <- undo$work_out_pos
   for (nm in names(undo$macro)) {
     v <- undo$macro[[nm]]
     if (is.null(v)) {
@@ -171,6 +192,12 @@ sql_adapter_apply <- function(eng, res, st) {
         s$unordered <- setdiff(s$unordered, nm)
         sql_duck_forget(s, nm)
         work_out_set(s, nm, NULL, list())
+        if (
+          !is.null(s$sql$member_meta) &&
+            exists(nm, envir = s$sql$member_meta, inherits = FALSE)
+        ) {
+          rm(list = nm, envir = s$sql$member_meta)
+        }
       }
       if (st$kind %in% c("create_table", "create_like", "create_cols")) {
         s$unordered <- setdiff(s$unordered, names(res@tables))
@@ -191,12 +218,26 @@ sql_adapter_apply <- function(eng, res, st) {
           s$macro$auto_unknown$sqlrc <- NULL
         }
       }
+      for (k in seq_len(nrow(res@events))) {
+        e <- res@events[k, , drop = FALSE]
+        if (identical(e$id, "sql.approx")) {
+          f <- e$args[[1L]]$feature
+          if (is.character(f) && length(f) == 1L && nzchar(f)) {
+            log_approx_add(s$rt, f)
+          }
+        }
+      }
       # events after the state, still before the step's own close
       ev <- res@events
       if (nrow(ev)) {
         for (k in seq_len(nrow(ev))) {
           e <- ev[k, , drop = FALSE]
           if (identical(e$level, "error")) {
+            next
+          }
+          # (the approximate-feature warning is recorded in @events; the
+          # session log writes its NOTE once at the end, as before)
+          if (identical(e$id, "sql.approx")) {
             next
           }
           if (identical(e$level, "echo")) {
