@@ -76,7 +76,7 @@ engine_step_exception <- function(eng, step, tr, e) {
       id = "ds.incomplete",
       name = toupper(nm),
       nobs = 0L,
-      nvar = length(m$vars %||% character())
+      nvar = length(m@names)
     )
     if (old) {
       log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm))

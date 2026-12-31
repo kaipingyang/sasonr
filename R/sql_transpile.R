@@ -280,7 +280,7 @@ sqt_table <- function(src, eng, line) {
     df <- d
   } else if (identical(src$libref, "sashelp")) {
     d <- sashelp_member(name, line)
-    m <- descriptor_from_df(d)
+    m <- descriptor_meta(sas_descriptor(d))
     sm <- attr(d, "sashelp_meta")
     if (!is.null(sm)) {
       for (i in seq_len(nrow(sm))) {
@@ -320,7 +320,11 @@ sqt_table <- function(src, eng, line) {
         sql_missing = TRUE
       )
     }
-    m <- eng$s$meta[[name]] %||% descriptor_from_df(d)
+    m <- eng$s$meta[[name]]
+    if (is.null(m)) {
+      m <- sas_descriptor(d)
+    }
+    m <- meta_list(m)
     key <- name
   }
   o <- src$options

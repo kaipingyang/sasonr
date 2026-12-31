@@ -57,7 +57,7 @@ test_that("T1: session metadata -> columns -> metadata is the identity, values u
   s <- attrs_fixture_session()
   on.exit(sas_session_close(s))
   # every field kind is present in the fixture
-  m <- s$meta
+  m <- lapply(s$meta, descriptor_meta)
   expect_true(all(c("a", "b", "q", "u", "e") %in% names(m)))
   expect_false(is.null(m$a$memlabel))
   expect_true(length(m$a$informats) > 0)
@@ -65,9 +65,9 @@ test_that("T1: session metadata -> columns -> metadata is the identity, values u
   expect_identical(m$u$typemem, "OUT")
   for (nm in names(m)) {
     df <- get(nm, envir = s$work)
-    snap <- meta_to_columns(df, m[[nm]], unordered = nm %in% s$unordered)
+    snap <- meta_to_columns(df, s$meta[[nm]], unordered = nm %in% s$unordered)
     back <- meta_from_columns(snap)
-    expect_identical(meta_canon(back), meta_canon(m[[nm]]), label = nm)
+    expect_identical(meta_canon(descriptor_meta(back)), meta_canon(m[[nm]]), label = nm)
     expect_identical(df_attrs_get(snap)$unordered, nm %in% s$unordered)
     expect_identical(snapshot_values(snap), df, label = nm)
   }
@@ -87,13 +87,15 @@ test_that("T1: the snapshot uses display-case names and stamps every column", {
   )
 })
 
-test_that("T1: a numeric library length of NA is written as 8", {
-  m <- list(
-    vars = "x",
-    type = list(x = "num"),
-    len = list(x = NA_integer_),
-    formats = list(),
-    disp = list(x = "X")
+test_that("T1: a numeric descriptor keeps its length", {
+  m <- new_descriptor(
+    names = "x",
+    disp = "X",
+    types = "num",
+    lengths = 8L,
+    formats = list(NULL),
+    informats = list(NULL),
+    labels = list(NULL)
   )
   snap <- meta_to_columns(tibble::tibble(x = 1), m)
   expect_identical(attr(snap$X, "sasonr.length"), 8L)
@@ -277,9 +279,10 @@ test_that("T4: a width-only format text reads as the width", {
 test_that("meta_from_columns() takes defaults for bare columns", {
   df <- tibble::tibble(Age = c(1, 2), Name = c("ab", NA))
   m <- meta_from_columns(df)
-  expect_identical(m$vars, c("age", "name"))
-  expect_identical(m$len, list(age = 8L, name = 2L))
-  expect_identical(m$disp, list(age = "Age", name = "Name"))
-  expect_length(m$formats, 0L)
-  expect_null(m$memlabel)
+  expect_identical(m@names, c("age", "name"))
+  expect_identical(m@lengths, c(8L, 2L))
+  expect_identical(m@disp, c("Age", "Name"))
+  expect_length(m@formats, 2L)
+  expect_true(all(vapply(m@formats, is.null, NA)))
+  expect_identical(m@memlabel, "")
 })

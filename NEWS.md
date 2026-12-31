@@ -3,6 +3,10 @@
 * Internal: require sasonr.functions 0.0.0.9009 (the descriptor data set
   attributes and sort state).
 
+* Internal: the WORK and step metadata of a session are now `sas_descriptor`
+  values. `sas_meta()` and the `meta` field of a result still return the
+  meta-list shape until the remaining conversions.
+
 * Breaking: the descriptor entry point `sas_descriptor(data)` now takes a
   data frame and returns its descriptor; the property-wise constructor is
   the internal `new_descriptor()`. The function-layer helpers `as_sas_chr()`

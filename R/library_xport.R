@@ -36,6 +36,7 @@ xpt_ibm_max <- 2^252
 # limits: list(notes, df) with the NOTEs of the truncations and the data
 # frame for haven::write_xpt().
 lib_xport_member <- function(d, m, key) {
+  m <- meta_list(m)
   what <- toupper(key)
   mem <- lib_key_mem(key)
   if (nchar(mem) > 8L) {
@@ -245,8 +246,11 @@ lib_write_xpt <- function(session, lib, keys) {
     k <- keys[[i]]
     g <- back[[i]]
     # (a transport file records no sort information)
-    meta <- g$meta
-    meta$sortedby_unknown <- TRUE
+    meta <- meta_descriptor(g$meta)
+    meta@sort_validated <- FALSE
+    meta@sortedby <- NULL
+    meta@sort_known <- FALSE
+    attr(meta, "sasonr_meta_order") <- c(names(g$meta), "sortedby_unknown")
     assign(k, g$data, envir = session$work)
     session$meta[[k]] <- meta
     session$lib_files[[k]] <- list(path = f, sig = sig, ceda = FALSE, data = g$data, meta = meta)

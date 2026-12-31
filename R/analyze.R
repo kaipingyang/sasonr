@@ -1126,7 +1126,12 @@ assign_target_type <- function(st, name, value, line) {
   vt <- expr_type(value, st)
   inf <- st$info[[name]]
   if (is.na(inf$type)) {
-    reg_var(st, name, vt$type, if (vt$type == "char") vt$len else NA_integer_)
+    reg_var(
+      st,
+      name,
+      vt$type,
+      if (vt$type == "char") min(as.integer(vt$len), 32767L) else NA_integer_
+    )
   } else if (inf$type != vt$type) {
     value <- an_convert(value, inf$type, st, len = if (inf$type == "char") inf$len)
   }
@@ -2476,6 +2481,7 @@ resolve_ds_items <- function(items, vars, line) {
 #' a$level
 #' @export
 sas_analyze <- function(step, meta = list(), level = "auto") {
+  meta <- lapply(meta, meta_list)
   st <- new_state(meta)
   st$info <- info_store()
   st$extra_args <- isTRUE(step$extra_args)
@@ -3007,7 +3013,12 @@ out_meta <- function(an) {
   first <- match(nms, nms)
   out <- res[keep]
   names(out) <- nms[keep]
-  out[order(first[keep])]
+  out <- out[order(first[keep])]
+  lapply(out, function(m) {
+    d <- descriptor_from_meta(m)
+    attr(d, "sasonr_meta_order") <- names(m)
+    d
+  })
 }
 
 # Names of the variables an (unanalysed) expression refers to.

@@ -285,17 +285,17 @@ sql_form_work <- function(inputs) {
   for (k in seq_along(inputs)) {
     nm <- nms[k]
     df <- work_stamps(inputs[[nm]], nm)
-    m <- meta_from_columns(df)
-    if (!is.null(m$sortedby)) {
+    md <- meta_from_columns(df)
+    if (!is.null(md@sortedby)) {
       abort_unsupported(paste0(
         "the sasonr.sortedby attribute of `",
         nm,
         "` (sort information on a data frame is not checked yet)"
       ))
     }
-    sv <- work_store_values(df, m, nm)
+    sv <- work_store_values(df, md, nm)
     out[[k]] <- sv$df
-    meta[[k]] <- m
+    meta[[k]] <- meta_list(md)
   }
   inputs <- out
   members <- tibble::tibble(

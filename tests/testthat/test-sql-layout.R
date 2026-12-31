@@ -39,7 +39,7 @@ sql_layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", 
 sql_planned <- function(tr) {
   out <- list()
   for (st in tr$steps) {
-    if (identical(st$level, "SQL")) out[names(st$meta)] <- st$meta
+    if (identical(st$level, "SQL")) out[names(st$meta)] <- lapply(st$meta, meta_list)
   }
   out
 }
@@ -230,7 +230,7 @@ test_that("the adapter applies the plan to the session metadata", {
   eng$lib_written <- character()
   st <- g8_layout_stmt("proc sql; create table b as select x from a; quit;")
   made <- sasonr:::sql_layout_adapter(eng, st)
-  expect_true(descriptor_known(descriptor_from_meta(s$meta$b)))
+  expect_true(descriptor_known(s$meta$b))
   expect_false("b" %in% s$unordered)
   expect_identical(names(made), "b")
   expect_identical(s$last, "b")
@@ -258,10 +258,16 @@ test_that("CREATE TABLE AS forgets its target before planning", {
 test_that("CREATE TABLE LIKE copies the source metadata exactly", {
   s <- sas_session(work = list(a = data.frame(x = 1)))
   withr::defer(sas_session_close(s))
-  s$meta$a$memlabel <- "Source label"
-  s$meta$a$typemem <- "Source type"
-  s$meta$a$sort_trust <- TRUE
-  s$meta$a$sortedby_unknown <- TRUE
+  s$meta$a@memlabel <- "Source label"
+  s$meta$a@typemem <- "Source type"
+  s$meta$a@sortedby <- list(
+    vars = "x",
+    descending = FALSE,
+    nodupkey = FALSE,
+    noduprec = FALSE
+  )
+  s$meta$a@sort_known <- TRUE
+  s$meta$a@sort_validated <- TRUE
   old <- s$meta$a
   eng <- new.env(parent = emptyenv())
   eng$session <- s

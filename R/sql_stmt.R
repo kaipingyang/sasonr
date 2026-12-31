@@ -236,7 +236,7 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
         libname[i] <- "WORK"
         memname[i] <- toupper(nm)
       }
-      m <- s$meta[[nm]]
+      m <- meta_list(s$meta[[nm]])
       memtype[i] <- "DATA"
       nobs[i] <- if (load) {
         nrow(get0(nm, envir = s$work, inherits = FALSE))
@@ -300,7 +300,7 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
   }
   attr(f, "members") <- members
   attr(f, "views") <- s$views
-  attr(f, "meta") <- s$meta
+  attr(f, "meta") <- lapply(s$meta, meta_list)
   attr(f, "work_out") <- s$work_out
   f
 }
@@ -330,7 +330,7 @@ engine_sql <- function(eng, st) {
         eng,
         st$table,
         src[0, , drop = FALSE],
-        eng$s$meta[[st$source]] %||% descriptor_from_df(src)
+        eng$s$meta[[st$source]] %||% descriptor_meta(sas_descriptor(src))
       )
       sql_event_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
@@ -760,7 +760,7 @@ sql_target <- function(eng, name, line) {
   if (is.null(d)) {
     abort_runtime(sql_ds_missing_text(name), line)
   }
-  list(data = d, meta = eng$s$meta[[name]] %||% descriptor_from_df(d))
+  list(data = d, meta = eng$s$meta[[name]] %||% descriptor_meta(sas_descriptor(d)))
 }
 
 # Coerce new values to a target column.

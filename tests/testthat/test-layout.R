@@ -100,7 +100,7 @@ test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
   tr <- sas_translate(layout_means_code)
   planned <- list()
   for (st in tr$steps) {
-    planned[names(st$meta)] <- st$meta
+    planned[names(st$meta)] <- lapply(st$meta, meta_list)
   }
   for (n in c("m1", "m2", "m3", "m4")) {
     expect_identical(planned[[n]][layout_fields], r$meta[[n]][layout_fields])

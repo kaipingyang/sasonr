@@ -311,7 +311,7 @@ ide_view_pick <- function(dsn, member, what) {
 # (prepare_work(), meta_from_columns()).
 ide_view_df_source <- function(df, title) {
   d <- prepare_work(list(view = df))[[1]]
-  m <- meta_from_columns(d)
+  m <- meta_list(meta_from_columns(d))
   list(cols = unname(as.list(d)), vars = ide_view_meta_vars(m), title = title, nobs = nrow(d))
 }
 

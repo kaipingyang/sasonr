@@ -4,7 +4,7 @@
 work_of <- function(df) {
   s <- sas_session(work = list(d = df))
   on.exit(sas_session_close(s))
-  list(data = get("d", envir = s$work), meta = s$meta$d)
+  list(data = get("d", envir = s$work), meta = sas_meta(s)$d)
 }
 
 test_that("T7: character and double columns are taken as they are", {

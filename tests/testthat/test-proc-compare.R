@@ -469,12 +469,21 @@ test_that("PROC PRINT fails loud on a value too small for the decimals of its co
 })
 
 test_that("WORK variable names must be lower case with the display case in the metadata", {
+  m <- new_descriptor(
+    names = c("_type_", "id"),
+    disp = c("_TYPE_", "Id"),
+    types = c("num", "num"),
+    lengths = c(8L, 8L),
+    formats = list(NULL, NULL),
+    informats = list(NULL, NULL),
+    labels = list(NULL, NULL)
+  )
   expect_identical(
-    work_disp_names(c("_type_", "id"), list(disp = list(`_type_` = "_TYPE_", id = "Id")), "d"),
+    work_disp_names(c("_type_", "id"), m, "d"),
     c("_TYPE_", "Id")
   )
   expect_error(
-    work_disp_names("_TYPE_", list(disp = list(`_TYPE_` = "_TYPE_")), "d"),
+    work_disp_names("_TYPE_", m, "d"),
     class = "sasonr_internal_error"
   )
 })

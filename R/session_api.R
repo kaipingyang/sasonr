@@ -136,7 +136,9 @@ sas_work_add <- function(session, work, attrs = c("error", "keep", "columns")) {
 sas_meta <- function(session) {
   check_session(session)
   dsn <- work_members(session)
-  session$meta[intersect(dsn, names(session$meta))]
+  # (the accessor keeps the documented meta-list shape; the session holds
+  # descriptors, converted here at the boundary)
+  lapply(session$meta[intersect(dsn, names(session$meta))], meta_list)
 }
 
 #' @rdname sas_session_accessors

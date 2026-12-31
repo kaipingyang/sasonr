@@ -486,7 +486,7 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
   in_auto <- character()
   for (attempt in seq_len(length(stmts) + 1L)) {
     tr <- tryCatch(
-      translate_step(step, eng$session$meta, eng$level),
+      translate_step(step, lapply(eng$session$meta, meta_list), eng$level),
       sasonr_syntax_error = function(e) e,
       sasonr_runtime_error = function(e) e,
       error = function(e) NULL
@@ -595,16 +595,8 @@ err_meta_drop <- function(meta, drop) {
     return(meta)
   }
   out <- lapply(meta, function(m) {
-    k <- !tolower(m$vars) %in% tolower(drop)
-    for (f in names(m)) {
-      x <- m[[f]]
-      if (identical(f, "vars")) {
-        m[[f]] <- x[k]
-      } else if (is.list(x) && !is.null(names(x)) && all(names(x) %in% m$vars)) {
-        m[[f]] <- x[!tolower(names(x)) %in% tolower(drop)]
-      }
-    }
-    m
+    k <- !tolower(m@names) %in% tolower(drop)
+    if (all(k)) m else descriptor_subset(m, k)
   })
   attributes(out) <- attributes(meta)
   out
@@ -636,11 +628,14 @@ err_never_referenced <- function(eng, step) {
     return(NULL)
   }
   step$stmts <- Filter(function(s) !isTRUE(s$stmt %in% c("keep", "drop")), step$stmts)
-  tr <- tryCatch(translate_step(step, eng$session$meta, eng$level), error = function(e) NULL)
+  tr <- tryCatch(
+    translate_step(step, lapply(eng$session$meta, meta_list), eng$level),
+    error = function(e) NULL
+  )
   if (is.null(tr)) {
     return(NULL)
   }
-  vars <- unique(unlist(lapply(tr$meta, `[[`, "vars")))
+  vars <- unique(unlist(lapply(tr$meta, function(m) m@names)))
   nm <- vapply(items, `[[`, "", "name")
   txt <- vapply(items, function(it) it$text %||% it$name, "")
   gone <- !duplicated(nm) & !tolower(nm) %in% tolower(vars)
@@ -669,7 +664,7 @@ err_missing_procs <- c("sort", "freq", "means", "summary", "report")
 # factors of a TABLES request are not supported: NULL.
 err_proc_missing_input <- function(eng, step) {
   nm <- step$name
-  empty <- list(vars = character(), type = list(), len = list(), formats = list(), disp = list())
+  empty <- descriptor_empty()
   outs <- list()
   secondary <- list()
   no_data <- function(items, line) {
@@ -765,13 +760,7 @@ err_recover_step <- function(eng, text, e = NULL) {
     outs <- list()
     if (step$name == "sort") {
       if (!is.null(step$options$out)) {
-        outs[[step$options$out$name]] <- list(
-          vars = character(),
-          type = list(),
-          len = list(),
-          formats = list(),
-          disp = list()
-        )
+        outs[[step$options$out$name]] <- descriptor_empty()
       }
       return(list(kind = "proc", outputs = outs, syntax_check = TRUE, step = step))
     }
@@ -809,13 +798,7 @@ err_recover_step <- function(eng, text, e = NULL) {
           if (grepl(".", ref$name, fixed = TRUE)) {
             return(NULL)
           }
-          outs[[ref$name]] <- list(
-            vars = character(),
-            type = list(),
-            len = list(),
-            formats = list(),
-            disp = list()
-          )
+          outs[[ref$name]] <- descriptor_empty()
         }
       }
       return(list(kind = "proc", outputs = outs, syntax_check = TRUE, step = step))
@@ -1097,7 +1080,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   for (nm in names(rec$outputs)) {
     old <- stopped_output_exists(eng, nm)
     m <- rec$outputs[[nm]]
-    log_emit(eng, id = "ds.incomplete", name = toupper(nm), nobs = 0L, nvar = length(m$vars))
+    log_emit(eng, id = "ds.incomplete", name = toupper(nm), nobs = 0L, nvar = length(m@names))
     if (old) {
       kept <- TRUE
       log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm))
@@ -1209,33 +1192,13 @@ engine_empty_dataset <- function(eng, nm, m, lib_ok = FALSE) {
   if (grepl(".", nm, fixed = TRUE) && !isTRUE(lib_ok)) {
     abort_unsupported(paste0("a stopped step that creates the permanent member ", toupper(nm)))
   }
-  vars <- m$vars %||% character()
-  for (v in vars) {
-    if (
-      !(identical(m$type[[v]], "char") || identical(m$type[[v]], "num")) ||
-        is.null(m$len[[v]]) ||
-        is.na(m$len[[v]]) ||
-        is.null(m$disp[[v]])
-    ) {
-      rlang::abort(
-        paste0(
-          "engine_empty_dataset(): variable ",
-          v,
-          " of WORK.",
-          toupper(nm),
-          " has no type, length or display name"
-        ),
-        class = "sasonr_internal_error"
-      )
-    }
-  }
-  cols <- lapply(vars, function(v) if (identical(m$type[[v]], "char")) character() else numeric())
+  vars <- m@names
+  cols <- lapply(seq_along(vars), function(j) {
+    if (identical(m@types[[j]], "char")) character() else numeric()
+  })
   d <- tibble::as_tibble(stats::setNames(cols, vars), .rows = 0L)
   assign(nm, d, envir = eng$session$work)
-  eng$session$meta[[nm]] <- utils::modifyList(
-    list(vars = vars, type = list(), len = list(), formats = list(), disp = list()),
-    m
-  )
+  eng$session$meta[[nm]] <- m
   invisible()
 }
 

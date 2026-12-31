@@ -236,7 +236,7 @@ ds_form_translate <- function(an, step, cx, header) {
   # (the output metadata and the statements' attributes once for all
   # outputs: per output they made many output data sets quadratic)
   out_args <- list()
-  metas <- out_meta(an)
+  metas <- lapply(out_meta(an), meta_list)
   given <- ds_form_stmt_attrs(step$stmts)
   for (o in outs) {
     attrs <- ds_form_attrs_lang(an, inputs, o, metas[[o$name]], given)
