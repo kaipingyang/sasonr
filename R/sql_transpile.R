@@ -1105,7 +1105,7 @@ sqt_run_checks <- function(eng, line) {
   }
   for (j in seq_along(nt)) {
     if (isTRUE(res[[paste0("n", j)]][1])) {
-      sql_msg(eng, "sql.invalid_missing_args", fn = nt[[j]]$fn)
+      sql_event_msg(eng, "sql.invalid_missing_args", fn = nt[[j]]$fn)
     }
   }
   invisible()
@@ -2840,7 +2840,7 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
     )
     unknown <- NULL
   } else {
-    sql_msg(eng, "sql.remerge")
+    sql_event_msg(eng, "sql.remerge")
     if (!length(enc)) {
       ord <- "_W._r"
     } else {
@@ -3161,7 +3161,7 @@ sqt_order <- function(eng, P, order, J, jsc, shape, q, W, line, setop = FALSE) {
     desc <- c(desc, rep(d, length(ke)))
   }
   if (!setop && not_sel) {
-    sql_msg(eng, "sql.order_not_selected")
+    sql_event_msg(eng, "sql.order_not_selected")
   }
   # (a key with a subquery is computed first as a column of its own: DuckDB
   # takes no subquery with a window function in a window definition)
@@ -3301,7 +3301,7 @@ sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
   b <- sqt_query(q$rhs, eng, outer)
   shape <- sql_setop_shape(a$cols, b$cols, q)
   if (shape$widened) {
-    sql_msg(eng, "sql.null_columns", op = toupper(q$op))
+    sql_event_msg(eng, "sql.null_columns", op = toupper(q$op))
   }
   cols <- shape$cols
   out <- vector("list", length(cols))

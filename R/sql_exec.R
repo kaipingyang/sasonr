@@ -541,8 +541,10 @@ sas_sql_execute <- function(
     settings <- sas_settings()
   }
   members <- sql_dict_members(tables)
+  views <- attr(tables, "views", exact = TRUE) %||% list()
   s <- new.env(parent = emptyenv())
   s$work <- new.env(parent = emptyenv())
+  s$data <- new.env(parent = emptyenv())
   s$meta <- list()
   s$views <- list()
   s$unordered <- character()
@@ -594,6 +596,30 @@ sas_sql_execute <- function(
   # The local WORK store and its metadata.  SASHELP stays with the current
   # SASHELP reader until the planning/move work (G8 and the package move);
   # the WORK, permanent-library and view members of the lookup are loaded.
+  # Members are active bindings in the local WORK store: the data is read
+  # from the lookup on first use, not once per member for every segment.
+  lazy_member <- function(key, mem) {
+    force(key)
+    force(mem)
+    function(value) {
+      if (missing(value)) {
+        if (exists(key, envir = s$data, inherits = FALSE)) {
+          return(get(key, envir = s$data, inherits = FALSE))
+        }
+        d <- lookup(key, mem)
+        if (is.null(d)) {
+          rlang::abort(
+            paste0("WORK member ", toupper(mem), " is not in the tables lookup."),
+            .internal = TRUE
+          )
+        }
+        assign(key, d, envir = s$data)
+        return(d)
+      }
+      assign(key, value, envir = s$data)
+      invisible()
+    }
+  }
   for (i in seq_len(nrow(members))) {
     lib <- toupper(members$libname[[i]])
     mem <- as.character(members$memname[[i]])
@@ -611,48 +637,62 @@ sas_sql_execute <- function(
     if (length(tp) && !is.na(tp) && nzchar(tp)) {
       m$typemem <- tp
     }
-    d <- lookup(key, mem)
-    if (!is.null(d)) {
-      if (isTRUE(attr(d, "sasonr.sort_trust", exact = TRUE))) {
-        m$sort_trust <- TRUE
+    if (isTRUE(members$sort_trust[[i]])) {
+      m$sort_trust <- TRUE
+    }
+    if (isTRUE(members$sortedby_unknown[[i]])) {
+      m$sortedby_unknown <- TRUE
+    }
+    if (isTRUE(members$unordered[[i]])) {
+      s$unordered <- union(s$unordered, key)
+    }
+    if (identical(toupper(as.character(members$memtype[[i]])), "VIEW")) {
+      v <- views[[key]] %||% views[[mem]]
+      if (!is.null(v)) {
+        s$views[[key]] <- v
       }
-      if (isTRUE(attr(d, "sasonr.sortedby_unknown", exact = TRUE))) {
-        m$sortedby_unknown <- TRUE
-      }
-      lab <- attr(d, "label", exact = TRUE)
-      if (!is.null(lab) && is.character(lab) && length(lab) == 1L && nzchar(lab)) {
-        m$memlabel <- lab
-      }
-      tp <- attr(d, "sasonr.typemem", exact = TRUE)
-      if (!is.null(tp) && is.character(tp) && length(tp) == 1L && nzchar(tp)) {
-        m$typemem <- tp
-      }
-      assign(key, tibble::as_tibble(d), envir = s$work)
+    } else {
+      makeActiveBinding(key, lazy_member(key, mem), s$work)
     }
     s$meta[[key]] <- m
   }
+  # The views travel as their query ASTs (not as evaluated data); a view is
+  # evaluated only when a statement reads it.
+  for (nm in names(views)) {
+    s$views[[tolower(nm)]] <- views[[nm]]
+  }
   eng <- new.env(parent = emptyenv())
-  eng$pure <- TRUE
   eng$s <- s
   eng$tables <- tables
-  eng$tables_lookup <- function() eng$tables
-  eng$sql_opts <- options[setdiff(
-    names(options),
-    c(
-      "notes",
-      "step_notes",
-      "linesize",
-      "yearcutoff",
-      "nosqlremerge",
-      "state",
-      "catch_errors"
-    )
-  )]
+  eng$tables_lookup <- function() sql_tables_from_store(eng)
+  sql_option_names <- c(
+    "noprint",
+    "print",
+    "number",
+    "nonumber",
+    "outobs",
+    "inobs",
+    "exec",
+    "errorstop",
+    "remerge",
+    "noremerge",
+    "nodouble",
+    "noflow",
+    "nofeedback",
+    "nosortmsg",
+    "warnrecurs",
+    "stimer",
+    "nostimer",
+    "threads",
+    "nothreads"
+  )
+  keep_opts <- intersect(names(options), sql_option_names)
+  eng$sql_opts <- if (length(keep_opts)) options[keep_opts] else list()
   eng$notes <- !identical(options$notes, FALSE)
   eng$step_notes <- !identical(options$step_notes, FALSE)
   eng$sql_mono_carry <- isTRUE(options$state$mono_carry %||% options$mono_carry)
   eng$sql_events <- list()
-  eng$into <- stats::setNames(character(), character())
+  eng$into <- new.env(parent = emptyenv())
   eng$counts <- rep(NA_real_, length(stmts))
   eng$ods <- list()
   eng$views <- list()
@@ -707,18 +747,28 @@ sas_sql_execute <- function(
       caught_error <- err
       kind <- if (isTRUE(err$sql_missing)) {
         "missing_table"
+      } else if (identical(err$sql_timing, "run")) {
+        "runtime"
+      } else if (identical(err$sql_timing, "syntax")) {
+        "syntax"
       } else if (inherits(err, "sasonr_syntax_error")) {
         "syntax"
       } else if (inherits(err, "sasonr_runtime_error")) {
         "runtime"
       } else {
-        "unclassified"
+        rlang::abort("internal error: a SQL ERROR of an unknown kind", .internal = TRUE)
       }
       eng$status <- kind
       sql_event_add(
         eng,
-        id = "error",
+        id = "sql.error",
         level = "error",
+        args = list(
+          text = sql_error_text(err),
+          class = class(err)[[1L]],
+          line = as.integer(err$sas_line %||% eng$sql_line),
+          timing = err$sql_timing %||% NA_character_
+        ),
         text = sql_error_text(err),
         line = err$sas_line %||% eng$sql_line
       )
@@ -748,11 +798,11 @@ sas_sql_execute <- function(
       attr(tables_out[[nm]], "sasonr.sortedby_unknown") <- isTRUE(m$sortedby_unknown)
       attr(tables_out[[nm]], "sasonr.sort_trust") <- isTRUE(m$sort_trust)
       attr(tables_out[[nm]], "sasonr.unordered") <- nm %in% s$unordered
+      descriptors_out[[nm]] <- descriptor_from_meta(m)
       out <- eng$changed[[nm]]$out %||% NULL
       if (!is.null(out)) {
         attr(tables_out[[nm]], "sql.work_out") <- out
       }
-      descriptors_out[[nm]] <- descriptor_from_meta(m)
     }
   }
   out <- new_sas_sql_result(
@@ -760,7 +810,7 @@ sas_sql_execute <- function(
     descriptors = descriptors_out,
     ods = eng$ods,
     events = sql_event_data(eng$sql_events),
-    into = eng$into,
+    into = sql_into_vector(eng$into),
     counts = eng$counts,
     status = eng$status,
     removed = eng$removed,

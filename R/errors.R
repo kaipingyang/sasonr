@@ -1058,7 +1058,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     err_set_macro(eng, syscc = 1012)
     # a table that does not exist: SQLOBS 0 and SQLRC 8
     if (isTRUE(e$sql_missing)) {
-      sql_set_status(eng, 0, 8)
+      sql_session_status(eng, 0, 8)
     }
     return(invisible())
   }

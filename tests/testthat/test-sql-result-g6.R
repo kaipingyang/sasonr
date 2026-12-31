@@ -109,5 +109,143 @@ test_that("a missing table is an error event with status missing_table", {
   expect_identical(res@counts, 0)
   expect_identical(nrow(res@events), 1L)
   expect_identical(res@events$level, "error")
+  expect_identical(res@events$id, "sql.error")
+  expect_true("sasonr_runtime_error" %in% res@events$args[[1]]$class)
   expect_match(res@events$text, "ERROR: File WORK.NOSUCH.DATA does not exist", fixed = TRUE)
+})
+
+test_that("a runtime ERROR is status runtime and carries its condition class", {
+  res <- g6_exec(
+    "proc sql noprint; create table v (a num, c char(4));
+     insert into v set a = 1, c = 'x' set a = 2, c = 5;
+     quit;",
+    list(a = data.frame(x = 1)),
+    options = list(step_notes = FALSE)
+  )
+  expect_identical(res@status, "runtime")
+  ev <- res@events[res@events$level == "error", , drop = FALSE]
+  expect_identical(nrow(ev), 1L)
+  expect_identical(ev$id, "sql.error")
+  expect_identical(ev$args[[1]]$class, "sasonr_syntax_error")
+  expect_identical(ev$args[[1]]$timing, "run")
+  expect_match(ev$text, "^ERROR: ")
+})
+
+test_that("a function NOTE of the pure execution is recorded", {
+  res <- g6_exec(
+    "proc sql noprint; create table t as select mdy(2, 30, 2024) as d from a; quit;",
+    list(a = data.frame(x = 1)),
+    options = list(notes = TRUE, step_notes = TRUE)
+  )
+  expect_true("sql.invalid_arg" %in% res@events$id)
+  expect_true(any(grepl("Invalid argument to function MDY", res@events$text, fixed = TRUE)))
+})
+
+test_that("DICTIONARY sees the tables made by the same segment", {
+  res <- g6_exec(
+    "proc sql noprint;
+       create table z as select x from a;
+       create table d as select memname from dictionary.tables where libname='WORK';
+     quit;",
+    list(a = data.frame(x = 1))
+  )
+  expect_setequal(trimws(res@tables$d$memname), c("A", "Z"))
+})
+
+test_that("unused input members are read lazily and views travel as ASTs", {
+  a <- tibble::tibble(x = 1)
+  b <- tibble::tibble(x = 2)
+  members <- sasonr:::sql_dict_members(list(a = a, b = b))
+  calls <- new.env(parent = emptyenv())
+  calls$count <- 0L
+  calls$last <- ""
+  lookup <- function(name) {
+    calls$count <- calls$count + 1L
+    calls$last <- name
+    switch(name, a = a, b = b, NULL)
+  }
+  attr(lookup, "members") <- members
+  res <- g6_exec(
+    "proc sql noprint; create table c as select x from a; quit;",
+    lookup
+  )
+  expect_identical(calls$count, 1L)
+  expect_identical(calls$last, "a")
+  expect_identical(res@tables$c$x, 1)
+
+  vprog <- parse_program(
+    "proc sql noprint; create view v as select x from a; quit;",
+    resolved = TRUE
+  )
+  view <- vprog$steps[[2]]$stmt$query
+  calls <- new.env(parent = emptyenv())
+  calls$count <- 0L
+  calls$last <- ""
+  lookup <- function(name) {
+    calls$count <- calls$count + 1L
+    calls$last <- name
+    switch(name, a = a, NULL)
+  }
+  attr(lookup, "members") <- members[1, , drop = FALSE]
+  attr(lookup, "views") <- list(v = view)
+  res <- g6_exec(
+    "proc sql noprint; create table c as select x from v; quit;",
+    lookup
+  )
+  expect_identical(calls$count, 1L)
+  expect_identical(calls$last, "a")
+  expect_identical(res@tables$c$x, 1)
+})
+
+test_that("INTO names are lower case and automatic names fail loud", {
+  res <- g6_exec(
+    "proc sql noprint; select x into :S1 - :S2 from a; quit;",
+    list(a = data.frame(x = c(1, 2)))
+  )
+  expect_true(all(c("s1", "s2", "sqlobs", "sqlrc") %in% names(res@into)))
+  expect_identical(unname(res@into[c("s1", "s2")]), c("1", "2"))
+  expect_error(
+    g6_exec(
+      "proc sql noprint; select x into :sysdate from a; quit;",
+      list(a = data.frame(x = 1))
+    ),
+    "automatic macro variable",
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("the state options keep only the PROC SQL options", {
+  res <- g6_exec(
+    "proc sql noprint; select * from a; quit;",
+    list(a = data.frame(x = 1)),
+    options = list(
+      yearcutoff = 1950L,
+      nosqlremerge = TRUE,
+      linesize = 100L,
+      state = list(mono_carry = TRUE)
+    )
+  )
+  expect_identical(res@state$options, list())
+  expect_true(res@state$mono_carry)
+})
+
+test_that("the validator checks the event types and the INTO names", {
+  expect_error(
+    new_sas_sql_result(
+      events = tibble::tibble(
+        stmt = 1,
+        line = 1L,
+        level = "note",
+        id = "sql.no_rows",
+        args = list(list()),
+        text = "NOTE: x"
+      )
+    ),
+    "integer"
+  )
+  expect_error(
+    new_sas_sql_result(into = stats::setNames(c("1", "2"), c("x", "x"))),
+    "unique"
+  )
+  expect_error(new_sas_sql_result(status = "unclassified"), "status")
 })

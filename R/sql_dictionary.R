@@ -142,6 +142,21 @@ sql_dict_members <- function(tables) {
       nobs = vapply(tables, nrow, 1L),
       memlabel = vapply(tables, function(df) attr(df, "label", exact = TRUE) %||% "", ""),
       typemem = vapply(tables, function(df) attr(df, "sasonr.typemem", exact = TRUE) %||% "", ""),
+      sort_trust = vapply(
+        tables,
+        function(df) isTRUE(attr(df, "sasonr.sort_trust", exact = TRUE)),
+        NA
+      ),
+      sortedby_unknown = vapply(
+        tables,
+        function(df) isTRUE(attr(df, "sasonr.sortedby_unknown", exact = TRUE)),
+        NA
+      ),
+      unordered = vapply(
+        tables,
+        function(df) isTRUE(attr(df, "sasonr.unordered", exact = TRUE)),
+        NA
+      ),
       descriptor = descs
     )
   } else {
@@ -156,6 +171,12 @@ sql_dict_members <- function(tables) {
       "the member metadata of `tables` must have libname, memname, memtype, nobs, memlabel, typemem and descriptor",
       class = "sasonr_internal_error"
     )
+  }
+  n <- nrow(members)
+  for (nm in c("sort_trust", "sortedby_unknown", "unordered")) {
+    if (!nm %in% names(members)) {
+      members[[nm]] <- rep(FALSE, n)
+    }
   }
   members
 }

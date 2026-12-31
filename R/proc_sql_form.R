@@ -360,7 +360,7 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   on.exit(tmp$close(), add = TRUE)
   eng_tmp <- new.env(parent = emptyenv())
   eng_tmp$s <- tmp
-  lookup <- sql_tables_lookup(eng_tmp)
+  lookup <- sql_tables_from_store(eng_tmp, load = FALSE)
   prog <- parse_program(sql_step_text(sql, opts), resolved = TRUE)
   types <- vapply(prog$steps, `[[`, "", "type")
   if (any(!types %in% c("sql_begin", "sql", "sql_end"))) {
@@ -408,96 +408,6 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
     last = res@last,
     state = res@state
   )
-}
-
-# Run the statements on the data frames `inputs` in a scratch session with
-# the settings; the result object of the step.  Any ERROR raises its
-# condition (the error handling of a procedure form).
-sql_form_run <- function(sql, inputs, opts, settings, call) {
-  tmp <- proc_form_import(inputs)
-  on.exit(tmp$close(), add = TRUE)
-  o <- tmp$options
-  o$linesize <- settings$linesize
-  o$pagesize <- settings$pagesize
-  o$center <- isTRUE(settings$center)
-  o$formdlim <- settings$formdlim
-  for (nm in names(settings$formats)) {
-    assign(nm, settings$formats[[nm]], envir = tmp$formats)
-  }
-  tmp$titles <- settings$titles
-  old_opt <- options(sasonr.on_error = "abort")
-  on.exit(options(old_opt), add = TRUE)
-  work0 <- mget(ls(tmp$work), envir = tmp$work)
-  meta0 <- tmp$meta
-  macro0 <- as.list(tmp$macro$globals)
-  ot <- sql_options_text(opts)
-  # the first line of `sql` is line 1 of the log messages
-  text <- paste0("proc sql", if (nzchar(ot)) " ", ot, "; ", sql, "\nquit;")
-  script_submit(tmp, text, 1L, sql = TRUE)
-  messages <- as.character(sas_log(tmp, echo = FALSE))
-  lst <- as.character(tmp$listing)
-  macro1 <- as.list(tmp$macro$globals)
-  set <- names(macro1)[
-    !vapply(
-      names(macro1),
-      function(nm) identical(macro0[[nm]], macro1[[nm]]),
-      NA
-    )
-  ]
-  set <- sort(setdiff(set, macro_auto_vars))
-  macros <- vapply(set, function(nm) as.character(macro1[[nm]]), "")
-  names(macros) <- set
-  # the tables made or changed by the statements
-  out <- list()
-  for (nm in work_members(tmp)) {
-    d <- get(nm, envir = tmp$work)
-    m <- tmp$meta[[nm]]
-    if (bits_identical(work0[[nm]], d) && identical(meta0[[nm]], m)) {
-      next
-    }
-    out[[nm]] <- list(data = d, meta = m)
-  }
-  # a view: the table it gives when the statements end
-  for (v in names(tmp$views)) {
-    k <- 1L
-    repeat {
-      tn <- paste0("sasonr_view", k)
-      if (!exists(tn, envir = tmp$work, inherits = FALSE) && !tn %in% names(tmp$views)) {
-        break
-      }
-      k <- k + 1L
-    }
-    tryCatch(
-      script_submit(
-        tmp,
-        paste0("proc sql noprint; create table ", tn, " as select * from ", v, "; quit;"),
-        1L,
-        sql = TRUE
-      ),
-      sasonr_unsupported = function(e) resignal(e),
-      sasonr_error = function(e) {
-        abort_unsupported(
-          paste0(
-            "view WORK.",
-            toupper(v),
-            " as a table of the result: it cannot be read when the statements end (",
-            conditionMessage(e),
-            ")"
-          ),
-          1L
-        )
-      }
-    )
-    out[[v]] <- list(data = get(tn, envir = tmp$work), meta = tmp$meta[[tn]])
-  }
-  validate_sasonr_proc_result(new_sasonr_proc_result(
-    out = out,
-    listing = lst,
-    lst = lst,
-    messages = messages,
-    call = call,
-    macros = macros
-  ))
 }
 
 # The step of sas_proc_step(s, sas_proc_sql(...)): the statements run in the

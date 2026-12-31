@@ -10,7 +10,7 @@
 # `last` `_LAST_` after the segment (or NULL); `state` what crosses a cut
 # (the PROC SQL options after RESET and the MONOTONIC carry flag).
 
-sas_sql_status <- c("ok", "syntax", "runtime", "missing_table", "unclassified")
+sas_sql_status <- c("ok", "syntax", "runtime", "missing_table")
 
 sas_sql_event_levels <- c("note", "warning", "error", "echo")
 
@@ -76,17 +76,24 @@ sas_sql_result <- S7::new_class(
     if (!is.character(ev$text) || anyNA(ev$text)) {
       return(bad("`events$text` must be character"))
     }
+    if (!is.integer(ev$stmt) || !is.integer(ev$line)) {
+      return(bad("`events$stmt` and `events$line` must be integer"))
+    }
     if (
       !is.character(self@into) ||
-        (length(self@into) && (is.null(names(self@into)) || anyNA(names(self@into))))
+        (length(self@into) &&
+          (is.null(names(self@into)) ||
+            anyNA(names(self@into)) ||
+            any(!nzchar(names(self@into))) ||
+            anyDuplicated(names(self@into))))
     ) {
-      return(bad("`into` must be a named character vector"))
+      return(bad("`into` must be a named character vector with non-empty unique names"))
     }
     if (!is.numeric(self@counts)) {
       return(bad("`counts` must be numeric"))
     }
     if (!rlang::is_string(self@status) || !self@status %in% sas_sql_status) {
-      return(bad("`status` must be ok, syntax, runtime, missing_table or unclassified"))
+      return(bad("`status` must be ok, syntax, runtime or missing_table"))
     }
     if (!is.character(self@removed) || anyNA(self@removed)) {
       return(bad("`removed` must be character"))
@@ -238,6 +245,10 @@ sql_message_table <- list(
   sql.invalid_missing_args = list(
     level = "note",
     template = "NOTE: Invalid (or missing) arguments to the <fn> function have caused the function to return a missing value."
+  ),
+  sql.error = list(
+    level = "error",
+    template = "<text>"
   )
 )
 
@@ -274,6 +285,30 @@ sql_message_text <- function(id, args = list()) {
   lines
 }
 
+# Record one SQL message as an event in the current segment result.  NOTES
+# obey NOTES and the step NOTEs switch; warnings and errors are recorded
+# always.  The text comes from the SQL message table.
+sql_event_msg <- function(eng, id, ...) {
+  m <- sql_message_table[[id]]
+  if (is.null(m)) {
+    rlang::abort(
+      paste0("SQL message `", id, "` is not in the SQL message table."),
+      .internal = TRUE
+    )
+  }
+  args <- list(...)
+  if (isTRUE(eng$notes) && isTRUE(eng$step_notes) || !identical(m$level, "note")) {
+    sql_event_add(
+      eng,
+      id,
+      m$level,
+      args,
+      text = paste(sql_message_text(id, args), collapse = "\n")
+    )
+  }
+  invisible()
+}
+
 sql_event_add <- function(eng, id, level, args = list(), text = NULL, line = NULL, stmt = NULL) {
   if (is.null(text)) {
     text <- if (identical(id, "echo")) "" else paste(sql_message_text(id, args), collapse = "\n")
@@ -298,6 +333,19 @@ sql_event_data <- function(events) {
     id = vapply(events, function(e) e$id, ""),
     args = lapply(events, function(e) e$args),
     text = vapply(events, function(e) e$text, "")
+  )
+}
+
+# The INTO and automatic values collected during one call (an environment
+# keyed by variable name; no per-value vector growth).
+sql_into_vector <- function(x) {
+  if (!length(x)) {
+    return(stats::setNames(character(), character()))
+  }
+  nms <- sort(ls(x, all.names = TRUE), method = "radix")
+  stats::setNames(
+    vapply(nms, function(nm) as.character(get(nm, envir = x, inherits = FALSE)), ""),
+    nms
   )
 }
 

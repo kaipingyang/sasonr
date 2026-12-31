@@ -38,6 +38,32 @@ sql_adapter_undo <- function(eng, res) {
   )
 }
 
+# The tables lookup of a session segment: the session store bound as the
+# execution store for the lookup helper (the helper is also used by the pure
+# execution's local store).
+sql_session_tables <- function(eng) {
+  old_s <- eng$s
+  eng$s <- eng$session
+  on.exit(
+    {
+      if (is.null(old_s)) eng$s <- NULL else eng$s <- old_s
+    },
+    add = TRUE
+  )
+  sql_tables_from_store(eng, include_views = FALSE, load = FALSE)
+}
+
+# SQLOBS and SQLRC of the session after an ERROR of a program's SQL statement
+# (the error handling of the session engine; the execution part records the
+# values of a direct result instead).
+sql_session_status <- function(eng, sqlobs, sqlrc = 0) {
+  s <- eng$session
+  assign("sqlobs", as.character(sqlobs), envir = s$macro$globals)
+  assign("sqlrc", as.character(sqlrc), envir = s$macro$globals)
+  s$macro$auto_unknown$sqlrc <- NULL
+  invisible()
+}
+
 sql_adapter_restore <- function(eng, undo) {
   s <- eng$session
   for (nm in names(undo$data)) {
@@ -225,7 +251,7 @@ sql_adapter_step <- function(eng, st) {
   if (!is.null(tm)) {
     timing_mark(tm, "read")
   }
-  tables <- sql_tables_lookup(eng)
+  tables <- sql_session_tables(eng)
   opts <- eng$sql_opts %||% list()
   opts$notes <- isTRUE(s$options$notes)
   opts$step_notes <- isTRUE(eng$step_notes)

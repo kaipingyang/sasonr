@@ -259,53 +259,6 @@ log_catalog <- list(
       "The result of the operations have been set to a missing value."
     ),
     wrap = "linesize"
-  ),
-  # PROC SQL
-  sql.noexec = log_msg(
-    "note",
-    "NOTE: PROC SQL set option NOEXEC and will continue to check the syntax of statements."
-  ),
-  sql.not_executed = log_msg("note", "NOTE: Statement not executed due to NOEXEC option."),
-  sql.view_defined = log_msg("note", "NOTE: SQL view WORK.<name> has been defined."),
-  sql.table_created = log_msg(
-    "note",
-    "NOTE: Table WORK.<name> created, with <nrow> rows and <ncol> columns."
-  ),
-  sql.order_not_selected = log_msg(
-    "note",
-    "NOTE: The query as specified involves ordering by an item that doesn't appear in its SELECT clause."
-  ),
-  sql.view_dropped = log_msg("note", "NOTE: View WORK.<name> has been dropped."),
-  sql.table_dropped = log_msg("note", "NOTE: Table WORK.<name> has been dropped."),
-  sql.no_file = log_msg("warning", "WARNING: File WORK.<name>.DATA does not exist."),
-  sql.outobs = log_msg("warning", "WARNING: Statement terminated early due to OUTOBS=<n> option."),
-  sql.no_rows = log_msg("note", "NOTE: No rows were selected."),
-  sql.var_exists = log_msg("warning", "WARNING: Variable <name> already exists on file WORK."),
-  sql.row_inserted = log_msg("note", "NOTE: <n> row was inserted into WORK.<name>."),
-  sql.rows_inserted = log_msg("note", "NOTE: <n> rows were inserted into WORK.<name>."),
-  sql.row_updated = log_msg("note", "NOTE: <n> row was updated in WORK.<name>."),
-  sql.rows_updated = log_msg("note", "NOTE: <n> rows were updated in WORK.<name>."),
-  sql.row_deleted = log_msg("note", "NOTE: <n> row was deleted from WORK.<name>."),
-  sql.rows_deleted = log_msg("note", "NOTE: <n> rows were deleted from WORK.<name>."),
-  sql.table_modified = log_msg(
-    "note",
-    "NOTE: Table WORK.<name> has been modified, with <ncol> columns."
-  ),
-  sql.remerge = log_msg(
-    "note",
-    "NOTE: The query requires remerging summary statistics back with the original data."
-  ),
-  sql.null_columns = log_msg(
-    "warning",
-    "WARNING: A table has been extended with null columns to perform the <op> set operation."
-  ),
-  sql.invalid_arg = log_msg(
-    "note",
-    "NOTE: Invalid argument to function <fn>. Missing values may be generated."
-  ),
-  sql.invalid_missing_args = log_msg(
-    "note",
-    "NOTE: Invalid (or missing) arguments to the <fn> function have caused the function to return a missing value."
   )
 )
 

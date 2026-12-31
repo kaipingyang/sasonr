@@ -1,57 +1,27 @@
 # PROC SQL statements and their integration with the engine (WORK, metadata,
 # log, listing, macro variables).
 
-# A catalogued message of PROC SQL (log_catalog.R): a NOTE is written under
-# NOTES, a WARNING always (NONOTES does not suppress warning messages).
-sql_msg <- function(eng, id, ...) {
-  if (isTRUE(eng$pure)) {
-    notes <- isTRUE(eng$notes) && isTRUE(eng$step_notes)
-    m <- sql_message_table[[id]]
-    if (is.null(m)) {
-      rlang::abort(
-        paste0("SQL message `", id, "` is not in the SQL message table."),
-        .internal = TRUE
-      )
-    }
-    if (notes || !identical(m$level, "note")) {
-      sql_event_add(
-        eng,
-        id,
-        m$level,
-        list(...),
-        text = paste(sql_message_text(id, list(...)), collapse = "\n")
-      )
-    }
-    return(invisible())
-  }
-  notes <- rt_notes_on() && isTRUE(eng$step_notes)
-  if (notes || !identical(log_entry(id)$kind, "note")) {
-    log_emit(eng, id = id, ...)
-  }
-  invisible()
-}
-
 # "1 row was" / "2 rows were": the id of the singular or plural message.
 sql_rows_id <- function(id, n) paste0("sql.", if (n == 1) "row" else "rows", "_", id)
 
-sql_set_mvar <- function(eng, name, value) {
-  if (isTRUE(eng$pure)) {
-    eng$into[[name]] <- value
-    return(invisible())
+sql_result_into <- function(eng, name, value) {
+  name <- tolower(name)
+  if (!mv_valid_name(name)) {
+    abort_syntax(
+      paste0("Invalid symbolic variable name ", toupper(name)),
+      eng$sql_line %||% 1L
+    )
   }
-  mv_let(eng$s$macro, name, value, how = "INTO")
+  mac_auto_write(list(line = eng$sql_line %||% 1L), name, "INTO")
+  eng$into[[name]] <- value
+  invisible()
 }
 
-sql_set_status <- function(eng, sqlobs, sqlrc = 0) {
-  if (isTRUE(eng$pure)) {
-    eng$into[["sqlobs"]] <- as.character(sqlobs)
-    eng$into[["sqlrc"]] <- as.character(sqlrc)
-    eng$counts[[eng$stmt_no]] <- as.numeric(sqlobs)
-    return(invisible())
-  }
-  assign("sqlobs", as.character(sqlobs), envir = eng$s$macro$globals)
-  assign("sqlrc", as.character(sqlrc), envir = eng$s$macro$globals)
-  eng$s$macro$auto_unknown$sqlrc <- NULL
+sql_result_status <- function(eng, sqlobs, sqlrc = 0) {
+  eng$into[["sqlobs"]] <- as.character(sqlobs)
+  eng$into[["sqlrc"]] <- as.character(sqlrc)
+  eng$counts[[eng$stmt_no]] <- as.numeric(sqlobs)
+  invisible()
 }
 
 # MONOTONIC() is taken only in these forms, checked before a statement runs:
@@ -219,10 +189,10 @@ sql_tree_scan <- function(x) {
 # Table lookup for SQL execution and DICTIONARY: the WORK members, the
 # permanent-library members loaded into WORK under their LIB.MEMBER keys and
 # the SQL views, with their descriptors.
-sql_tables_lookup <- function(eng) {
+sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
   s <- eng$s
   data_nms <- sort(ls(s$work, sorted = FALSE), method = "shell")
-  view_nms <- names(s$views)
+  view_nms <- if (include_views) names(s$views) else character()
   nms <- unique(c(data_nms, view_nms))
   nms <- nms[order(toupper(nms), method = "radix")]
   n <- length(nms)
@@ -232,6 +202,9 @@ sql_tables_lookup <- function(eng) {
   nobs <- numeric(n)
   memlabel <- character(n)
   typemem <- character(n)
+  sort_trust <- logical(n)
+  sortedby_unknown <- logical(n)
+  unordered <- logical(n)
   descs <- vector("list", n)
   for (i in seq_len(n)) {
     nm <- nms[i]
@@ -253,8 +226,14 @@ sql_tables_lookup <- function(eng) {
       }
       m <- s$meta[[nm]]
       memtype[i] <- "DATA"
-      d <- get0(nm, envir = s$work, inherits = FALSE)
-      nobs[i] <- nrow(d)
+      nobs[i] <- if (load) {
+        nrow(get0(nm, envir = s$work, inherits = FALSE))
+      } else {
+        NA_real_
+      }
+      sort_trust[i] <- isTRUE(m$sort_trust)
+      sortedby_unknown[i] <- isTRUE(m$sortedby_unknown)
+      unordered[i] <- nm %in% s$unordered
     }
     descs[[i]] <- sql_dict_descriptor(m, libname[i], memname[i])
     memlabel[i] <- m$memlabel %||% ""
@@ -267,6 +246,9 @@ sql_tables_lookup <- function(eng) {
     nobs = nobs,
     memlabel = memlabel,
     typemem = typemem,
+    sort_trust = sort_trust,
+    sortedby_unknown = sortedby_unknown,
+    unordered = unordered,
     descriptor = descs
   )
   f <- function(name) {
@@ -277,62 +259,28 @@ sql_tables_lookup <- function(eng) {
       return(sql_rel_to_table(eng, res, NA_integer_)$data)
     }
     d <- get0(nm, envir = s$work, inherits = FALSE)
-    m <- s$meta[[nm]]
-    if (!is.null(d) && !is.null(m)) {
-      attr(d, "sasonr.sort_trust") <- isTRUE(m$sort_trust)
-      attr(d, "sasonr.sortedby_unknown") <- isTRUE(m$sortedby_unknown)
-      if (!is.null(m$memlabel) && nzchar(m$memlabel)) {
-        attr(d, "label") <- m$memlabel
-      }
-      if (!is.null(m$typemem) && nzchar(m$typemem)) attr(d, "sasonr.typemem") <- m$typemem
-    }
     d
   }
   attr(f, "members") <- members
+  attr(f, "views") <- s$views
   f
 }
 
 # Execute one SQL statement.
 engine_sql <- function(eng, st) {
-  pure <- isTRUE(eng$pure)
-  if (!pure) {
-    rt <- rt_diag()
-    rt_reset()
-    on.exit({
-      # PROC SQL writes no "Missing values were generated" NOTE (log_close_order)
-      log_step_close(eng, "sql", notes = rt_notes_on() && isTRUE(eng$step_notes))
-    })
-    # the members of permanent libraries the statement reads (library.R)
-    if (identical(st$kind, "create_view") && length(lib_step_refs(st$query))) {
-      abort_unsupported("a PROC SQL view of a member of a permanent library", st$line)
-    }
-    lib_prepare(eng, st)
-    tm <- eng$timing
-    if (!is.null(tm)) {
-      timing_mark(tm, "read")
-    }
-  }
   sql_mono_gate(eng, st)
-  eng$tables_lookup <- if (pure) {
-    function() eng$tables
-  } else {
-    function() sql_tables_lookup(eng)
-  }
+  eng$tables_lookup <- function() sql_tables_from_store(eng)
   switch(
     st$kind,
     select = sql_stmt_select(eng, st),
     create_table = sql_stmt_create(eng, st),
     create_view = {
       eng$s$views[[st$table]] <- st$query
-      if (pure) {
-        eng$views[[st$table]] <- st$query
-        eng$last <- list(name = st$table, view = TRUE)
-        eng$removed <- setdiff(eng$removed, st$table)
-        eng$changed[[st$table]] <- NULL
-      } else {
-        session_set_last(eng$s, st$table, view = TRUE)
-      }
-      sql_msg(eng, "sql.view_defined", name = toupper(st$table))
+      eng$views[[st$table]] <- st$query
+      eng$last <- list(name = st$table, view = TRUE)
+      eng$removed <- setdiff(eng$removed, st$table)
+      eng$changed[[st$table]] <- NULL
+      sql_event_msg(eng, "sql.view_defined", name = toupper(st$table))
     },
     create_like = {
       src <- get0(st$source, envir = eng$s$work, inherits = FALSE)
@@ -345,7 +293,7 @@ engine_sql <- function(eng, st) {
         src[0, , drop = FALSE],
         eng$s$meta[[st$source]] %||% descriptor_from_df(src)
       )
-      sql_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
+      sql_event_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
     create_cols = sql_stmt_create_cols(eng, st),
     insert_values = ,
@@ -357,25 +305,21 @@ engine_sql <- function(eng, st) {
       for (t in st$tables) {
         if (st$what == "view") {
           eng$s$views[[t]] <- NULL
-          if (pure) {
-            eng$views[[t]] <- NULL
-            eng$removed <- union(eng$removed, t)
-          }
-          sql_msg(eng, "sql.view_dropped", name = toupper(t))
+          eng$views[[t]] <- NULL
+          eng$removed <- union(eng$removed, t)
+          sql_event_msg(eng, "sql.view_dropped", name = toupper(t))
           next
         }
         if (!exists(t, envir = eng$s$work, inherits = FALSE)) {
-          sql_msg(eng, "sql.no_file", name = toupper(t))
+          sql_event_msg(eng, "sql.no_file", name = toupper(t))
           next
         }
         rm(list = t, envir = eng$s$work)
         sql_duck_forget(eng$s, t)
         eng$s$meta[[t]] <- NULL
-        if (pure) {
-          eng$changed[[t]] <- NULL
-          eng$removed <- union(eng$removed, t)
-        }
-        sql_msg(eng, "sql.table_dropped", name = toupper(t))
+        eng$changed[[t]] <- NULL
+        eng$removed <- union(eng$removed, t)
+        sql_event_msg(eng, "sql.table_dropped", name = toupper(t))
       }
     },
     alter = sql_stmt_alter(eng, st),
@@ -399,16 +343,6 @@ engine_sql <- function(eng, st) {
     },
     abort_unsupported(paste0("PROC SQL ", toupper(st$kind)), st$line)
   )
-  if (!pure) {
-    if (!is.null(tm)) {
-      timing_mark(tm, "execute")
-    }
-    # the members of permanent libraries the statement wrote
-    lib_flush(eng)
-    if (!is.null(tm)) {
-      timing_mark(tm, "write")
-    }
-  }
   invisible()
 }
 
@@ -416,7 +350,7 @@ sql_outobs <- function(eng, res) {
   n <- eng$sql_opts$outobs
   if (!is.null(n) && nrow(res$data) > n) {
     res$data <- vctrs::vec_slice(res$data, seq_len(n))
-    sql_msg(eng, "sql.outobs", n = as.integer(n))
+    sql_event_msg(eng, "sql.outobs", n = as.integer(n))
   }
   res
 }
@@ -453,46 +387,27 @@ sql_stmt_select <- function(eng, st) {
   n <- nrow(res$data)
   into <- if (q$node == "select") q$into else NULL
   if (n == 0) {
-    sql_msg(eng, "sql.no_rows")
+    sql_event_msg(eng, "sql.no_rows")
   }
   if (!is.null(into)) {
     sql_into(eng, res, into, st$line)
   }
   if (!isTRUE(eng$sql_opts$noprint) && n > 0) {
-    if (isTRUE(eng$pure)) {
-      env_append(
-        eng,
-        "ods",
-        sql_ods_table(
-          res$data,
-          sql_result_descriptor(res$cols),
-          options = list(
-            number = isTRUE(eng$sql_opts$number),
-            linesize = eng$s$options$linesize %||% 132L,
-            line = st$line
-          )
+    env_append(
+      eng,
+      "ods",
+      sql_ods_table(
+        res$data,
+        sql_result_descriptor(res$cols),
+        options = list(
+          number = isTRUE(eng$sql_opts$number),
+          linesize = eng$s$options$linesize %||% 132L,
+          line = st$line
         )
       )
-    } else {
-      engine_add_listing(
-        eng,
-        sas_sql_listing(
-          res,
-          eng$s$titles,
-          number = isTRUE(eng$sql_opts$number),
-          options = list(linesize = eng$s$options$linesize %||% 132L)
-        ),
-        st$line,
-        proc = "sql"
-      )
-    }
+    )
   }
-  if (!isTRUE(eng$sql_opts$noprint)) {
-    if (!isTRUE(eng$pure)) {
-      sql_html_output(eng, if (n > 0) res, st$line)
-    }
-  }
-  sql_set_status(eng, n)
+  sql_result_status(eng, n)
 }
 
 # Text of a value for INTO: the column format, or BEST8. for numbers.
@@ -524,7 +439,7 @@ sql_into <- function(eng, res, into, line) {
       m <- min(length(names), n)
       for (j in seq_len(m)) {
         v <- vals[j]
-        sql_set_mvar(eng, names[j], if (isTRUE(tg$notrim)) v else trimws(v))
+        sql_result_into(eng, names[j], if (isTRUE(tg$notrim)) v else trimws(v))
       }
       next
     }
@@ -533,14 +448,14 @@ sql_into <- function(eng, res, into, line) {
     }
     if (!is.null(tg$sep)) {
       vv <- if (isTRUE(tg$notrim)) vals else trimws(vals)
-      sql_set_mvar(eng, tg$name, paste(vv, collapse = tg$sep))
+      sql_result_into(eng, tg$name, paste(vv, collapse = tg$sep))
       next
     }
     v <- vals[1]
     if (isTRUE(tg$trimmed)) {
       v <- trimws(v)
     }
-    sql_set_mvar(eng, tg$name, v)
+    sql_result_into(eng, tg$name, v)
   }
 }
 
@@ -548,7 +463,7 @@ sql_into <- function(eng, res, into, line) {
 sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
   tn <- sql_table_names(res$cols)
   for (k in which(!tn$keep)) {
-    if (warn_dups) sql_msg(eng, "sql.var_exists", name = tn$all[[k]]$disp)
+    if (warn_dups) sql_event_msg(eng, "sql.var_exists", name = tn$all[[k]]$disp)
   }
   keep <- tn$keep
   cols <- tn$cols
@@ -635,16 +550,10 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
   sql_duck_forget(eng$s, name)
   eng$s$meta[[name]] <- meta
   if (last) {
-    if (isTRUE(eng$pure)) {
-      eng$last <- list(name = name, view = FALSE)
-    } else {
-      session_set_last(eng$s, name)
-    }
+    eng$last <- list(name = name, view = FALSE)
   }
-  if (isTRUE(eng$pure)) {
-    eng$changed[[name]] <- list(data = df, meta = meta)
-    eng$removed <- setdiff(eng$removed, name)
-  }
+  eng$changed[[name]] <- list(out = NULL)
+  eng$removed <- setdiff(eng$removed, name)
   eng$s$unordered <- if (ordered) {
     setdiff(eng$s$unordered, name)
   } else {
@@ -674,15 +583,10 @@ sql_stmt_create <- function(eng, st) {
   }
   descriptor_assert(planned, tb$data, tb$meta, st$table, st$line)
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
-  if (isTRUE(eng$pure) && !is.null(tb$out)) {
+  if (!is.null(tb$out)) {
     eng$changed[[st$table]]$out <- tb$out
   }
-  # (the values fetched without trailing blanks: the result form and a later
-  # registration of the member take them instead of trimming again)
-  if (!is.null(tb$out) && !isTRUE(eng$pure)) {
-    work_out_set(eng$s, st$table, get(st$table, envir = eng$s$work), tb$out)
-  }
-  sql_msg(
+  sql_event_msg(
     eng,
     "sql.table_created",
     name = toupper(st$table),
@@ -691,14 +595,10 @@ sql_stmt_create <- function(eng, st) {
   )
   # a blank line of the echo follows the NOTE of a CREATE TABLE ... AS query
   # (not that of CREATE TABLE with column definitions or LIKE)
-  if (isTRUE(eng$pure)) {
-    if (isTRUE(eng$notes) && isTRUE(eng$step_notes)) {
-      sql_event_add(eng, "echo", "echo", text = "")
-    }
-  } else if (rt_notes_on() && isTRUE(eng$step_notes)) {
-    log_emit(eng, "echo", text = "")
+  if (isTRUE(eng$notes) && isTRUE(eng$step_notes)) {
+    sql_event_add(eng, "echo", "echo", text = "")
   }
-  sql_set_status(eng, nrow(tb$data))
+  sql_result_status(eng, nrow(tb$data))
 }
 
 # The sort information CREATE TABLE records (PROC CONTENTS "Sort
@@ -797,8 +697,14 @@ sql_stmt_create_cols <- function(eng, st) {
     if (!is.null(c$label)) meta$labels[[nm]] <- c$label
   }
   sql_store(eng, st$table, tibble::as_tibble(d), meta)
-  sql_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = length(st$cols))
-  sql_set_status(eng, 0)
+  sql_event_msg(
+    eng,
+    "sql.table_created",
+    name = toupper(st$table),
+    nrow = 0L,
+    ncol = length(st$cols)
+  )
+  sql_result_status(eng, 0)
 }
 
 sql_target <- function(eng, name, line) {
@@ -860,6 +766,14 @@ sql_values_type_msg <- function(k, ri) {
 # column by UPDATE.  The ERROR as a condition (raised by the caller), or NULL
 # when the statement is only "not executed".
 sql_noexec_check <- function(eng, st) {
+  old_s <- eng$s
+  eng$s <- eng$session %||% eng$s
+  on.exit(
+    {
+      if (is.null(old_s)) eng$s <- NULL else eng$s <- old_s
+    },
+    add = TRUE
+  )
   exists_tbl <- function(nm) {
     exists(nm, envir = eng$s$work, inherits = FALSE) ||
       !is.null(eng$s$views[[nm]])
@@ -1130,8 +1044,8 @@ sql_stmt_insert <- function(eng, st) {
     ordered = !st$table %in% eng$s$unordered && (st$kind != "insert_query" || known),
     last = FALSE
   )
-  sql_msg(eng, sql_rows_id("inserted", nrows), n = nrows, name = toupper(st$table))
-  sql_set_status(eng, nrows)
+  sql_event_msg(eng, sql_rows_id("inserted", nrows), n = nrows, name = toupper(st$table))
+  sql_result_status(eng, nrows)
 }
 
 sql_stmt_update <- function(eng, st) {
@@ -1161,8 +1075,8 @@ sql_stmt_update <- function(eng, st) {
     }
   }
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$s$unordered, last = FALSE)
-  sql_msg(eng, sql_rows_id("updated", length(idx)), n = length(idx), name = toupper(st$table))
-  sql_set_status(eng, length(idx))
+  sql_event_msg(eng, sql_rows_id("updated", length(idx)), n = length(idx), name = toupper(st$table))
+  sql_result_status(eng, length(idx))
 }
 
 sql_stmt_delete <- function(eng, st) {
@@ -1173,8 +1087,8 @@ sql_stmt_delete <- function(eng, st) {
   d <- tg$data[!hit, , drop = FALSE]
   k <- sum(hit)
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$s$unordered, last = FALSE)
-  sql_msg(eng, sql_rows_id("deleted", k), n = k, name = toupper(st$table))
-  sql_set_status(eng, k)
+  sql_event_msg(eng, sql_rows_id("deleted", k), n = k, name = toupper(st$table))
+  sql_result_status(eng, k)
 }
 
 sql_stmt_alter <- function(eng, st) {
@@ -1244,7 +1158,7 @@ sql_stmt_alter <- function(eng, st) {
     }
   }
   sql_store(eng, st$table, d, m, ordered = !st$table %in% eng$s$unordered)
-  sql_msg(eng, "sql.table_modified", name = toupper(st$table), ncol = ncol(d))
+  sql_event_msg(eng, "sql.table_modified", name = toupper(st$table), ncol = ncol(d))
 }
 
 # The length of a result column: one integer, set for every column (a missing
