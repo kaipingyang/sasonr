@@ -36,8 +36,10 @@ expect_rerun_same <- function(r, used) {
 }
 
 test_that("a SET step re-runs only its rows with a data error", {
+  # 1000 rows (the errors at rows 777, 778 and 900 to 902; fewer rows leave
+  # too small a search budget, max(32, rows / 16) runs, for these errors)
   code <- "data a;
-  do i = 1 to 2000;
+  do i = 1 to 1000;
     x = (i not in (777, 778)) * mod(i, 97) + (mod(i, 97) = 0);
     y = 1 + 8 * (900 <= i <= 902);
     s = put(i, z5.);

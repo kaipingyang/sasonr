@@ -231,6 +231,15 @@ test_that("deeply nested IF, DO and SELECT blocks translate and run", {
 })
 
 test_that("nesting deeper than the walks support fails loud", {
+  # a prefix minus 300 times: the generated calls nest 300 deep, past the
+  # parser limit of the generated expression (the same error as 2000 deep,
+  # which the performance tier keeps)
+  code <- deep_code("data a;", "  x = 1;", paste0("  nn = ", strrep("- ", 300L), "x;"), "run;")
+  expect_error(sas_run(code), "nesting deeper", class = "sasonr_unsupported")
+})
+
+test_that("nesting 2000 deep fails loud", {
+  skip_if_not_perf()
   # a prefix minus 2000 times: the generated calls nest 2000 deep
   code <- deep_code("data a;", "  x = 1;", paste0("  nn = ", strrep("- ", 2000L), "x;"), "run;")
   # (translation now walks such chains without recursion; running the
