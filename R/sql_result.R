@@ -14,6 +14,8 @@ sas_sql_status <- c("ok", "syntax", "runtime", "missing_table", "unclassified")
 
 sas_sql_event_levels <- c("note", "warning", "error", "echo")
 
+sql_option_names <- function() unique(c(names(proc_option_types$sql), "noremerge"))
+
 sas_sql_result <- S7::new_class(
   "sas_sql_result",
   package = "sasonr",
@@ -91,6 +93,12 @@ sas_sql_result <- S7::new_class(
     }
     if (!is.numeric(self@counts)) {
       return(bad("`counts` must be numeric"))
+    }
+    if (
+      length(self@events$stmt) &&
+        max(self@events$stmt, na.rm = TRUE) > length(self@counts)
+    ) {
+      return(bad("`counts` must have an entry for every statement of `events`"))
     }
     if (!rlang::is_string(self@status) || !self@status %in% sas_sql_status) {
       return(bad("`status` must be ok, syntax, runtime, missing_table or unclassified"))
@@ -365,17 +373,4 @@ sql_result_descriptor <- function(cols) {
     labels = lapply(cols, function(c) c$label %||% NULL),
     sortedby = NULL
   )
-}
-
-# The ERROR line of a SQL statement condition, as the core log renders it.
-sql_error_text <- function(e) {
-  msg <- conditionMessage(e)
-  msg <- sub("^(Syntax error|Runtime error): ", "", msg)
-  msg <- sub(" \\(SAS line [0-9]+\\)$", "", msg)
-  code <- regmatches(msg, regexpr("\\(ERROR [0-9]+-[0-9]+\\)$", msg))
-  if (length(code) == 1L) {
-    msg <- trimws(sub("\\(ERROR [0-9]+-[0-9]+\\)$", "", msg))
-    return(paste0("ERROR ", gsub("[^0-9-]", "", code), ": ", msg))
-  }
-  paste0("ERROR: ", msg)
 }

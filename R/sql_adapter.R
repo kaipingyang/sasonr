@@ -12,9 +12,17 @@ sql_adapter_undo <- function(eng, res) {
     function(nm) get0(nm, envir = s$work, inherits = FALSE)
   )
   macro_names <- unique(c(tolower(names(res@into)), "syslast", "sysdsn"))
+  auto_names <- c("sqlobs", "sqlrc", "syslast", "sysdsn")
   macro <- lapply(
     stats::setNames(macro_names, macro_names),
-    function(nm) get0(nm, envir = s$macro$globals, inherits = FALSE)
+    function(nm) {
+      env <- if (nm %in% auto_names) {
+        s$macro$globals
+      } else {
+        mv_find(s$macro, nm) %||% mv_current(s$macro)
+      }
+      list(env = env, value = get0(nm, envir = env, inherits = FALSE))
+    }
   )
   auto_unknown <- lapply(
     stats::setNames(macro_names, macro_names),
@@ -50,15 +58,7 @@ sql_adapter_undo <- function(eng, res) {
 # execution store for the lookup helper (the helper is also used by the pure
 # execution's local store).
 sql_session_tables <- function(eng) {
-  old_s <- eng$s
-  eng$s <- eng$session
-  on.exit(
-    {
-      if (is.null(old_s)) eng$s <- NULL else eng$s <- old_s
-    },
-    add = TRUE
-  )
-  sql_tables_from_store(eng, include_views = FALSE, load = FALSE)
+  sql_tables_from_store(eng$session, include_views = FALSE, load = FALSE)
 }
 
 # SQLOBS and SQLRC of the session after an ERROR of a program's SQL statement
@@ -104,13 +104,15 @@ sql_adapter_restore <- function(eng, undo) {
   s$work_out$.queue <- undo$work_out_queue
   s$work_out$.pos <- undo$work_out_pos
   for (nm in names(undo$macro)) {
-    v <- undo$macro[[nm]]
+    m <- undo$macro[[nm]]
+    v <- m$value
+    env <- m$env
     if (is.null(v)) {
-      if (exists(nm, envir = s$macro$globals, inherits = FALSE)) {
-        rm(list = nm, envir = s$macro$globals)
+      if (exists(nm, envir = env, inherits = FALSE)) {
+        rm(list = nm, envir = env)
       }
     } else {
-      assign(nm, v, envir = s$macro$globals)
+      assign(nm, v, envir = env)
     }
     a <- undo$auto_unknown[[nm]]
     if (is.null(a)) {
@@ -136,6 +138,12 @@ sql_adapter_apply <- function(eng, res, st) {
   ok <- FALSE
   tryCatch(
     {
+      tbl_nms <- names(res@tables)
+      tbl_unordered <- vapply(
+        tbl_nms,
+        function(nm) isTRUE(attr(res@tables[[nm]], "sasonr.unordered", exact = TRUE)),
+        NA
+      )
       for (nm in names(res@tables)) {
         d <- res@tables[[nm]]
         if (!inherits(d, "tbl_df")) {
@@ -164,11 +172,6 @@ sql_adapter_apply <- function(eng, res, st) {
           m$typemem <- tp
         }
         s$meta[[nm]] <- m
-        if (isTRUE(attr(d, "sasonr.unordered", exact = TRUE))) {
-          s$unordered <- union(s$unordered, nm)
-        } else {
-          s$unordered <- setdiff(s$unordered, nm)
-        }
         out <- attr(d, "sql.work_out", exact = TRUE)
         attr(d, "label") <- NULL
         attr(d, "sasonr.typemem") <- NULL
@@ -180,6 +183,10 @@ sql_adapter_apply <- function(eng, res, st) {
         sql_duck_forget(s, nm)
         work_out_set(s, nm, d, out)
       }
+      s$unordered <- union(
+        setdiff(s$unordered, tbl_nms[!tbl_unordered]),
+        tbl_nms[tbl_unordered]
+      )
       for (nm in names(res@views)) {
         s$views[[nm]] <- res@views[[nm]]
       }
@@ -189,7 +196,6 @@ sql_adapter_apply <- function(eng, res, st) {
         }
         s$meta[[nm]] <- NULL
         s$views[[nm]] <- NULL
-        s$unordered <- setdiff(s$unordered, nm)
         sql_duck_forget(s, nm)
         work_out_set(s, nm, NULL, list())
         if (
@@ -199,6 +205,7 @@ sql_adapter_apply <- function(eng, res, st) {
           rm(list = nm, envir = s$sql$member_meta)
         }
       }
+      s$unordered <- setdiff(s$unordered, res@removed)
       if (st$kind %in% c("create_table", "create_like", "create_cols")) {
         s$unordered <- setdiff(s$unordered, names(res@tables))
       }
@@ -218,34 +225,36 @@ sql_adapter_apply <- function(eng, res, st) {
           s$macro$auto_unknown$sqlrc <- NULL
         }
       }
-      for (k in seq_len(nrow(res@events))) {
-        e <- res@events[k, , drop = FALSE]
-        if (identical(e$id, "sql.approx")) {
-          f <- e$args[[1L]]$feature
+      ev <- res@events
+      if (nrow(ev)) {
+        for (k in which(ev$id == "sql.approx")) {
+          f <- ev$args[[k]]$feature
           if (is.character(f) && length(f) == 1L && nzchar(f)) {
             log_approx_add(s$rt, f)
           }
         }
       }
       # events after the state, still before the step's own close
-      ev <- res@events
       if (nrow(ev)) {
         for (k in seq_len(nrow(ev))) {
-          e <- ev[k, , drop = FALSE]
-          if (identical(e$level, "error")) {
+          level <- ev$level[[k]]
+          id <- ev$id[[k]]
+          args <- ev$args[[k]]
+          text <- ev$text[[k]]
+          if (identical(level, "error")) {
             next
           }
           # (the approximate-feature warning is recorded in @events; the
           # session log writes its NOTE once at the end, as before)
-          if (identical(e$id, "sql.approx")) {
+          if (identical(id, "sql.approx")) {
             next
           }
-          if (identical(e$level, "echo")) {
+          if (identical(level, "echo")) {
             log_emit(eng, "echo", text = "")
-          } else if (!is.null(sql_message_table[[e$id]])) {
-            rlang::exec(log_emit, eng, id = e$id, !!!e$args[[1L]])
+          } else if (!is.null(sql_message_table[[id]])) {
+            rlang::exec(log_emit, eng, id = id, !!!args)
           } else {
-            log_emit(eng, kind = e$level, text = e$text)
+            log_emit(eng, kind = level, text = text)
           }
         }
       }
@@ -422,19 +431,17 @@ sql_layout_adapter <- function(
   if (identical(st$kind %||% "", "create_table")) {
     for (x in st$table) {
       s$meta[[x]] <- NULL
-      if (lib_is_key(x)) {
-        eng$lib_written <- union(eng$lib_written %||% character(), x)
-      }
     }
+    keys <- st$table[vapply(st$table, lib_is_key, NA)]
+    eng$lib_written <- union(eng$lib_written %||% character(), keys)
   }
   m_like <- if (identical(st$kind %||% "", "create_like")) s$meta[[st$source]]
   plan <- sql_session_layout_plan(eng, st, header = header)
   for (x in plan@forget) {
     s$meta[[x]] <- NULL
-    if (lib_is_key(x)) {
-      eng$lib_written <- union(eng$lib_written %||% character(), x)
-    }
   }
+  keys <- plan@forget[vapply(plan@forget, lib_is_key, NA)]
+  eng$lib_written <- union(eng$lib_written %||% character(), keys)
   made <- list()
   if (identical(plan@kind, "create_like")) {
     s$meta[[plan@table]] <- m_like

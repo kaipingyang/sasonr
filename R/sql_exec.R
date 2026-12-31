@@ -621,6 +621,8 @@ sas_sql_execute <- function(
       invisible()
     }
   }
+  member_keys <- character(nrow(members))
+  member_unordered <- vapply(members$unordered, isTRUE, NA)
   for (i in seq_len(nrow(members))) {
     lib <- toupper(members$libname[[i]])
     mem <- as.character(members$memname[[i]])
@@ -628,6 +630,7 @@ sas_sql_execute <- function(
       next
     }
     key <- if (identical(lib, "WORK")) tolower(mem) else paste0(tolower(lib), ".", tolower(mem))
+    member_keys[i] <- key
     m <- members$meta[[i]]
     if (is.null(m)) {
       desc <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
@@ -647,9 +650,6 @@ sas_sql_execute <- function(
     if (isTRUE(members$sortedby_unknown[[i]])) {
       m$sortedby_unknown <- TRUE
     }
-    if (isTRUE(members$unordered[[i]])) {
-      s$unordered <- union(s$unordered, key)
-    }
     if (identical(toupper(as.character(members$memtype[[i]])), "VIEW")) {
       v <- views[[key]] %||% views[[mem]]
       if (!is.null(v)) {
@@ -660,6 +660,7 @@ sas_sql_execute <- function(
     }
     s$meta[[key]] <- m
   }
+  s$unordered <- union(s$unordered, member_keys[member_unordered])
   # The views travel as their query ASTs (not as evaluated data); a view is
   # evaluated only when a statement reads it.
   for (nm in names(views)) {
@@ -668,29 +669,8 @@ sas_sql_execute <- function(
   eng <- new.env(parent = emptyenv())
   eng$s <- s
   eng$tables <- tables
-  eng$tables_lookup <- function() sql_tables_from_store(eng)
-  sql_option_names <- c(
-    "noprint",
-    "print",
-    "number",
-    "nonumber",
-    "outobs",
-    "inobs",
-    "exec",
-    "errorstop",
-    "remerge",
-    "noremerge",
-    "nodouble",
-    "noflow",
-    "nofeedback",
-    "nosortmsg",
-    "warnrecurs",
-    "stimer",
-    "nostimer",
-    "threads",
-    "nothreads"
-  )
-  keep_opts <- intersect(names(options), sql_option_names)
+  eng$tables_lookup <- function() sql_tables_from_store(eng$s, eng = eng)
+  keep_opts <- intersect(names(options), sql_option_names())
   eng$sql_opts <- if (length(keep_opts)) options[keep_opts] else list()
   eng$notes <- !identical(options$notes, FALSE)
   eng$step_notes <- !identical(options$step_notes, FALSE)
@@ -782,12 +762,12 @@ sas_sql_execute <- function(
         id = "sql.error",
         level = "error",
         args = list(
-          text = sql_error_text(err),
+          text = err_message_lines(err),
           class = class(err)[[1L]],
           line = as.integer(err$sas_line %||% eng$sql_line),
           timing = err$sql_timing %||% NA_character_
         ),
-        text = sql_error_text(err),
+        text = err_message_lines(err),
         line = err$sas_line %||% eng$sql_line
       )
       if (identical(kind, "missing_table")) {
