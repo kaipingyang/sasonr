@@ -633,22 +633,23 @@ sas_sql_execute <- function(
     member_keys[i] <- key
     m <- members$meta[[i]]
     if (is.null(m)) {
-      desc <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
-      m <- descriptor_meta(desc)
+      m <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
     }
     ml <- members$memlabel[[i]]
     if (length(ml) && !is.na(ml) && nzchar(ml)) {
-      m$memlabel <- ml
+      m@memlabel <- ml
     }
     tp <- members$typemem[[i]]
     if (length(tp) && !is.na(tp) && nzchar(tp)) {
-      m$typemem <- tp
+      m@typemem <- tp
     }
-    if (isTRUE(members$sort_trust[[i]])) {
-      m$sort_trust <- TRUE
+    if (isTRUE(members$sort_trust[[i]]) && !is.null(m@sortedby)) {
+      m@sort_validated <- TRUE
     }
     if (isTRUE(members$sortedby_unknown[[i]])) {
-      m$sortedby_unknown <- TRUE
+      m@sort_validated <- FALSE
+      m@sortedby <- NULL
+      m@sort_known <- FALSE
     }
     if (identical(toupper(as.character(members$memtype[[i]])), "VIEW")) {
       v <- views[[key]] %||% views[[mem]]
@@ -791,12 +792,16 @@ sas_sql_execute <- function(
         next
       }
       tables_out[[nm]] <- tibble::as_tibble(d)
-      attr(tables_out[[nm]], "label") <- m$memlabel %||% NULL
-      attr(tables_out[[nm]], "sasonr.typemem") <- m$typemem %||% NULL
-      attr(tables_out[[nm]], "sasonr.sortedby_unknown") <- isTRUE(m$sortedby_unknown)
-      attr(tables_out[[nm]], "sasonr.sort_trust") <- isTRUE(m$sort_trust)
+      if (nzchar(m@memlabel)) {
+        attr(tables_out[[nm]], "label") <- m@memlabel
+      }
+      if (nzchar(m@typemem)) {
+        attr(tables_out[[nm]], "sasonr.typemem") <- m@typemem
+      }
+      attr(tables_out[[nm]], "sasonr.sortedby_unknown") <- !isTRUE(m@sort_known)
+      attr(tables_out[[nm]], "sasonr.sort_trust") <- isTRUE(m@sort_validated)
       attr(tables_out[[nm]], "sasonr.unordered") <- nm %in% s$unordered
-      descriptors_out[[nm]] <- descriptor_from_meta(m)
+      descriptors_out[[nm]] <- m
       out <- eng$changed[[nm]]$out %||% NULL
       if (!is.null(out)) {
         attr(tables_out[[nm]], "sql.work_out") <- out

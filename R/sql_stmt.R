@@ -247,27 +247,15 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
       entry <- get0(nm, envir = cache, inherits = FALSE)
       if (is.null(entry) || !identical(entry$addr, addr)) {
         desc <- sql_dict_descriptor(m, libname[i], memname[i])
-        if (descriptor_known(m)) {
-          old_meta <- meta_list(m)
-          entry_memlabel <- m@memlabel
-          entry_typemem <- m@typemem
-          entry_sort_trust <- isTRUE(m@sort_validated)
-          entry_sortedby_unknown <- !isTRUE(m@sort_known)
-        } else {
-          old_meta <- m
-          entry_memlabel <- m$memlabel %||% ""
-          entry_typemem <- m$typemem %||% ""
-          entry_sort_trust <- isTRUE(m$sort_trust)
-          entry_sortedby_unknown <- isTRUE(m$sortedby_unknown)
-        }
+        md <- if (descriptor_known(m)) m else meta_descriptor(m)
         entry <- list(
           addr = addr,
           desc = desc,
-          meta = old_meta,
-          memlabel = entry_memlabel,
-          typemem = entry_typemem,
-          sort_trust = entry_sort_trust,
-          sortedby_unknown = entry_sortedby_unknown
+          meta = md,
+          memlabel = md@memlabel,
+          typemem = md@typemem,
+          sort_trust = isTRUE(md@sort_validated),
+          sortedby_unknown = !isTRUE(md@sort_known)
         )
         assign(nm, entry, envir = cache)
       }
@@ -282,8 +270,8 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
     }
     descs[[i]] <- sql_dict_descriptor(m, libname[i], memname[i])
     metas[[i]] <- m
-    memlabel[i] <- m$memlabel %||% ""
-    typemem[i] <- m$typemem %||% ""
+    memlabel[i] <- m@memlabel
+    typemem[i] <- m@typemem
   }
   members <- tibble::tibble(
     libname = libname,
@@ -343,7 +331,7 @@ engine_sql <- function(eng, st) {
         eng,
         st$table,
         src[0, , drop = FALSE],
-        eng$s$meta[[st$source]] %||% descriptor_meta(sas_descriptor(src))
+        eng$s$meta[[st$source]] %||% sas_descriptor(src)
       )
       sql_event_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
@@ -581,14 +569,19 @@ sql_table_names <- function(cols) {
 
 # The metadata of a table of the columns `cols` named `names`.
 sql_table_meta <- function(cols, names) {
-  list(
-    vars = names,
-    type = stats::setNames(lapply(cols, `[[`, "type"), names),
-    len = stats::setNames(lapply(cols, function(c) sql_col_len(c$len)), names),
-    formats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "format"), names)),
-    informats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "informat"), names)),
-    labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), names)),
-    disp = stats::setNames(lapply(cols, `[[`, "disp"), names)
+  new_descriptor(
+    names = names,
+    disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
+    types = vapply(cols, function(c) as.character(c$type), "", USE.NAMES = FALSE),
+    lengths = vapply(
+      cols,
+      function(c) vctrs::vec_cast(sql_col_len(c$len), integer()),
+      1L,
+      USE.NAMES = FALSE
+    ),
+    formats = lapply(cols, `[[`, "format"),
+    informats = lapply(cols, `[[`, "informat"),
+    labels = lapply(cols, `[[`, "label")
   )
 }
 
@@ -598,7 +591,7 @@ sql_table_meta <- function(cols, names) {
 # write of the table (INSERT, UPDATE, DELETE, ALTER) drops that trust
 # (sql_order_input_sorted()).
 sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_trust = FALSE) {
-  meta$sort_trust <- if (sort_trust && !is.null(meta[["sortedby", exact = TRUE]])) TRUE
+  meta@sort_validated <- isTRUE(sort_trust) && !is.null(meta@sortedby)
   # (a plain tibble is stored as it is: tibble::as_tibble() would give it back
   # unchanged, after its checks)
   plain <- identical(class(df), c("tbl_df", "tbl", "data.frame")) &&
@@ -635,12 +628,14 @@ sql_stmt_create <- function(eng, st) {
   known <- TRUE
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)
-  tb$meta$sortedby <- NULL
+  tb$meta@sortedby <- NULL
   sb <- sql_sort_info(eng$s$meta, st$query, vapply(res$cols, `[[`, "", "name"), remerge)
   if (identical(sb, "unknown")) {
-    tb$meta$sortedby_unknown <- TRUE
+    tb$meta@sortedby <- NULL
+    tb$meta@sort_known <- FALSE
   } else {
-    tb$meta$sortedby <- sb
+    tb$meta@sortedby <- sb
+    tb$meta@sort_known <- TRUE
   }
   descriptor_assert(planned, tb$data, tb$meta, st$table, st$line)
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
@@ -673,6 +668,13 @@ sql_stmt_create <- function(eng, st) {
 # "unknown": a shape that is not supported (PROC CONTENTS fails loud on it).
 # `meta`: the metadata of the tables read (by name; their `sortedby`).
 sql_sort_info <- function(meta, q, out, remerge = FALSE) {
+  meta_sortedby <- function(nm) {
+    m <- meta[[nm]]
+    if (is.null(m)) {
+      return(NULL)
+    }
+    if (descriptor_known(m)) m@sortedby else m[["sortedby", exact = TRUE]]
+  }
   low <- tolower(out)
   ref_name <- function(e) {
     k <- sql_item_position(e, "ORDER BY")
@@ -724,7 +726,7 @@ sql_sort_info <- function(meta, q, out, remerge = FALSE) {
   if (
     length(q$from) == 1L &&
       identical(q$from[[1]]$kind, "table") &&
-      !is.null(meta[[tolower(q$from[[1]]$name)]][["sortedby", exact = TRUE]])
+      !is.null(meta_sortedby(tolower(q$from[[1]]$name)))
   ) {
     return("unknown")
   }
@@ -733,30 +735,20 @@ sql_sort_info <- function(meta, q, out, remerge = FALSE) {
 
 sql_stmt_create_cols <- function(eng, st) {
   d <- list()
-  meta <- list(
-    vars = character(),
-    type = list(),
-    len = list(),
-    formats = list(),
-    informats = list(),
-    labels = list(),
-    disp = list()
-  )
   for (c in st$cols) {
     nm <- c$name
     d[[nm]] <- if (c$type == "char") character() else numeric()
-    meta$vars <- c(meta$vars, nm)
-    meta$type[[nm]] <- c$type
-    meta$len[[nm]] <- sql_col_len(c$len)
-    meta$disp[[nm]] <- c$text
-    if (!is.null(c$format)) {
-      meta$formats[[nm]] <- c$format
-    }
-    if (!is.null(c$informat)) {
-      meta$informats[[nm]] <- c$informat
-    }
-    if (!is.null(c$label)) meta$labels[[nm]] <- c$label
   }
+  n <- length(st$cols)
+  meta <- new_descriptor(
+    names = vapply(st$cols, `[[`, "", "name"),
+    disp = vapply(st$cols, `[[`, "", "text"),
+    types = vapply(st$cols, `[[`, "", "type"),
+    lengths = vapply(st$cols, function(c) vctrs::vec_cast(sql_col_len(c$len), integer()), 1L),
+    formats = lapply(st$cols, `[[`, "format"),
+    informats = lapply(st$cols, `[[`, "informat"),
+    labels = lapply(st$cols, `[[`, "label")
+  )
   sql_store(eng, st$table, tibble::as_tibble(d), meta)
   sql_event_msg(
     eng,
@@ -773,7 +765,7 @@ sql_target <- function(eng, name, line) {
   if (is.null(d)) {
     abort_runtime(sql_ds_missing_text(name), line)
   }
-  list(data = d, meta = eng$s$meta[[name]] %||% descriptor_meta(sas_descriptor(d)))
+  list(data = d, meta = eng$s$meta[[name]] %||% sas_descriptor(d))
 }
 
 # Coerce new values to a target column.
@@ -828,7 +820,6 @@ sql_values_type_msg <- function(k, ri) {
 # when the statement is only "not executed".
 sql_noexec_check <- function(eng, st, tables) {
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
-  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   exists_tbl <- function(nm) {
     nm %in% names(views) || nm %in% names(meta)
@@ -864,10 +855,10 @@ sql_noexec_check <- function(eng, st, tables) {
       return(NULL)
     }
     is_char <- function(v) {
-      identical(m$type[[v]], "char")
+      identical(descriptor_value(m, "types", v), "char")
     }
     if (kind == "insert_values") {
-      cols <- tolower(st$cols %||% m$vars)
+      cols <- tolower(st$cols %||% m@names)
       for (ri in seq_along(st$rows)) {
         r <- st$rows[[ri]]
         if (length(r) != length(cols)) {
@@ -875,7 +866,7 @@ sql_noexec_check <- function(eng, st, tables) {
         }
         for (k in seq_along(cols)) {
           ch <- lit_char(r[[k]])
-          if (!is.na(ch) && cols[k] %in% m$vars && ch != is_char(cols[k])) {
+          if (!is.na(ch) && cols[k] %in% m@names && ch != is_char(cols[k])) {
             return(err(sql_values_type_msg(k, ri)))
           }
         }
@@ -884,7 +875,7 @@ sql_noexec_check <- function(eng, st, tables) {
     if (kind == "update") {
       for (s2 in st$sets) {
         nm <- tolower(s2$name)
-        if (nm %in% m$vars && isTRUE(lit_char(s2$expr)) && !is_char(nm)) {
+        if (nm %in% m@names && isTRUE(lit_char(s2$expr)) && !is_char(nm)) {
           return(err(paste0(
             s2$name,
             ", a numeric column, can only be updated with a numeric expression."
@@ -941,13 +932,12 @@ sql_noexec_check <- function(eng, st, tables) {
 sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
-  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   m <- meta[[tbl$name]]
   if (is.null(m) || tbl$name %in% names(views)) {
     return(character())
   }
-  have <- tolower(m$vars)
+  have <- tolower(m@names)
   quals <- tolower(c(tbl$name, tbl$alias))
   aliases <- tolower(unlist(lapply(q$items, `[[`, "alias")))
   out <- character()
@@ -1026,7 +1016,12 @@ sql_stmt_insert <- function(eng, st) {
       }
       for (k in seq_along(cols)) {
         v <- sql_eval(vals[[k]], ctx)
-        type <- m$type[[cols[k]]] %||% (if (is.character(tg$data[[cols[k]]])) "char" else "num")
+        type <- descriptor_value(
+          m,
+          "types",
+          cols[k],
+          if (is.character(tg$data[[cols[k]]])) "char" else "num"
+        )
         # a value whose type is not the column's type is an ERROR when the
         # statement runs (documented message of PROC SQL)
         if (
@@ -1056,7 +1051,12 @@ sql_stmt_insert <- function(eng, st) {
     if (st$kind == "insert_set") {
       for (nm in intersect(names(new), vars)) {
         char <- identical(
-          m$type[[nm]] %||% (if (is.character(tg$data[[nm]])) "char" else "num"),
+          descriptor_value(
+            m,
+            "types",
+            nm,
+            if (is.character(tg$data[[nm]])) "char" else "num"
+          ),
           "char"
         )
         omitted <- vapply(new[[nm]], is.null, NA)
@@ -1079,8 +1079,13 @@ sql_stmt_insert <- function(eng, st) {
   }
   add <- list()
   for (v in vars) {
-    type <- m$type[[v]] %||% (if (is.character(tg$data[[v]])) "char" else "num")
-    len <- m$len[[v]] %||% 8L
+    type <- descriptor_value(
+      m,
+      "types",
+      v,
+      if (is.character(tg$data[[v]])) "char" else "num"
+    )
+    len <- descriptor_value(m, "lengths", v, 8L)
     add[[v]] <- if (v %in% names(new)) {
       x <- new[[v]]
       if (is.list(x)) {
@@ -1128,8 +1133,19 @@ sql_stmt_update <- function(eng, st) {
   if (length(idx) > 0) {
     for (k in seq_along(st$sets)) {
       v <- st$sets[[k]]$name
-      type <- tg$meta$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num")
-      d[[v]][idx] <- sql_coerce_col(r$vals[[k]], type, tg$meta$len[[v]] %||% 8L, v, st$line)
+      type <- descriptor_value(
+        tg$meta,
+        "types",
+        v,
+        if (is.character(d[[v]])) "char" else "num"
+      )
+      d[[v]][idx] <- sql_coerce_col(
+        r$vals[[k]],
+        type,
+        descriptor_value(tg$meta, "lengths", v, 8L),
+        v,
+        st$line
+      )
     }
   }
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$s$unordered, last = FALSE)
@@ -1167,17 +1183,20 @@ sql_stmt_alter <- function(eng, st) {
       } else {
         rep(NA_real_, nrow(d))
       }
-      m$vars <- c(m$vars, c$name)
-      m$type[[c$name]] <- c$type
-      m$len[[c$name]] <- sql_col_len(c$len)
-      m$disp[[c$name]] <- c$text
-      if (!is.null(c$format)) {
-        m$formats[[c$name]] <- c$format
-      }
-      if (!is.null(c$informat)) {
-        m$informats[[c$name]] <- c$informat
-      }
-      if (!is.null(c$label)) m$labels[[c$name]] <- c$label
+      m <- new_descriptor(
+        names = c(m@names, c$name),
+        disp = c(m@disp, c$text),
+        types = c(m@types, c$type),
+        lengths = c(m@lengths, sql_col_len(c$len)),
+        formats = c(m@formats, list(c$format)),
+        informats = c(m@informats, list(c$informat)),
+        labels = c(m@labels, list(c$label)),
+        memlabel = m@memlabel,
+        typemem = m@typemem,
+        sortedby = m@sortedby,
+        sort_known = m@sort_known,
+        sort_validated = m@sort_validated
+      )
     } else if (a$op == "drop") {
       if (!a$name %in% names(d)) {
         abort_syntax(
@@ -1186,10 +1205,21 @@ sql_stmt_alter <- function(eng, st) {
         )
       }
       d[[a$name]] <- NULL
-      m$vars <- setdiff(m$vars, a$name)
-      for (f in c("type", "len", "formats", "informats", "labels", "disp")) {
-        m[[f]][[a$name]] <- NULL
-      }
+      i <- match(a$name, m@names)
+      m <- new_descriptor(
+        names = m@names[-i],
+        disp = m@disp[-i],
+        types = m@types[-i],
+        lengths = m@lengths[-i],
+        formats = m@formats[-i],
+        informats = m@informats[-i],
+        labels = m@labels[-i],
+        memlabel = m@memlabel,
+        typemem = m@typemem,
+        sortedby = m@sortedby,
+        sort_known = m@sort_known,
+        sort_validated = m@sort_validated
+      )
     } else {
       c <- a$col
       v <- c$name
@@ -1199,20 +1229,41 @@ sql_stmt_alter <- function(eng, st) {
           st$line
         )
       }
-      if (!is.null(c$type) && c$type != m$type[[v]]) {
+      i <- match(v, m@names)
+      if (!is.null(c$type) && c$type != m@types[[i]]) {
         abort_unsupported("changing the type of a column with ALTER TABLE MODIFY", st$line)
       }
-      if (!is.null(c$len) && identical(m$type[[v]], "char")) {
+      lens <- m@lengths
+      if (!is.null(c$len) && identical(m@types[[i]], "char")) {
         d[[v]] <- sas_as_char(d[[v]], c$len)
-        m$len[[v]] <- sql_col_len(c$len)
+        lens[i] <- sql_col_len(c$len)
       }
+      fmts <- m@formats
       if (!is.null(c$format)) {
-        m$formats[[v]] <- c$format
+        fmts[i] <- list(c$format)
       }
+      infs <- m@informats
       if (!is.null(c$informat)) {
-        m$informats[[v]] <- c$informat
+        infs[i] <- list(c$informat)
       }
-      if (!is.null(c$label)) m$labels[[v]] <- c$label
+      labs <- m@labels
+      if (!is.null(c$label)) {
+        labs[i] <- list(c$label)
+      }
+      m <- new_descriptor(
+        names = m@names,
+        disp = m@disp,
+        types = m@types,
+        lengths = lens,
+        formats = fmts,
+        informats = infs,
+        labels = labs,
+        memlabel = m@memlabel,
+        typemem = m@typemem,
+        sortedby = m@sortedby,
+        sort_known = m@sort_known,
+        sort_validated = m@sort_validated
+      )
     }
   }
   sql_store(eng, st$table, d, m, ordered = !st$table %in% eng$s$unordered)

@@ -157,7 +157,7 @@ sql_dict_members <- function(tables) {
       }
       meta_from_columns(df)
     })
-    metas <- lapply(descs, meta_list)
+    metas <- descs
     members <- tibble::tibble(
       libname = toupper(lib),
       memname = toupper(mem),
@@ -198,11 +198,11 @@ sql_dict_members <- function(tables) {
   }
   if (!"meta" %in% names(members)) {
     members$meta <- lapply(seq_len(nrow(members)), function(i) {
-      descriptor_meta(sql_dict_descriptor(
+      sql_dict_descriptor(
         members$descriptor[[i]],
         members$libname[[i]],
         members$memname[[i]]
-      ))
+      )
     })
   }
   n <- nrow(members)
@@ -265,7 +265,7 @@ sql_dict_meta <- function(kind) {
     labels = lapply(spec, `[`, 4L),
     sortedby = NULL
   )
-  descriptor_meta(desc)
+  desc
 }
 
 # DICTIONARY.TABLES / COLUMNS from the member metadata of `tables`; no
