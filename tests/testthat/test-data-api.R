@@ -46,7 +46,7 @@ test_that("sas_log() and sas_ods_html() take the result", {
   expect_s3_class(sas_log(m), "sasonr_log")
   expect_length(sas_log(m), 0L)
   expect_match(sas_ods_html(m), "<table", fixed = TRUE)
-  expect_length(sas_log(m@ods), 0L)
+  expect_error(sas_log(m@ods), class = "sasonr_error")
   # the WARNINGs of the computation are its log
   t <- sas_proc_tabulate(api_d, class = grp, table = sas_tabulate_table("grp*grp"))
   expect_match(as.character(sas_log(t)), "crossed with itself", fixed = TRUE)
@@ -235,7 +235,8 @@ test_that("TABLES / NOPRINT keeps the statistics and drops the frequency table",
   prog <- "data a; input g $ h $; datalines;\na x\na y\nb y\nb y\n;\nrun;\nproc freq data=a; tables g*h / chisq noprint; run;"
   r <- sas_run(prog)
   # strict mode (the default) leaves the statistic tables without full-precision support out of $ods
-  expect_identical(attr(r$ods, "sasonr_left_out"), c("ChiSq", "FishersExact"))
+  expect_identical(r$ods_left_out, c("ChiSq", "FishersExact"))
+  expect_identical(length(attr(r$ods, "sasonr_left_out") %||% character()), 0L)
   r0 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
   expect_identical(
     vapply(r0$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""),

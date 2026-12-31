@@ -1134,11 +1134,6 @@ proc_result_ods <- function(x) {
   )
 }
 
-#' @export
-sas_log_view.sas_ods <- function(x, format, echo, compact) log_view_lines(character(), format)
-
-S7::method(sas_log_view, sas_ods) <- sas_log_view.sas_ods
-
 # The main ODS table of a result as one tibble: the first data set of
 # `res@ods` (the tables named as the first one, the BY variables in front).
 proc_result_tibble <- function(x) {

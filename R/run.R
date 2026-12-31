@@ -2919,8 +2919,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   a form feed at the start of its first line under `FORMDLIM=''`), `$ods` (a
 #'   `sas_ods` object whose `@tables` hold the ODS tables of the procedure output
 #'   in output order; in strict mode the PROC FREQ statistic tables whose
-#'   full-precision values are not supported yet are left out, their names in the
-#'   attribute `sasonr_left_out`), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
+#'   full-precision values are not supported yet are left out, their names in
+#'   `$ods_left_out` (a character vector, empty when none are left out)),
+#'   `$ods_left_out` (the left-out table names as a character vector), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
 #'   `$translation` (the R code of each step, as [sas_translate()] gives it;
 #'   it is laid out the first time `$translation` is read), `$macro_vars` (global macro variables), `$status`
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
@@ -3264,10 +3265,8 @@ engine_flush <- function(eng) {
   log_flush(eng)
   # appended in place (c() copied the whole listing per submission)
   env_append_vec(s, "listing", as.character(eng$listing))
-  # ODS tables of the submission, appended to the session's `sas_ods` value
-  if (length(eng$ods)) {
-    s$ods <- sas_ods(c(s$ods@tables, eng$ods))
-  }
+  # ODS tables of the submission, appended to the session's ODS store
+  s$ods_append(eng$ods)
   # the subscribers of the session events (the results page, ide_hooks.R)
   session_emit("program_finished", s)
   invisible()
@@ -3339,12 +3338,16 @@ engine_result <- function(eng) {
   autos <- macro_auto_vars
   mv <- mv[setdiff(sort(names(mv)), autos)]
   dsn <- sort(names(out) %||% character())
+  ods_tables <- freq_ods_strict(eng$ods)
+  ods_left <- attr(ods_tables, "sasonr_left_out", exact = TRUE) %||% character()
+  attributes(ods_tables) <- NULL
   structure(
     list(
       log = log_view_plain(ev <- log_result_events(eng), log_echo_default),
       log_events = ev,
       listing = lst_text(eng$listing),
-      ods = program_result_ods(eng$ods),
+      ods = sas_ods(ods_tables),
+      ods_left_out = ods_left,
       work = out[dsn],
       meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
       unordered = intersect(eng$session$unordered, dsn),

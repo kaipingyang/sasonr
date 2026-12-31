@@ -50,8 +50,9 @@ option, a line of that character between two lines with one blank, or
 a form feed at the start of its first line under \code{FORMDLIM=''}), \verb{$ods} (a
 \code{sas_ods} object whose \verb{@tables} hold the ODS tables of the procedure output
 in output order; in strict mode the PROC FREQ statistic tables whose
-full-precision values are not supported yet are left out, their names in the
-attribute \code{sasonr_left_out}), \verb{$work} (output data sets with trailing blanks removed and column names in display case, as \code{\link[=sas_work]{sas_work()}} gives them),
+full-precision values are not supported yet are left out, their names in
+\verb{$ods_left_out} (a character vector, empty when none are left out)),
+\verb{$ods_left_out} (the left-out table names as a character vector), \verb{$work} (output data sets with trailing blanks removed and column names in display case, as \code{\link[=sas_work]{sas_work()}} gives them),
 \verb{$translation} (the R code of each step, as \code{\link[=sas_translate]{sas_translate()}} gives it;
 it is laid out the first time \verb{$translation} is read), \verb{$macro_vars} (global macro variables), \verb{$status}
 (\code{"ok"} or \code{"error"}), \verb{$errors} (the ERROR messages) and \verb{$error_line}

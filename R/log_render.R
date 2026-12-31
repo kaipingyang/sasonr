@@ -843,9 +843,10 @@ sas_log <- function(
 #' The log view of an object (the S3 generic behind sas_log())
 #'
 #' Methods: a result of [sas_run()] and a session (the log events of the
-#' submissions), an ODS table or list of tables (the WARNINGs and NOTEs of the computation that made
-#' them), and a
-#' procedure result ([sas_proc_means()]: the same).
+#' submissions), an ODS table or a list of ODS tables (their `sasonr_log`
+#' messages, when present), and a procedure result ([sas_proc_means()]: its
+#' computation messages). `res@ods` is a `sas_ods` value and has no method:
+#' use `sas_log(res)` for the messages of the step.
 #' @param x The object.
 #' @param format,echo,compact As in [sas_log()].
 #' @return As [sas_log()].

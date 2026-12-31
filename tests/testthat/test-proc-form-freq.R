@@ -373,7 +373,7 @@ test_that("$ods of a program result leaves out the gated FREQ tables in strict m
   res <- withr::with_options(list(sasonr.strict = TRUE), sas_run(prog))
   nm <- vapply(res$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_false("ChiSq" %in% nm)
-  expect_true("ChiSq" %in% attr(res$ods, "sasonr_left_out"))
+  expect_true("ChiSq" %in% res$ods_left_out)
   res2 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
   expect_true(
     "ChiSq" %in% vapply(res2$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")

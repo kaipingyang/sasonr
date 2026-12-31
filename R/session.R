@@ -134,8 +134,6 @@ SasSession <- R6::R6Class(
     log_programs = NULL,
     # listing: Cumulative procedure output of all submissions.
     listing = NULL,
-    # ods: ODS tables of all submissions so far, as a `sas_ods` value.
-    ods = NULL,
     # rt: Run-time diagnostics of the step being executed (data errors, NOTE counters,
     #   observations read, PRXPARSE ids) and the log callbacks of the current submission.
     rt = NULL,
@@ -184,10 +182,32 @@ SasSession <- R6::R6Class(
       self$work_res <- new.env(parent = emptyenv())
       log_session_init(self)
       self$listing <- character()
-      self$ods <- sas_ods()
       self$rt <- new_rt_state()
       self$ct <- new_ct_state()
       invisible(self)
+    },
+
+    # Append ODS tables of one submission to the session's ODS store
+    # (amortized O(1) per table: a preallocated list grown geometrically).
+    # @param tables List of sas_ods_table values.
+    ods_append = function(tables) {
+      k <- length(tables)
+      if (!k) {
+        return(invisible())
+      }
+      n0 <- private$ods_n
+      n <- n0 + k
+      if (n > length(private$ods_buf)) {
+        cap <- max(32L, n, 2L * length(private$ods_buf))
+        buf <- vector("list", cap)
+        if (n0 > 0L) {
+          buf[seq_len(n0)] <- private$ods_buf[seq_len(n0)]
+        }
+        private$ods_buf <- buf
+      }
+      private$ods_buf[(n0 + 1L):n] <- tables
+      private$ods_n <- n
+      invisible()
     },
 
     # Close the SQL back-end connection (it is reopened on demand).
@@ -216,7 +236,29 @@ SasSession <- R6::R6Class(
       invisible(self)
     }
   ),
+  active = list(
+    # ods: the session's ODS tables so far, as a `sas_ods` value built from the
+    # append buffer only when read (cached until more tables are appended).
+    ods = function(value) {
+      if (!missing(value)) {
+        rlang::abort(
+          "`s$ods` is read-only; it is built from the session's ODS tables.",
+          class = "sasonr_error"
+        )
+      }
+      n <- private$ods_n
+      if (is.null(private$ods_cache) || private$ods_cache_n != n) {
+        private$ods_cache <- sas_ods(if (n > 0L) private$ods_buf[seq_len(n)] else list())
+        private$ods_cache_n <- n
+      }
+      private$ods_cache
+    }
+  ),
   private = list(
+    ods_buf = NULL,
+    ods_n = 0L,
+    ods_cache = NULL,
+    ods_cache_n = -1L,
     finalize = function() self$close()
   )
 )

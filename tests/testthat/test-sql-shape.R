@@ -196,6 +196,8 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
     r0c$meta <- NULL
     r1c$ods <- NULL
     r0c$ods <- NULL
+    r1c$ods_left_out <- NULL
+    r0c$ods_left_out <- NULL
     expect_identical(serialize(r1c, NULL), serialize(r0c, NULL), label = p)
     expect_identical(m1, m0)
     expect_identical(
