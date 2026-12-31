@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Internal: log message wrapping (`log_wrap`) and the HTML centering option
+  (`html_center`) now come from `sasonr.ods` (>= 0.0.0.9004); PROC SQL takes the
+  listing wrap width and HTML centre flag from its execution options.
+
 * Breaking: `sas_settings()` now returns the `sas_settings` S7 value class of
   `sasonr.functions` (>= 0.0.0.9011) instead of a `sasonr_settings` S3 list.
   Read its fields with `@` (for example `st@linesize`) and test its class with

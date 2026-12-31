@@ -252,7 +252,7 @@ html_base_sql <- function(tb) {
 # Send the output of one printed query to the HTML destination (and to the
 # file of ODS HTML FILE=, the results page): `res` its result, NULL for a
 # query that selected no rows.
-sql_html_output <- function(eng, res, line) {
+sql_html_output <- function(eng, res, line, options = list()) {
   s <- eng$session
   if (!isTRUE(s$ods_html)) {
     return(list())
@@ -276,7 +276,7 @@ sql_html_output <- function(eng, res, line) {
     titles = s$titles,
     footnotes = s$footnotes,
     tables = tables,
-    center = html_center(s$options),
+    center = isTRUE(options$center),
     styled = any(s$titles_styled) || any(s$footnotes_styled),
     proctitle = FALSE
   )

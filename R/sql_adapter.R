@@ -276,9 +276,19 @@ sql_adapter_apply <- function(eng, res, st) {
               proc = "sql"
             )
           }
-          html_out <- sql_html_output(eng, res@ods, st$line)
+          html_out <- sql_html_output(
+            eng,
+            res@ods,
+            st$line,
+            options = list(center = html_center(s$options))
+          )
         } else if (length(res@counts) && identical(res@counts[[1L]], 0)) {
-          html_out <- sql_html_output(eng, list(), st$line)
+          html_out <- sql_html_output(
+            eng,
+            list(),
+            st$line,
+            options = list(center = html_center(s$options))
+          )
         }
       }
       lib_flush(eng)
