@@ -236,7 +236,7 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
         libname[i] <- "WORK"
         memname[i] <- toupper(nm)
       }
-      m <- meta_list(s$meta[[nm]])
+      m <- s$meta[[nm]]
       memtype[i] <- "DATA"
       nobs[i] <- if (load) {
         nrow(get0(nm, envir = s$work, inherits = FALSE))
@@ -247,14 +247,27 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
       entry <- get0(nm, envir = cache, inherits = FALSE)
       if (is.null(entry) || !identical(entry$addr, addr)) {
         desc <- sql_dict_descriptor(m, libname[i], memname[i])
+        if (descriptor_known(m)) {
+          old_meta <- meta_list(m)
+          entry_memlabel <- m@memlabel
+          entry_typemem <- m@typemem
+          entry_sort_trust <- isTRUE(m@sort_validated)
+          entry_sortedby_unknown <- !isTRUE(m@sort_known)
+        } else {
+          old_meta <- m
+          entry_memlabel <- m$memlabel %||% ""
+          entry_typemem <- m$typemem %||% ""
+          entry_sort_trust <- isTRUE(m$sort_trust)
+          entry_sortedby_unknown <- isTRUE(m$sortedby_unknown)
+        }
         entry <- list(
           addr = addr,
           desc = desc,
-          meta = m,
-          memlabel = m$memlabel %||% "",
-          typemem = m$typemem %||% "",
-          sort_trust = isTRUE(m$sort_trust),
-          sortedby_unknown = isTRUE(m$sortedby_unknown)
+          meta = old_meta,
+          memlabel = entry_memlabel,
+          typemem = entry_typemem,
+          sort_trust = entry_sort_trust,
+          sortedby_unknown = entry_sortedby_unknown
         )
         assign(nm, entry, envir = cache)
       }
@@ -300,7 +313,7 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
   }
   attr(f, "members") <- members
   attr(f, "views") <- s$views
-  attr(f, "meta") <- lapply(s$meta, meta_list)
+  attr(f, "meta") <- s$meta
   attr(f, "work_out") <- s$work_out
   f
 }
@@ -815,6 +828,7 @@ sql_values_type_msg <- function(k, ri) {
 # when the statement is only "not executed".
 sql_noexec_check <- function(eng, st, tables) {
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   exists_tbl <- function(nm) {
     nm %in% names(views) || nm %in% names(meta)
@@ -927,6 +941,7 @@ sql_noexec_check <- function(eng, st, tables) {
 sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   m <- meta[[tbl$name]]
   if (is.null(m) || tbl$name %in% names(views)) {

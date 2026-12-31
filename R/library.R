@@ -113,7 +113,40 @@ lib_step_refs <- function(x) {
 
 # The metadata a step is analysed with (its library members were loaded by
 # lib_prepare()).
-lib_step_meta <- function(session, step) lapply(session$meta, meta_list)
+lib_step_meta <- function(session, step) {
+  if (identical(step$type, "data") && !step_reads_dataset(step)) {
+    return(list())
+  }
+  lapply(session$meta, meta_list)
+}
+
+# Whether a DATA step reads a data set (SET, MERGE, UPDATE or a hash
+# DECLARE DATASET=); a step with no reader needs no input metadata.
+step_reads_dataset <- function(step) {
+  stmt_reads <- function(s) {
+    if (!is.list(s)) {
+      return(FALSE)
+    }
+    if (identical(s$stmt, "declare") || !is.null(s$datasets)) {
+      return(TRUE)
+    }
+    for (nm in c("body", "then", "else")) {
+      v <- s[[nm]]
+      if (!is.list(v)) {
+        next
+      }
+      if (!is.null(v$stmt)) {
+        if (stmt_reads(v)) {
+          return(TRUE)
+        }
+      } else if (any(vapply(v, stmt_reads, NA))) {
+        return(TRUE)
+      }
+    }
+    FALSE
+  }
+  any(vapply(step$stmts, stmt_reads, NA))
+}
 
 # Load the library members a step reads and check those it writes; the CEDA
 # NOTE for each member read from a file that is not native to the session.
