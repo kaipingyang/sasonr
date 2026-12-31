@@ -548,6 +548,7 @@ sas_sql_execute <- function(
   s$meta <- list()
   s$views <- list()
   s$unordered <- character()
+  s$work_out <- attr(tables, "work_out", exact = TRUE) %||% new.env(parent = emptyenv())
   s$sql <- con %||% new.env(parent = emptyenv())
   s$options <- list(
     yearcutoff = options$yearcutoff %||% 1940L,
@@ -627,8 +628,11 @@ sas_sql_execute <- function(
       next
     }
     key <- if (identical(lib, "WORK")) tolower(mem) else paste0(tolower(lib), ".", tolower(mem))
-    desc <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
-    m <- descriptor_meta(desc)
+    m <- members$meta[[i]]
+    if (is.null(m)) {
+      desc <- sql_dict_descriptor(members$descriptor[[i]], lib, mem)
+      m <- descriptor_meta(desc)
+    }
     ml <- members$memlabel[[i]]
     if (length(ml) && !is.na(ml) && nzchar(ml)) {
       m$memlabel <- ml
@@ -733,7 +737,18 @@ sas_sql_execute <- function(
     eng$sql_line <- as.integer(st$line %||% 1L)
     err <- tryCatch(
       {
-        engine_sql(eng, st)
+        withCallingHandlers(
+          engine_sql(eng, st),
+          sasonr_strict_warning = function(w) {
+            sql_event_add(
+              eng,
+              "sql.approx",
+              "warning",
+              args = list(text = conditionMessage(w), feature = w$feature %||% ""),
+              text = paste0("WARNING: ", conditionMessage(w))
+            )
+          }
+        )
         NULL
       },
       sasonr_syntax_error = function(e) e,
@@ -750,12 +765,14 @@ sas_sql_execute <- function(
         "runtime"
       } else if (identical(err$sql_timing, "syntax")) {
         "syntax"
+      } else if (!is.null(err$sql_timing)) {
+        "unclassified"
       } else if (inherits(err, "sasonr_syntax_error")) {
         "syntax"
       } else if (inherits(err, "sasonr_runtime_error")) {
         "runtime"
       } else {
-        rlang::abort("internal error: a SQL ERROR of an unknown kind", .internal = TRUE)
+        "unclassified"
       }
       eng$status <- kind
       sql_event_add(

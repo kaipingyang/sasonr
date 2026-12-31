@@ -657,7 +657,8 @@ sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
       }
       new_notes[[k]] <- line
     }
-    rt$notes <- c(rt$notes, new_notes)
+    n0 <- length(rt$notes)
+    rt$notes[n0 + seq_along(new_notes)] <- new_notes
     st$event_n <- 0L
     st$event_buf <- list()
   }

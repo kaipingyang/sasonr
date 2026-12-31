@@ -117,7 +117,29 @@ sql_dict_name <- function(libref, name) {
 sql_dict_members <- function(tables) {
   if (is.function(tables)) {
     members <- attr(tables, "members", exact = TRUE)
+  } else if (
+    is.list(tables) &&
+      !is.data.frame(tables) &&
+      !is.null(attr(tables, "members", exact = TRUE))
+  ) {
+    members <- attr(tables, "members", exact = TRUE)
   } else if (is.list(tables) && !is.data.frame(tables)) {
+    if (!length(tables)) {
+      members <- tibble::tibble(
+        libname = character(),
+        memname = character(),
+        memtype = character(),
+        nobs = numeric(),
+        memlabel = character(),
+        typemem = character(),
+        sort_trust = logical(),
+        sortedby_unknown = logical(),
+        unordered = logical(),
+        descriptor = list(),
+        meta = list()
+      )
+      return(members)
+    }
     nms <- names(tables)
     if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
       rlang::abort("`tables` must name every member.", class = "sasonr_internal_error")
@@ -129,12 +151,13 @@ sql_dict_members <- function(tables) {
       function(p) if (length(p) > 1L) paste(p[-1], collapse = ".") else p[1],
       ""
     )
-    descs <- lapply(tables, function(df) {
+    metas <- lapply(tables, function(df) {
       if (!is.data.frame(df)) {
         rlang::abort("`tables` must hold data frames.", class = "sasonr_internal_error")
       }
-      descriptor_from_meta(descriptor_from_df(df))
+      meta_from_columns(df)
     })
+    descs <- lapply(metas, descriptor_from_meta)
     members <- tibble::tibble(
       libname = toupper(lib),
       memname = toupper(mem),
@@ -157,7 +180,8 @@ sql_dict_members <- function(tables) {
         function(df) isTRUE(attr(df, "sasonr.unordered", exact = TRUE)),
         NA
       ),
-      descriptor = descs
+      descriptor = descs,
+      meta = metas
     )
   } else {
     rlang::abort(
@@ -171,6 +195,15 @@ sql_dict_members <- function(tables) {
       "the member metadata of `tables` must have libname, memname, memtype, nobs, memlabel, typemem and descriptor",
       class = "sasonr_internal_error"
     )
+  }
+  if (!"meta" %in% names(members)) {
+    members$meta <- lapply(seq_len(nrow(members)), function(i) {
+      descriptor_meta(sql_dict_descriptor(
+        members$descriptor[[i]],
+        members$libname[[i]],
+        members$memname[[i]]
+      ))
+    })
   }
   n <- nrow(members)
   for (nm in c("sort_trust", "sortedby_unknown", "unordered")) {

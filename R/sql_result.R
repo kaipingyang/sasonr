@@ -10,7 +10,7 @@
 # `last` `_LAST_` after the segment (or NULL); `state` what crosses a cut
 # (the PROC SQL options after RESET and the MONOTONIC carry flag).
 
-sas_sql_status <- c("ok", "syntax", "runtime", "missing_table")
+sas_sql_status <- c("ok", "syntax", "runtime", "missing_table", "unclassified")
 
 sas_sql_event_levels <- c("note", "warning", "error", "echo")
 
@@ -93,7 +93,7 @@ sas_sql_result <- S7::new_class(
       return(bad("`counts` must be numeric"))
     }
     if (!rlang::is_string(self@status) || !self@status %in% sas_sql_status) {
-      return(bad("`status` must be ok, syntax, runtime or missing_table"))
+      return(bad("`status` must be ok, syntax, runtime, missing_table or unclassified"))
     }
     if (!is.character(self@removed) || anyNA(self@removed)) {
       return(bad("`removed` must be character"))
@@ -249,6 +249,10 @@ sql_message_table <- list(
   sql.error = list(
     level = "error",
     template = "<text>"
+  ),
+  sql.approx = list(
+    level = "warning",
+    template = "WARNING: <text>"
   )
 )
 

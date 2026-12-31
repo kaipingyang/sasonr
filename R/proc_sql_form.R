@@ -186,6 +186,9 @@ sql_options_text <- function(opts) {
 # The text of a PROC SQL step: the PROC SQL statement, the statements, QUIT.
 sql_step_text <- function(sql, opts) {
   ot <- sql_options_text(opts)
+  if (!grepl(";\\s*$", sql)) {
+    sql <- sprintf("%s;", sql)
+  }
   paste0("proc sql", if (nzchar(ot)) " ", ot, ";\n", sql, "\nquit;")
 }
 
@@ -264,6 +267,47 @@ sql_form_tables <- function(tables) {
     }
   }
   stats::setNames(tables, member)
+}
+
+# The stored form of the direct call's tables: the column names lower case,
+# the character values padded, the metadata (label, length, format and
+# informat) kept for the descriptor; the member metadata travels as the
+# `members` attribute of the list (`sas_sql_execute()` takes the list).
+sql_form_work <- function(inputs) {
+  if (!length(inputs)) {
+    return(inputs)
+  }
+  inputs <- prepare_work(inputs)
+  meta <- list()
+  for (nm in names(inputs)) {
+    df <- work_stamps(inputs[[nm]], nm)
+    m <- meta_from_columns(df)
+    if (!is.null(m$sortedby)) {
+      abort_unsupported(paste0(
+        "the sasonr.sortedby attribute of `",
+        nm,
+        "` (sort information on a data frame is not checked yet)"
+      ))
+    }
+    sv <- work_store_values(df, m, nm)
+    inputs[[nm]] <- sv$df
+    meta[[nm]] <- m
+  }
+  members <- tibble::tibble(
+    libname = rep("WORK", length(inputs)),
+    memname = toupper(names(inputs)),
+    memtype = rep("DATA", length(inputs)),
+    nobs = vapply(inputs, nrow, 1L),
+    memlabel = vapply(meta, function(m) m$memlabel %||% "", ""),
+    typemem = vapply(meta, function(m) m$typemem %||% "", ""),
+    sort_trust = vapply(meta, function(m) isTRUE(m$sort_trust), NA),
+    sortedby_unknown = vapply(meta, function(m) isTRUE(m$sortedby_unknown), NA),
+    unordered = rep(FALSE, length(inputs)),
+    descriptor = lapply(meta, descriptor_from_meta),
+    meta = meta
+  )
+  attr(inputs, "members") <- members
+  inputs
 }
 
 #' PROC SQL
@@ -355,12 +399,7 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   if (!inherits(.settings, "sasonr_settings")) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
-  inputs <- sql_form_tables(tables)
-  tmp <- proc_form_import(inputs)
-  on.exit(tmp$close(), add = TRUE)
-  eng_tmp <- new.env(parent = emptyenv())
-  eng_tmp$s <- tmp
-  lookup <- sql_tables_from_store(eng_tmp, load = FALSE)
+  inputs <- sql_form_work(sql_form_tables(tables))
   prog <- parse_program(sql_step_text(sql, opts), resolved = TRUE)
   types <- vapply(prog$steps, `[[`, "", "type")
   if (any(!types %in% c("sql_begin", "sql", "sql_end"))) {
@@ -381,10 +420,9 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   )
   res <- sas_sql_execute(
     stmts,
-    lookup,
+    inputs,
     options = exec_opts,
-    settings = .settings,
-    con = tmp$sql
+    settings = .settings
   )
   tabs <- lapply(seq_along(res@tables), function(i) {
     d <- chr_rtrim_cols(res@tables[[i]])
@@ -471,7 +509,12 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
   # the step goes on over the pieces (the NOTE on its printed pages)
   session$sql_piece <- if (!is.null(.sas_src)) sql_src_piece(.sas_src$text, isTRUE(.sas_src$end))
   on.exit(session$sql_piece <- NULL, add = TRUE)
-  script_submit(session, text, line, sql = TRUE, src = src)
+  prog <- parse_program(
+    lex_tokens(text, line),
+    resolved = TRUE,
+    sql_open = isTRUE(session$sql_piece$cont)
+  )
+  script_submit(session, text, line, prog = prog, src = src)
 }
 
 # The SAS text of a script's PROC SQL piece: list(cont, open), whether it

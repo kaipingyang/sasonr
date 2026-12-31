@@ -213,6 +213,26 @@ test_that("the step form runs in the session: WORK, macro variables, log", {
   )
 })
 
+test_that("sas_proc_step parses the SQL text once", {
+  s <- sas_session(work = list(adsl = adsl_sql))
+  withr::defer(sas_session_close(s))
+  orig <- sasonr:::parse_program
+  n <- 0L
+  local_mocked_bindings(
+    parse_program = function(...) {
+      n <<- n + 1L
+      orig(...)
+    }
+  )
+  local_mocked_bindings(
+    script_sql_chunks = function(...) {
+      rlang::abort("the SQL text was split again")
+    }
+  )
+  s |> sas_proc_step(sas_proc_sql("select * from adsl;"))
+  expect_identical(n, 1L)
+})
+
 test_that("a script writes PROC SQL as sas_proc_step(sas_proc_sql()) and runs it back", {
   prog <- "data a; x = 1; output; x = 2; output; run;
 proc sql outobs=1 noprint;

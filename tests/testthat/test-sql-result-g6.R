@@ -141,6 +141,21 @@ test_that("a function NOTE of the pure execution is recorded", {
   expect_true(any(grepl("Invalid argument to function MDY", res@events$text, fixed = TRUE)))
 })
 
+test_that("an approximate-feature warning is an event, in statement order", {
+  withr::local_options(sasonr.strict = FALSE)
+  res <- suppressWarnings(g6_exec(
+    "proc sql noprint;
+       create table s as select g, sum(x) as s from a group by g;
+     quit;",
+    list(a = data.frame(g = c(1, 2), x = c(0.1, 0.2))),
+    options = list(notes = TRUE, step_notes = TRUE)
+  ))
+  expect_true("sql.approx" %in% res@events$id)
+  ev <- res@events[res@events$id == "sql.approx", , drop = FALSE]
+  expect_identical(ev$level, "warning")
+  expect_true(any(grepl("without a defined order", ev$text, fixed = TRUE)))
+})
+
 test_that("DICTIONARY sees the tables made by the same segment", {
   res <- g6_exec(
     "proc sql noprint;
@@ -247,5 +262,5 @@ test_that("the validator checks the event types and the INTO names", {
     new_sas_sql_result(into = stats::setNames(c("1", "2"), c("x", "x"))),
     "unique"
   )
-  expect_error(new_sas_sql_result(status = "unclassified"), "status")
+  expect_true(S7::S7_inherits(new_sas_sql_result(status = "unclassified"), sas_sql_result))
 })

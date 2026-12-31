@@ -256,7 +256,7 @@ html_base_sql <- function(tb) {
 sql_html_output <- function(eng, res, line) {
   s <- eng$session
   if (!isTRUE(s$ods_html)) {
-    return(invisible())
+    return(list())
   }
   tables <- if (is.null(res)) {
     list()
@@ -282,12 +282,31 @@ sql_html_output <- function(eng, res, line) {
     proctitle = FALSE
   )
   o$proclabel <- eng$sql_proclabel
-  eng$html <- c(eng$html, list(o))
   if (!is.null(s$ods_html_file)) {
     # (a table the HTML view does not cover fails loud here)
     lapply(tables, html_base_sql)
-    s$ods_html_file$outputs <- c(s$ods_html_file$outputs, list(o))
   }
-  session_emit("step_finished", s, list(o))
+  list(o)
+}
+
+# Commit the HTML outputs of one SQL segment after the WORK and metadata
+# changes have been flushed (and after lib_flush()): the HTML destination,
+# the ODS HTML FILE= page list and the step_finished hooks.
+sql_html_commit <- function(eng, outs) {
+  if (!length(outs)) {
+    return(invisible())
+  }
+  s <- eng$session
+  n0 <- length(eng$html)
+  eng$html[n0 + seq_along(outs)] <- outs
+  if (!is.null(s$ods_html_file)) {
+    out0 <- s$ods_html_file$outputs
+    k0 <- length(out0)
+    out0[k0 + seq_along(outs)] <- outs
+    s$ods_html_file$outputs <- out0
+  }
+  for (o in outs) {
+    session_emit("step_finished", s, list(o))
+  }
   invisible()
 }

@@ -157,9 +157,7 @@ sql_adapter_apply <- function(eng, res, st) {
         attr(d, "sql.work_out") <- NULL
         assign(nm, d, envir = s$work)
         sql_duck_forget(s, nm)
-        if (!is.null(out)) {
-          work_out_set(s, nm, d, out)
-        }
+        work_out_set(s, nm, d, out)
       }
       for (nm in names(res@views)) {
         s$views[[nm]] <- res@views[[nm]]
@@ -172,6 +170,7 @@ sql_adapter_apply <- function(eng, res, st) {
         s$views[[nm]] <- NULL
         s$unordered <- setdiff(s$unordered, nm)
         sql_duck_forget(s, nm)
+        work_out_set(s, nm, NULL, list())
       }
       if (st$kind %in% c("create_table", "create_like", "create_cols")) {
         s$unordered <- setdiff(s$unordered, names(res@tables))
@@ -210,6 +209,7 @@ sql_adapter_apply <- function(eng, res, st) {
         }
       }
       # G7 tables: listing and HTML, in statement order
+      html_out <- list()
       if (identical(st$kind, "select") && !isTRUE(res@state$options$noprint)) {
         if (length(res@ods)) {
           for (tb in res@ods) {
@@ -224,12 +224,13 @@ sql_adapter_apply <- function(eng, res, st) {
               proc = "sql"
             )
           }
-          sql_html_output(eng, res@ods, st$line)
+          html_out <- sql_html_output(eng, res@ods, st$line)
         } else if (length(res@counts) && identical(res@counts[[1L]], 0)) {
-          sql_html_output(eng, list(), st$line)
+          html_out <- sql_html_output(eng, list(), st$line)
         }
       }
       lib_flush(eng)
+      sql_html_commit(eng, html_out)
       ok <- TRUE
     },
     error = function(e) {
@@ -241,7 +242,7 @@ sql_adapter_apply <- function(eng, res, st) {
 }
 
 # Run one parsed SQL statement in the session through the pure execution part.
-sql_adapter_step <- function(eng, st) {
+sql_adapter_step <- function(eng, st, tables = NULL) {
   s <- eng$session
   tm <- eng$timing
   if (identical(st$kind, "create_view") && length(lib_step_refs(st$query))) {
@@ -251,7 +252,7 @@ sql_adapter_step <- function(eng, st) {
   if (!is.null(tm)) {
     timing_mark(tm, "read")
   }
-  tables <- sql_session_tables(eng)
+  tables <- tables %||% sql_session_tables(eng)
   opts <- eng$sql_opts %||% list()
   opts$notes <- isTRUE(s$options$notes)
   opts$step_notes <- isTRUE(eng$step_notes)

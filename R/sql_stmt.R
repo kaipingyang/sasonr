@@ -196,6 +196,15 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
   nms <- unique(c(data_nms, view_nms))
   nms <- nms[order(toupper(nms), method = "radix")]
   n <- length(nms)
+  # The descriptors and member metadata of the data members by the identity
+  # of their metadata: one statement segment does not rebuild every member,
+  # and a member whose metadata was replaced gets a new entry.
+  cache <- s$sql$member_meta
+  if (is.null(cache)) {
+    cache <- new.env(parent = emptyenv())
+    s$sql$member_meta <- cache
+  }
+  unordered_flags <- match(nms, s$unordered, nomatch = 0L) > 0L
   libname <- rep("WORK", n)
   memname <- toupper(nms)
   memtype <- character(n)
@@ -206,6 +215,7 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
   sortedby_unknown <- logical(n)
   unordered <- logical(n)
   descs <- vector("list", n)
+  metas <- vector("list", n)
   for (i in seq_len(n)) {
     nm <- nms[i]
     if (nm %in% view_nms) {
@@ -231,11 +241,32 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
       } else {
         NA_real_
       }
-      sort_trust[i] <- isTRUE(m$sort_trust)
-      sortedby_unknown[i] <- isTRUE(m$sortedby_unknown)
-      unordered[i] <- nm %in% s$unordered
+      addr <- rlang::obj_address(m)
+      entry <- get0(nm, envir = cache, inherits = FALSE)
+      if (is.null(entry) || !identical(entry$addr, addr)) {
+        desc <- sql_dict_descriptor(m, libname[i], memname[i])
+        entry <- list(
+          addr = addr,
+          desc = desc,
+          meta = m,
+          memlabel = m$memlabel %||% "",
+          typemem = m$typemem %||% "",
+          sort_trust = isTRUE(m$sort_trust),
+          sortedby_unknown = isTRUE(m$sortedby_unknown)
+        )
+        assign(nm, entry, envir = cache)
+      }
+      descs[[i]] <- entry$desc
+      metas[[i]] <- entry$meta
+      memlabel[i] <- entry$memlabel
+      typemem[i] <- entry$typemem
+      sort_trust[i] <- entry$sort_trust
+      sortedby_unknown[i] <- entry$sortedby_unknown
+      unordered[i] <- unordered_flags[i]
+      next
     }
     descs[[i]] <- sql_dict_descriptor(m, libname[i], memname[i])
+    metas[[i]] <- m
     memlabel[i] <- m$memlabel %||% ""
     typemem[i] <- m$typemem %||% ""
   }
@@ -249,7 +280,8 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
     sort_trust = sort_trust,
     sortedby_unknown = sortedby_unknown,
     unordered = unordered,
-    descriptor = descs
+    descriptor = descs,
+    meta = metas
   )
   f <- function(name) {
     nm <- tolower(sub("^work[.]", "", name, ignore.case = TRUE))
@@ -263,6 +295,8 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
   }
   attr(f, "members") <- members
   attr(f, "views") <- s$views
+  attr(f, "meta") <- s$meta
+  attr(f, "work_out") <- s$work_out
   f
 }
 
@@ -765,18 +799,11 @@ sql_values_type_msg <- function(k, ri) {
 # other type in a VALUES clause, or a character constant set into a numeric
 # column by UPDATE.  The ERROR as a condition (raised by the caller), or NULL
 # when the statement is only "not executed".
-sql_noexec_check <- function(eng, st) {
-  old_s <- eng$s
-  eng$s <- eng$session %||% eng$s
-  on.exit(
-    {
-      if (is.null(old_s)) eng$s <- NULL else eng$s <- old_s
-    },
-    add = TRUE
-  )
+sql_noexec_check <- function(eng, st, tables) {
+  meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  views <- attr(tables, "views", exact = TRUE) %||% list()
   exists_tbl <- function(nm) {
-    exists(nm, envir = eng$s$work, inherits = FALSE) ||
-      !is.null(eng$s$views[[nm]])
+    nm %in% names(views) || !is.null(tables(nm))
   }
   # (an ERROR found under NOEXEC leaves the way the step ends unchanged:
   # sql_timing "syntax")
@@ -804,11 +831,11 @@ sql_noexec_check <- function(eng, st) {
     if (!exists_tbl(st$table)) {
       return(no_file(st$table))
     }
-    d <- get0(st$table, envir = eng$s$work, inherits = FALSE)
+    d <- tables(st$table)
     if (is.null(d)) {
       return(NULL)
     }
-    m <- eng$s$meta[[st$table]] %||% descriptor_from_df(d)
+    m <- meta[[st$table]] %||% descriptor_from_df(d)
     is_char <- function(v) {
       identical(m$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num"), "char")
     }
@@ -858,7 +885,7 @@ sql_noexec_check <- function(eng, st) {
         identical(f[[1]]$kind, "table") &&
         is.null(f[[1]]$libref)
     ) {
-      miss <- sql_noexec_missing_cols(eng, q)
+      miss <- sql_noexec_missing_cols(eng, q, tables)
       if (length(miss) == 1L) {
         e <- err(paste0(
           "The following columns were not found in the contributing tables: ",
@@ -883,13 +910,15 @@ sql_noexec_check <- function(eng, st) {
 # The columns (as written) that a SELECT of one WORK table names and the
 # table does not have, under NOEXEC; character() when there are none or the
 # table's columns are not known (a view, a nested query).
-sql_noexec_missing_cols <- function(eng, q) {
+sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
-  d <- get0(tbl$name, envir = eng$s$work, inherits = FALSE)
-  if (is.null(d) || !is.null(eng$s$views[[tbl$name]])) {
+  meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  views <- attr(tables, "views", exact = TRUE) %||% list()
+  d <- tables(tbl$name)
+  if (is.null(d) || tbl$name %in% names(views)) {
     return(character())
   }
-  have <- tolower(eng$s$meta[[tbl$name]]$vars %||% names(d))
+  have <- tolower(meta[[tbl$name]]$vars %||% names(d))
   quals <- tolower(c(tbl$name, tbl$alias))
   aliases <- tolower(unlist(lapply(q$items, `[[`, "alias")))
   out <- character()
