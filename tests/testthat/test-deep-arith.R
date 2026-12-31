@@ -92,3 +92,21 @@ test_that("nested function calls beyond the parser limit fail loud", {
     class = "sasonr_unsupported"
   )
 })
+
+test_that("a deep prefix-minus chain fails loud in time linear in its depth", {
+  skip_if_not_perf()
+  neg_prog <- function(d) paste0("data a; x = 1; nn = ", strrep("- ", d), "x; run;")
+  run_neg <- function(d) {
+    system.time(
+      expect_error(
+        sas_run(neg_prog(d)),
+        "deeper than R's parser limit",
+        class = "sasonr_unsupported"
+      )
+    )[["elapsed"]]
+  }
+  run_neg(100)
+  t500 <- run_neg(500)
+  t2000 <- run_neg(2000)
+  expect_lt(t2000 / max(t500, 0.001), 8)
+})

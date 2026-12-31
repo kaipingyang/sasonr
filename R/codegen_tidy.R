@@ -171,32 +171,31 @@ deep_arith_split <- function(e, cx, guard = NULL) {
     hs = NULL,
     stage = 0L
   )
-  push_val <- function(v) {
-    if (vtop == length(vals)) {
-      length(vals) <- 2L * length(vals)
-    }
-    vtop <<- vtop + 1L
-    vals[[vtop]] <<- v
-  }
-  push_stack <- function(fr) {
-    if (top == length(stack)) {
-      length(stack) <- 2L * length(stack)
-    }
-    top <<- top + 1L
-    stack[[top]] <<- fr
-  }
+  # The pushes are written out in the loop: a closure assigning into an
+  # element of `stack` or `vals` with `<<-` copies the whole list each time.
+  # A frame is stored back with `stack[top] <- list(fr)`: `stack[[top]] <- fr`
+  # with a bound `fr` makes R walk the whole frame (its expression included)
+  # looking for a reference cycle.  Either is quadratic in the depth.
   while (top > 0L) {
     fr <- stack[[top]]
     if (fr$stage == 0L) {
       if (!is.call(fr$e)) {
-        push_val(list(v = fr$e, h = 0L))
+        if (vtop == length(vals)) {
+          length(vals) <- 2L * length(vals)
+        }
+        vtop <- vtop + 1L
+        vals[[vtop]] <- list(v = fr$e, h = 0L)
         stack[top] <- list(NULL)
         top <- top - 1L
         next
       }
       fr$args <- as.list(fr$e)
       if (!length(fr$args)) {
-        push_val(list(v = fr$e, h = 0L))
+        if (vtop == length(vals)) {
+          length(vals) <- 2L * length(vals)
+        }
+        vtop <- vtop + 1L
+        vals[[vtop]] <- list(v = fr$e, h = 0L)
         stack[top] <- list(NULL)
         top <- top - 1L
         next
@@ -206,8 +205,12 @@ deep_arith_split <- function(e, cx, guard = NULL) {
       fr$hs <- integer(length(fr$args))
       fr$stage <- 1L
       fr$i <- 1L
-      stack[[top]] <- fr
-      push_stack(list(e = fr$args[[1L]], stage = 0L))
+      stack[top] <- list(fr)
+      if (top == length(stack)) {
+        length(stack) <- 2L * length(stack)
+      }
+      top <- top + 1L
+      stack[[top]] <- list(e = fr$args[[1L]], stage = 0L)
       next
     }
     r <- vals[[vtop]]
@@ -217,8 +220,12 @@ deep_arith_split <- function(e, cx, guard = NULL) {
     fr$hs[[fr$i]] <- r$h
     if (fr$i < length(fr$args)) {
       fr$i <- fr$i + 1L
-      stack[[top]] <- fr
-      push_stack(list(e = fr$args[[fr$i]], stage = 0L))
+      stack[top] <- list(fr)
+      if (top == length(stack)) {
+        length(stack) <- 2L * length(stack)
+      }
+      top <- top + 1L
+      stack[[top]] <- list(e = fr$args[[fr$i]], stage = 0L)
       next
     }
     e2 <- as.call(fr$vals)
@@ -236,7 +243,11 @@ deep_arith_split <- function(e, cx, guard = NULL) {
     }
     stack[top] <- list(NULL)
     top <- top - 1L
-    push_val(list(v = e2, h = h))
+    if (vtop == length(vals)) {
+      length(vals) <- 2L * length(vals)
+    }
+    vtop <- vtop + 1L
+    vals[[vtop]] <- list(v = e2, h = h)
   }
   vals[[vtop]]$v
 }
