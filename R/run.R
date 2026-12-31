@@ -1184,7 +1184,7 @@ engine_exec_steps <- function(eng, text, line) {
       } else {
         # sas_translate(): the layouts of the tables the statement makes
         # (sql_layout.R), kept with the step
-        eng$steps[[length(eng$steps)]]$meta <- sql_layout_stmt(eng, step$stmt)
+        eng$steps[[length(eng$steps)]]$meta <- sql_layout_adapter(eng, step$stmt)
       }
       if (!is.null(tm)) {
         timing_mark(tm, "log")

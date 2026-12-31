@@ -296,7 +296,7 @@ mv_get <- function(ses, name) {
 
 # sas_translate() (spec 20, D12): the macro variables whose values are known
 # only at run time (`ses$rt_vars`, `ses$rt_prefixes` for INTO :name- ranges
-# without an end: sql_layout_stmt()).  A read of one of them in the text of
+# without an end: sql_layout_adapter()).  A read of one of them in the text of
 # open code (a reference the macro processor resolves in "code" mode outside
 # a macro) marks the chunk (`rt_touch_code`); a read by %PUT changes no text;
 # a read by %LET makes the variable set a run-time one too (mp_let()); any

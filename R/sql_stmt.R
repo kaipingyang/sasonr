@@ -602,7 +602,10 @@ sql_stmt_create <- function(eng, st) {
   q <- st$query
   # the layout planned without rows (sql_layout.R), checked against the table
   # made
-  planned <- sql_create_plan_of(eng, st)$layout
+  planned <- sql_create_plan(
+    st$query,
+    sql_layout_known(sql_session_layout_inputs(eng, sql_layout_refs(st$query)))
+  )$layout
   res <- sql_to_duck(eng, q, st$line, stmt = "create")
   remerge <- isTRUE(res$remerge)
   known <- TRUE

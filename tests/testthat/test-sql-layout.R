@@ -121,7 +121,7 @@ test_that("proc_plan() of a CREATE TABLE IR is undetermined without input layout
 
 test_that("a CREATE TABLE whose plan differs from the table made fails loud", {
   local_mocked_bindings(
-    sql_create_plan_of = function(eng, st, header = FALSE) {
+    sql_create_plan = function(q, inputs) {
       list(
         layout = new_descriptor(
           names = "x",
@@ -139,6 +139,101 @@ test_that("a CREATE TABLE whose plan differs from the table made fails loud", {
   )
   code <- "data a; x = 1; run; proc sql; create table b as select x from a; quit;"
   expect_error(sas_run(code, on_error = "abort"), class = "sasonr_layout_mismatch")
+})
+
+g8_layout_members <- function(desc, memtype = "DATA", memname = "A") {
+  tibble::tibble(
+    libname = "WORK",
+    memname = memname,
+    memtype = memtype,
+    nobs = 1,
+    memlabel = "",
+    typemem = "",
+    descriptor = list(desc)
+  )
+}
+
+g8_layout_stmt <- function(code) {
+  prog <- parse_program(code, resolved = TRUE)
+  prog$steps[[2]]$stmt
+}
+
+test_that("sql_layout_plan_of() is a pure plan over the member metadata", {
+  lay <- descriptor_from_meta(list(
+    vars = "x",
+    type = list(x = "num"),
+    len = list(x = 8L),
+    disp = list(x = "X")
+  ))
+  members <- g8_layout_members(lay)
+  st <- g8_layout_stmt("proc sql; create table b as select x from a; quit;")
+  p <- sasonr:::sql_layout_plan_of(st, members)
+  expect_true(S7::S7_inherits(p, sasonr:::sql_layout_plan))
+  expect_identical(p@kind, "create_table")
+  expect_identical(p@table, "b")
+  expect_true(descriptor_known(p@descriptor))
+  expect_identical(p@forget, "b")
+  expect_identical(p@ordered, "b")
+  expect_identical(p@last, list(name = "b", view = FALSE))
+  # a VIEW row has no descriptor: the plan is undetermined and the view is
+  # never run
+  v <- members
+  v$memtype <- "VIEW"
+  v$descriptor <- list(NULL)
+  pv <- sasonr:::sql_layout_plan_of(st, v)
+  expect_true(S7::S7_inherits(pv@descriptor, sas_layout_undetermined))
+  expect_identical(pv@ordered, character())
+  # SELECT ... INTO is data only
+  si <- g8_layout_stmt(
+    "proc sql; select max(x) into :m trimmed from a; quit;"
+  )
+  pi <- sasonr:::sql_layout_plan_of(si, members)
+  expect_null(pi@descriptor)
+  expect_identical(pi@into$rt_vars, "m")
+})
+
+test_that("sql_layout_plan validator checks its fields", {
+  expect_error(
+    sasonr:::sql_layout_plan(
+      kind = "create_table",
+      table = character(),
+      descriptor = NULL,
+      sort_unknown = FALSE,
+      forget = character(),
+      ordered = character(),
+      last = list(name = "b", view = FALSE),
+      into = NULL
+    ),
+    "last"
+  )
+  expect_error(
+    sasonr:::sql_layout_plan(
+      kind = "create_table",
+      table = "b",
+      descriptor = NULL,
+      sort_unknown = FALSE,
+      forget = character(),
+      ordered = "c",
+      last = NULL,
+      into = NULL
+    ),
+    "ordered"
+  )
+})
+
+test_that("the adapter applies the plan to the session metadata", {
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  withr::defer(sas_session_close(s))
+  s$unordered <- "b"
+  eng <- new.env(parent = emptyenv())
+  eng$session <- s
+  eng$lib_written <- character()
+  st <- g8_layout_stmt("proc sql; create table b as select x from a; quit;")
+  made <- sasonr:::sql_layout_adapter(eng, st)
+  expect_true(descriptor_known(descriptor_from_meta(s$meta$b)))
+  expect_false("b" %in% s$unordered)
+  expect_identical(names(made), "b")
+  expect_identical(s$last, "b")
 })
 
 test_that("INTO: keeps only the steps whose text reads its macro variables", {
