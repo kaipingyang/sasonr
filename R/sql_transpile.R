@@ -279,7 +279,17 @@ sqt_table <- function(src, eng, line) {
     key <- paste0(".dict.", dict)
     df <- d
   } else if (identical(src$libref, "sashelp")) {
-    d <- sashelp_member(name, line)
+    d <- get0(tolower(name), envir = eng$s$sashelp, inherits = FALSE)
+    if (is.null(d)) {
+      abort_unsupported(
+        paste0(
+          "SASHELP.",
+          toupper(name),
+          " (not in the SASHELP directory: set options(sasonr.sashelp_dir) or SASONR_SASHELP_DIR)"
+        ),
+        line
+      )
+    }
     m <- sas_descriptor(d)
     key <- paste0(".sashelp.", name)
     df <- d

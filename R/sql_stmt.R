@@ -621,7 +621,10 @@ sql_stmt_create <- function(eng, st) {
   # made
   planned <- sql_create_plan(
     st$query,
-    sql_layout_known(sql_session_layout_inputs(eng, sql_layout_refs(st$query)))
+    sql_layout_known(
+      eng$layout_inputs %||%
+        sql_local_layout_inputs(eng$s$meta, eng$s$views, sql_layout_refs(st$query))
+    )
   )$layout
   res <- sql_to_duck(eng, q, st$line, stmt = "create")
   remerge <- isTRUE(res$remerge)

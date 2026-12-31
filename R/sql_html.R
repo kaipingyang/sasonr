@@ -287,25 +287,3 @@ sql_html_output <- function(eng, res, line) {
   }
   list(o)
 }
-
-# Commit the HTML outputs of one SQL segment after the WORK and metadata
-# changes have been flushed (and after lib_flush()): the HTML destination,
-# the ODS HTML FILE= page list and the step_finished hooks.
-sql_html_commit <- function(eng, outs) {
-  if (!length(outs)) {
-    return(invisible())
-  }
-  s <- eng$session
-  n0 <- length(eng$html)
-  eng$html[n0 + seq_along(outs)] <- outs
-  if (!is.null(s$ods_html_file)) {
-    out0 <- s$ods_html_file$outputs
-    k0 <- length(out0)
-    out0[k0 + seq_along(outs)] <- outs
-    s$ods_html_file$outputs <- out0
-  }
-  for (o in outs) {
-    session_emit("step_finished", s, list(o))
-  }
-  invisible()
-}

@@ -305,6 +305,10 @@ sql_adapter_step <- function(eng, st, tables = NULL) {
     timing_mark(tm, "read")
   }
   tables <- tables %||% sql_session_tables(eng)
+  sh_tables <- sql_sashelp_tables_for(list(st))
+  if (!is.null(sh_tables)) {
+    attr(tables, "sashelp") <- sh_tables
+  }
   opts <- eng$sql_opts %||% list()
   opts$notes <- isTRUE(s$options$notes)
   opts$step_notes <- isTRUE(eng$step_notes)
@@ -313,6 +317,9 @@ sql_adapter_step <- function(eng, st, tables = NULL) {
   opts$nosqlremerge <- isTRUE(s$options$nosqlremerge)
   opts$state <- list(mono_carry = isTRUE(eng$sql_mono_carry))
   opts$catch_errors <- identical(eng$on_error, "sas")
+  if (identical(st$kind, "create_table")) {
+    opts$layout_inputs <- list(sql_session_layout_inputs(eng, sql_layout_refs(st$query)))
+  }
   res <- sas_sql_execute(
     list(st),
     tables,
@@ -476,4 +483,77 @@ sql_layout_adapter <- function(
     )
   }
   made
+}
+
+# Commit the HTML outputs of one SQL segment after the WORK and metadata
+# changes have been flushed (and after lib_flush()): the HTML destination,
+# the ODS HTML FILE= page list and the step_finished hooks.
+
+# Commit the HTML outputs of one SQL segment after the WORK and metadata
+# changes have been flushed (and after lib_flush()): the HTML destination,
+# the ODS HTML FILE= page list and the step_finished hooks.
+
+# Commit the HTML outputs of one SQL segment after the WORK and metadata
+# changes have been flushed (and after lib_flush()): the HTML destination,
+# the ODS HTML FILE= page list and the step_finished hooks.
+sql_html_commit <- function(eng, outs) {
+  if (!length(outs)) {
+    return(invisible())
+  }
+  s <- eng$session
+  n0 <- length(eng$html)
+  eng$html[n0 + seq_along(outs)] <- outs
+  if (!is.null(s$ods_html_file)) {
+    out0 <- s$ods_html_file$outputs
+    k0 <- length(out0)
+    out0[k0 + seq_along(outs)] <- outs
+    s$ods_html_file$outputs <- out0
+  }
+  for (o in outs) {
+    session_emit("step_finished", s, list(o))
+  }
+  invisible()
+}
+
+# SASHELP members named in FROM of `stmts`, read through the core SASHELP
+# reader and passed to `sas_sql_execute()` on the data-only `sashelp`
+# attribute of the `tables` lookup (the `members` metadata of the lookup is
+# left untouched). Members absent from the SASHELP directory are omitted so
+# the SQL query itself fails loud with the statement line as before.
+sql_sashelp_tables_for <- function(stmts) {
+  collect <- function(x, line) {
+    if (!is.list(x)) {
+      return(list())
+    }
+    here <- if (
+      is.character(x$libref) &&
+        length(x$libref) == 1L &&
+        identical(tolower(x$libref), "sashelp") &&
+        is.character(x$name) &&
+        length(x$name) == 1L
+    ) {
+      list(list(name = tolower(x$name), line = x$line %||% line))
+    } else {
+      list()
+    }
+    sub <- lapply(x, function(el) if (is.list(el)) collect(el, line) else list())
+    c(here, unlist(sub, recursive = FALSE, use.names = FALSE))
+  }
+  recs <- unlist(
+    lapply(stmts, function(st) collect(st, st$line %||% 1L)),
+    recursive = FALSE,
+    use.names = FALSE
+  )
+  if (!length(recs)) {
+    return(NULL)
+  }
+  nms <- vapply(recs, `[[`, character(1), "name")
+  recs <- recs[!duplicated(nms)]
+  keep <- vapply(recs, function(rec) !is.null(sashelp_files(rec$name)), logical(1))
+  recs <- recs[keep]
+  if (!length(recs)) {
+    return(NULL)
+  }
+  out <- lapply(recs, function(rec) sashelp_member(rec$name, rec$line))
+  stats::setNames(out, vapply(recs, `[[`, character(1), "name"))
 }
