@@ -583,9 +583,7 @@ an_compare_done <- function(e, st) {
 
 # The checks and conversions of a binary operator after its operands.
 an_binary_done <- function(e, st) {
-  # a WHERE concatenation longer than 32767 characters selects no row
-  # where the DATA step value (truncated to 32767) is compared; not
-  # implemented
+  # a WHERE concatenation longer than 32767 characters is not supported
   # WHERE and PROC SQL do not convert numbers for a concatenation
   if (
     e$op == "||" &&
@@ -1126,11 +1124,17 @@ assign_target_type <- function(st, name, value, line) {
   vt <- expr_type(value, st)
   inf <- st$info[[name]]
   if (is.na(inf$type)) {
+    if (vt$type == "char" && vt$len > 32767L) {
+      abort_unsupported(
+        "a character expression result longer than 32767 bytes",
+        line
+      )
+    }
     reg_var(
       st,
       name,
       vt$type,
-      if (vt$type == "char") min(as.integer(vt$len), 32767L) else NA_integer_
+      if (vt$type == "char") as.integer(vt$len) else NA_integer_
     )
   } else if (inf$type != vt$type) {
     value <- an_convert(value, inf$type, st, len = if (inf$type == "char") inf$len)
