@@ -235,6 +235,6 @@ tab_output_data <- function(tables, sp, line) {
   }
   meta <- proc_out_meta(cols)
   data <- tibble::new_tibble(data, nrow = nobs)
-  names(data) <- meta$vars
+  names(data) <- meta@names
   list(data = data, meta = meta)
 }

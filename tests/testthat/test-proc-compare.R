@@ -440,12 +440,15 @@ test_that("the OUTSTATS= data set labels its columns", {
     ),
     "STAT"
   )
-  expect_identical(st$meta$labels[["_pctdif_"]], "Statistic for Percent Difference Values")
-  expect_identical(st$meta$len[["_var_"]], 1L)
+  expect_identical(
+    st$meta@labels[[match("_pctdif_", st$meta@names)]],
+    "Statistic for Percent Difference Values"
+  )
+  expect_identical(st$meta@lengths[[match("_var_", st$meta@names)]], 1L)
   # WORK names are lower case, the display case is in the metadata
   expect_identical(names(st$data), c("_var_", "_type_", "_base_", "_comp_", "_dif_", "_pctdif_"))
   expect_identical(
-    unlist(st$meta$disp, use.names = FALSE),
+    st$meta@disp,
     c("_VAR_", "_TYPE_", "_BASE_", "_COMP_", "_DIF_", "_PCTDIF_")
   )
 })

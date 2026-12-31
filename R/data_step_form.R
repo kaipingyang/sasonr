@@ -1677,15 +1677,6 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   if (length(unk)) {
     fail(paste0("sas_attrs() names variables that are not output: ", paste(unk, collapse = " ")))
   }
-  out_m <- list(
-    vars = vars,
-    type = list(),
-    len = list(),
-    formats = list(),
-    disp = list(),
-    labels = list(),
-    informats = list()
-  )
   # the columns are replaced in the bare list (a tibble's `[[<-` checks the
   # whole data frame per column: time n^2 in the columns), the data frame's
   # attributes restored after the loop
@@ -1696,49 +1687,21 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   # variable built in preallocated lists (a list grown by name is copied per
   # variable): time linear in the columns
   n <- length(vars)
-  one <- function(v, x) if (is.null(x)) list() else stats::setNames(list(x), v)
-  m_fields <- c("type", "len", "labels", "formats", "informats")
-  m_at <- if (is.null(m)) {
-    stats::setNames(vector("list", length(m_fields)), m_fields)
-  } else {
-    fields <- list(
-      type = stats::setNames(as.list(m@types), m@names),
-      len = stats::setNames(as.list(m@lengths), m@names),
-      labels = stats::setNames(m@labels, m@names),
-      formats = stats::setNames(m@formats, m@names),
-      informats = stats::setNames(m@informats, m@names)
-    )
-    lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(fields[[f]], vars))
-  }
   attrs_at <- list_lookup(unclass(attrs), vars_old)
   in_input <- vars_old %in% rd$input_vars
   disp_in <- list_lookup(as.list(rd$disp), vars_old)
-  in_fields <- c("len", "labels", "formats", "informats")
   src <- rep(NA_integer_, n)
-  in_at <- vector("list", length(spec$inputs))
   for (k in seq_along(spec$inputs)) {
     im <- spec$in_meta[[spec$inputs[[k]]$name]]
     if (!is.null(im)) {
       src[is.na(src) & in_input & vars_old %in% im@names] <- k
-      if (any(src == k, na.rm = TRUE)) {
-        im_fields <- list(
-          len = stats::setNames(as.list(im@lengths), im@names),
-          labels = stats::setNames(im@labels, im@names),
-          formats = stats::setNames(im@formats, im@names),
-          informats = stats::setNames(im@informats, im@names)
-        )
-        in_at[[k]] <- lapply(stats::setNames(in_fields, in_fields), function(f) {
-          list_lookup(im_fields[[f]], vars_old)
-        })
-      }
     }
   }
   type_l <- len_l <- fmt_l <- inf_l <- lab_l <- disp_l <- vector("list", n)
   for (j in seq_along(vars)) {
     v <- vars[j]
     vo <- vars_old[j]
-    m_v <- lapply(m_at, function(x) one(v, x[[j]]))
-    mi_v <- if (!is.na(src[j])) lapply(in_at[[src[j]]], function(x) one(vo, x[[j]]))
+    mi <- if (!is.na(src[j])) spec$in_meta[[spec$inputs[[src[j]]]$name]] else NULL
     x <- d[[j]]
     attributes(x) <- NULL
     type <- if (is.character(x)) {
@@ -1753,22 +1716,23 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.logical(x) && identical(type, "num")) {
       x <- as.numeric(x)
     }
-    if (spec$src && !identical(type, m_v$type[[v]])) {
+    m_type <- if (is.null(m)) NULL else descriptor_value(m, "types", v)
+    if (spec$src && !identical(type, m_type)) {
       fail(paste0(
         "column ",
         v,
         " is ",
         class(x)[1],
         "; `.sas_src` makes it ",
-        if (m_v$type[[v]] == "char") "character" else "numeric (double)"
+        if (identical(m_type, "char")) "character" else "numeric (double)"
       ))
     }
     if (is.null(type)) {
       fail(paste0("column ", v, " is ", class(x)[1], "; a variable is character or double"))
     }
-    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m_v, fail, mi = mi_v, vo = vo)
+    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m, fail, mi = mi, vo = vo)
     if (spec$src) {
-      ds_form_attr_check(v, a, m_v, fail)
+      ds_form_attr_check(v, a, m, fail)
     }
     if (spec$translated) {
       # the translation stores its values as the program path does
@@ -1804,18 +1768,26 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       }
     )
   }
-  # as assignments by name: an element set to NULL is left out
-  named <- function(x) {
-    if (!length(x)) list() else Filter(Negate(is.null), stats::setNames(x, vars))
-  }
-  out_m$type <- named(type_l)
-  out_m$len <- named(len_l)
-  out_m$formats <- named(fmt_l)
-  out_m$informats <- named(inf_l)
-  out_m$labels <- named(lab_l)
-  out_m$disp <- named(disp_l)
+  out_m <- new_descriptor(
+    names = vars,
+    disp = vapply(disp_l, function(x) as.character(x %||% ""), ""),
+    types = unlist(type_l, use.names = FALSE),
+    lengths = as.integer(unlist(len_l, use.names = FALSE)),
+    formats = fmt_l,
+    informats = inf_l,
+    labels = lab_l
+  )
+  attr(out_m, "sasonr_meta_order") <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "disp",
+    "labels",
+    "informats"
+  )
   attributes(d) <- d_attrs
-  list(data = tibble::as_tibble(d), meta = meta_descriptor(out_m))
+  list(data = tibble::as_tibble(d), meta = out_m)
 }
 
 # The new name of each output column `cols` (lower case, named by the old
@@ -1863,16 +1835,16 @@ ds_form_attr_derive <- function(
   unset <- structure(list(), class = "ds_form_unset")
   base <- if (!is.null(mi)) {
     list(
-      len = mi$len[[vo]] %||% 8L,
-      label = mi$labels[[vo]],
-      format = mi$formats[[vo]],
-      informat = mi$informats[[vo]]
+      len = descriptor_value(mi, "lengths", vo, 8L),
+      label = descriptor_value(mi, "labels", vo),
+      format = descriptor_value(mi, "formats", vo),
+      informat = descriptor_value(mi, "informats", vo)
     )
   } else if (type == "num") {
     list(len = 8L, label = NULL, format = NULL, informat = NULL)
   } else {
     list(
-      len = if (spec$src && !"len" %in% given) m$len[[v]] else unset,
+      len = if (spec$src && !"len" %in% given) descriptor_value(m, "lengths", v) else unset,
       label = NULL,
       format = NULL,
       informat = NULL
@@ -1927,10 +1899,10 @@ ds_form_attr_derive <- function(
 # The derived attributes `a` of `v` must equal the analysis `m` of `.sas_src`.
 ds_form_attr_check <- function(v, a, m, fail) {
   got <- list(
-    len = m$len[[v]] %||% 8L,
-    label = m$labels[[v]],
-    format = m$formats[[v]]$text,
-    informat = m$informats[[v]]$text
+    len = descriptor_value(m, "lengths", v, 8L),
+    label = descriptor_value(m, "labels", v),
+    format = descriptor_value(m, "formats", v)$text,
+    informat = descriptor_value(m, "informats", v)$text
   )
   want <- list(len = a$len, label = a$label, format = a$format$text, informat = a$informat$text)
   for (f in names(got)) {

@@ -157,8 +157,8 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL, truncate = TRU
     tr <- list()
     # looked up once for all variables (hashed matches, not a scan per variable)
     infs <- list_lookup(an$info, rec$out_names[seq_along(rec$vars)])
-    mls <- list_lookup(m$len, rec$vars)
-    mts <- list_lookup(m$type, rec$vars)
+    mls <- descriptor_lookup(m, "lengths", rec$vars)
+    mts <- descriptor_lookup(m, "types", rec$vars)
     for (j in seq_along(rec$vars)) {
       inf <- infs[[j]]
       ml <- mls[[j]]
@@ -329,35 +329,28 @@ proc_out_options <- function(df, m, opts, line = NULL, file = "", warned = FALSE
   if (length(opts) == 0) {
     return(list(data = df, meta = m))
   }
-  plan <- ds_out_plan(m$vars, opts, file, line)
+  plan <- ds_out_plan(m@names, opts, file, line)
   if (length(plan$warnings) > 0 && !warned) {
     abort_unsupported(sub("^WARNING: ", "", plan$warnings[1]), line)
   }
   keep <- plan$vars
   new <- plan$names
   df <- df[keep]
-  ren <- function(l) {
-    l <- l[intersect(keep, names(l))]
-    if (length(l) == 0) {
-      return(l)
-    }
-    names(l) <- new[match(names(l), keep)]
-    l
-  }
-  disp <- m$disp[keep]
+  idx <- match(keep, m@names)
+  disp <- m@disp[idx]
   ch <- new != keep
-  disp[ch] <- as.list(new[ch])
+  disp[ch] <- new[ch]
   names(df) <- new
   list(
     data = df,
-    meta = list(
-      vars = new,
-      type = ren(m$type),
-      len = ren(m$len),
-      formats = ren(m$formats),
-      informats = ren(m$informats),
-      labels = ren(m$labels),
-      disp = stats::setNames(disp, new)
+    meta = new_descriptor(
+      names = new,
+      disp = disp,
+      types = m@types[idx],
+      lengths = m@lengths[idx],
+      formats = m@formats[idx],
+      informats = m@informats[idx],
+      labels = m@labels[idx]
     )
   )
 }
@@ -456,7 +449,7 @@ ds_obs_rows <- function(n, firstobs = NULL, obs = NULL) {
 # translation time or its type is not the PDV type.
 where_vinfo <- function(rec, an) {
   m <- an$meta[[rec$name]]
-  if (is.null(m) || is.null(m$type)) {
+  if (is.null(m)) {
     return(function(v) NULL)
   }
   outs <- rec$out_names[seq_along(rec$vars)]
@@ -465,7 +458,11 @@ where_vinfo <- function(rec, an) {
     if (is.na(j)) {
       return(NULL)
     }
-    type <- m$type[[rec$vars[[j]]]]
+    i <- match(rec$vars[[j]], m@names)
+    if (is.na(i)) {
+      return(NULL)
+    }
+    type <- m@types[[i]]
     inf <- an$info[[v]]
     if (is.null(type) || is.null(inf) || !identical(inf$type, type)) {
       return(NULL)

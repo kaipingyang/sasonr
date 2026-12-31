@@ -80,7 +80,10 @@ test_that("the step's products equal the program's and the procedure's result me
     )
   expect_identical(res$obs, list(read = 7L, used = 6L, excluded = 1L))
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(counts = sas_meta(s1)$counts))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(counts = sas_meta(s1)$counts)
+  )
   expect_identical(get("counts", envir = work), get("counts", envir = s1$work))
   expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
   # (the ChiSq table at full precision is outside the strict registry)

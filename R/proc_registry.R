@@ -491,9 +491,7 @@ proc_merge_session <- function(s, res, step) {
   proc_merge_diag(s, res)
   meta <- sas_rt_store(s$work, res$out)
   if (length(meta)) {
-    meta <- lapply(meta, meta_descriptor)
     s$meta[names(meta)] <- meta
-    meta <- lapply(meta, meta_list)
   }
   # the listing only while the LISTING destination receives it, or while a
   # check on the step's listing needs its lines (proc_listing_needed())

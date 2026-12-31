@@ -973,7 +973,7 @@ freq_form_outputs <- function(spec) {
   meta <- list()
   for (nm in names(lay)) {
     if (descriptor_known(lay[[nm]])) {
-      meta[[nm]] <- descriptor_meta(lay[[nm]])
+      meta[[nm]] <- lay[[nm]]
     }
   }
   list(names = unique(outs), meta = meta, warnings = character())
@@ -1398,7 +1398,7 @@ freq_compute <- function(df, sp) {
     }
     m <- proc_out_meta(cols)
     # the data set label of a TABLES OUT= data set
-    m$memlabel <- "Frequency Counts and Percentages"
+    m@memlabel <- "Frequency Counts and Percentages"
     outs[[nm]] <- proc_out_options(data, m, x$opts, x$line)
   }
   if (!is.null(sp$output)) {
@@ -5046,7 +5046,7 @@ freq_ods_output <- function(tables, spec, line) {
       )
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
@@ -5085,7 +5085,7 @@ freq_ods_output <- function(tables, spec, line) {
       switch(cc$src, table = rep(tbl_txt, n), tb[[cc$src]])
     })
     meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    meta@memlabel <- attr(tb, "label", exact = TRUE) %||% ""
     names(x) <- vapply(cols, `[[`, "", "name")
     return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
   }
@@ -5157,7 +5157,7 @@ freq_ods_output <- function(tables, spec, line) {
     )
   )
   meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
-  meta$memlabel <- attr(tables[[1]], "label", exact = TRUE)
+  meta@memlabel <- attr(tables[[1]], "label", exact = TRUE) %||% ""
   parts <- lapply(tables, function(tb) {
     n <- nrow(tb)
     lv <- trim(tb[[v]])
@@ -5173,6 +5173,6 @@ freq_ods_output <- function(tables, spec, line) {
     tibble::new_tibble(x, nrow = n)
   })
   data <- if (length(parts) == 1L) parts[[1L]] else ods_stack(parts)
-  names(data) <- meta$vars
+  names(data) <- meta@names
   list(data = data, meta = meta)
 }

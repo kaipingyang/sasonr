@@ -205,15 +205,16 @@ freq_output_cols <- function(sp, stats, ajchi) {
 # The layout of the data set with variables `cols` and data set options
 # `ds_opts` (KEEP=/DROP=/RENAME=).
 freq_layout_of <- function(cols, ds_opts, line, name) {
-  m <- proc_out_meta(cols)
-  if (anyDuplicated(m$vars)) {
+  nms <- vapply(cols, `[[`, "", "name")
+  if (anyDuplicated(nms)) {
     return(sas_layout_undetermined(reason = "a table variable has the name of a statistic"))
   }
+  m <- proc_out_meta(cols)
   if (length(ds_opts) > 0) {
-    d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m$vars)), m$vars))
+    d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m@names)), m@names))
     m <- proc_out_options(d0, m, ds_opts, line, name, warned = TRUE)$meta
   }
-  descriptor_from_meta(m)
+  m
 }
 
 # The layouts of the OUT= data sets and the OUTPUT statement data set, after

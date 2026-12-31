@@ -1,6 +1,6 @@
 slot_meta <- list(
-  a = descriptor_from_df(data.frame(g = c("A", "A", "B"), v = c(1, 2, 3))),
-  b = descriptor_from_df(data.frame(g = c("A", "B"), w = c(10, 20)))
+  a = sas_descriptor(data.frame(g = c("A", "A", "B"), v = c(1, 2, 3))),
+  b = sas_descriptor(data.frame(g = c("A", "B"), w = c(10, 20)))
 )
 slots_of <- function(code, meta = slot_meta) {
   d <- dsir_slots(sas_analyze(sas_parse(code)$steps[[1]], meta))

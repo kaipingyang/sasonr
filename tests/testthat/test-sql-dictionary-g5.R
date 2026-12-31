@@ -85,9 +85,9 @@ test_that("sql_dictionary() builds COLUMNS and TABLES from the member metadata",
 test_that("sql_dict_data() keeps the metadata of a dictionary table", {
   for (kind in names(sql_dict_cols)) {
     spec <- sql_dict_cols[[kind]]
-    old <- proc_out_meta(lapply(spec, function(c) {
+    old <- descriptor_meta(proc_out_meta(lapply(spec, function(c) {
       list(name = c[1], disp = c[1], char = c[2] == "char", len = as.integer(c[3]), label = c[4])
-    }))
+    })))
     dd <- sql_dict_data(g5_lookup, kind, 1L)
     expect_identical(dd$data, sql_dictionary(g5_lookup, kind))
     expect_identical(dd$meta, old)

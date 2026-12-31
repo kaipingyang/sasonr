@@ -824,22 +824,6 @@ engine_exec_steps_guarded <- function(eng, text, line) {
   )
 }
 
-# The metadata a PROC translation takes (the analysis still expects the old
-# meta-list shape). PROC SORT reads only its input (and its library header
-# check); converting one member instead of all of WORK keeps a long program
-# of sorts linear in the number of steps.
-proc_translate_meta_old <- function(eng, step) {
-  if (identical(step$name, "sort")) {
-    ref <- step$options[[proc_input_role("sort")]]
-    nm <- if (!is.null(ref)) ref$name else eng$session$last
-    if (is.null(nm)) {
-      return(list())
-    }
-    return(stats::setNames(list(meta_list(eng$session$meta[[nm]])), nm))
-  }
-  lapply(eng$session$meta, meta_list)
-}
-
 engine_exec_steps <- function(eng, text, line) {
   rt <- eng$session$rt
   # the state a step may go back to (step_commit.R): none before a step
@@ -1307,14 +1291,11 @@ engine_exec_steps <- function(eng, text, line) {
         engine_global(eng, t)
       }
       engine_check_last_view(eng, step)
-      # (the translation still takes the old meta-list shape; the engine
-      # boundary converts the session's descriptors, run.R)
-      meta_old <- proc_translate_meta_old(eng, step)
-      tr <- translate_proc(step, meta_old, eng$session$last)
+      tr <- translate_proc(step, eng$session$meta, eng$session$last)
       # the step of sas_proc_step(): its inputs as translated, before the
       # outputs replace the metadata and _LAST_ (proc_form_input())
       if (!is.null(eng$session$rt$proc_form) && proc_has_form(step$name)) {
-        eng$session$rt$proc_form$input <- proc_form_input(step, meta_old, eng$session$last)
+        eng$session$rt$proc_form$input <- proc_form_input(step, eng$session$meta, eng$session$last)
       }
     } else {
       if (isTRUE(eng$session$options$notes)) {
@@ -1375,11 +1356,6 @@ engine_exec_steps <- function(eng, text, line) {
     }
     # the metadata the step replaces, restored for an output data set that a
     # stopped step leaves as it was (meta_restore_kept())
-    # (the step's output metadata is stored as descriptors: DATA steps
-    # already are (out_meta()), PROC steps still return meta lists)
-    tr$meta <- lapply(tr$meta, function(m) {
-      if (inherits(m, "sas_meta_partial")) m else meta_descriptor(m)
-    })
     eng$meta_before <- lapply(
       stats::setNames(names(tr$meta), names(tr$meta)),
       function(nm) eng$session$meta[[nm]]
@@ -2036,10 +2012,7 @@ engine_check_step <- function(eng, step) {
       }
       syserr <- 1012
     } else {
-      tr <- translate_proc(step, proc_translate_meta_old(eng, step), eng$session$last)
-      tr$meta <- lapply(tr$meta, function(m) {
-        if (inherits(m, "sas_meta_partial")) m else meta_descriptor(m)
-      })
+      tr <- translate_proc(step, eng$session$meta, eng$session$last)
       log_boundary(eng)
       eng$check_tr <- tr
       outs <- tr$outputs

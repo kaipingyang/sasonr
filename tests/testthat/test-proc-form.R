@@ -82,7 +82,10 @@ test_that("the step's products equal the procedure's result merged into the sess
   expect_identical(res$obs, list(read = 6L, used = 4L, excluded = 2L))
   # WORK and its metadata: the OUTPUT data sets stored as the merge stores them
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(stats = sas_meta(s1)$stats))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(stats = sas_meta(s1)$stats)
+  )
   expect_identical(get("stats", envir = work), get("stats", envir = s1$work))
   # the listing: the session adds the page around the procedure's table blocks
   expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
@@ -123,7 +126,10 @@ test_that("a PROC SUMMARY step: the same products as the program, the procedure'
       output = sas_means_output(out = "s2", sum = total)
     )
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(s2 = sas_meta(s1)$s2))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(s2 = sas_meta(s1)$s2)
+  )
   expect_identical(get("s2", envir = work), get("s2", envir = s1$work))
   expect_length(sas_ods_listing(res), 0L)
 })
@@ -132,13 +138,15 @@ test_that("a procedure form reads label, format and length from its columns", {
   s0 <- pf_session()
   trial <- pf_snapshot(s0, "trial")
   res <- trial |> sas_proc_means(var = aval, output = sas_means_output(out = "o", mean = m))
-  expect_identical(res$out$o$meta$labels$m, "Analysis value")
-  expect_identical(res$out$o$meta$formats$m$text, "6.2")
+  m <- res$out$o$meta
+  expect_identical(m@labels[[match("m", m@names)]], "Analysis value")
+  expect_identical(m@formats[[match("m", m@names)]]$text, "6.2")
   # the same data without attributes: no label, no format
   bare <- as.data.frame(lapply(sas_work(s0)$trial, as.vector))
   res2 <- bare |> sas_proc_means(var = aval, output = sas_means_output(out = "o", mean = m))
-  expect_null(res2$out$o$meta$labels$m)
-  expect_null(res2$out$o$meta$formats$m)
+  m2 <- res2$out$o$meta
+  expect_null(m2@labels[[match("m", m2@names)]])
+  expect_null(m2@formats[[match("m", m2@names)]])
   # attributes another variable's (copied by R) fail loud
   copy <- trial
   copy$aval2 <- copy$aval * 2
@@ -299,7 +307,7 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
   m <- sasonr:::proc_merge_session(s0, res, step)
   expect_identical(get("stats", envir = s0$work), get("stats", envir = s1$work))
   expect_identical(sas_meta(s0)$stats, sas_meta(s1)$stats)
-  expect_identical(m$meta, list(stats = sas_meta(s1)$stats))
+  expect_identical(lapply(m$meta, meta_list), list(stats = sas_meta(s1)$stats))
   expect_identical(m$tables, res$tables)
   # the listing of the step: the procedure's listing with its marks (the
   # TITLE line heads its pages)
@@ -438,7 +446,7 @@ test_that("the registry entry of a procedure form and its data set arguments", {
   tr <- sasonr:::translate_proc(step, st$meta, NULL)
   expect_true(tr$merge)
   expect_identical(tr$outputs, "o")
-  expect_identical(tr$meta$o$vars, c("_type_", "_freq_", "m"))
+  expect_identical(tr$meta$o@names, c("_type_", "_freq_", "m"))
   expect_identical(tr$reasons, "PROC SUMMARY")
 })
 

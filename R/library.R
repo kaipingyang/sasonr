@@ -1224,13 +1224,13 @@ proc_sort_check_lib_input <- function(name, meta, by, line) {
   if (is.null(m)) {
     return(invisible())
   }
-  if (isTRUE(m$sortedby_unknown)) {
+  if (!isTRUE(m@sort_known)) {
     abort_unsupported(
       paste0("PROC SORT of ", toupper(name), " (its sort information is not read)"),
       line
     )
   }
-  sb <- m[["sortedby", exact = TRUE]]
+  sb <- m@sortedby
   if (!is.null(sb) && identical(tolower(by$vars[1]), tolower(sb$vars[1]))) {
     abort_unsupported(paste0("PROC SORT of ", toupper(name), " by the key it is sorted by"), line)
   }
