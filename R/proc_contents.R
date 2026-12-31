@@ -102,18 +102,15 @@ parse_contents_stmt <- function(p, kw, sline) {
 
 # Rows of the variable table (attributes of one member).
 contents_vars <- function(m) {
-  vars <- m$vars
-  disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
-  type <- vapply(vars, function(v) m$type[[v]], "")
-  len <- vapply(vars, function(v) vctrs::vec_cast(m$len[[v]] %||% 8L, integer()), 1L)
+  vars <- m@names
   list(
     vars = vars,
-    disp = unname(disp),
-    type = unname(type),
-    len = unname(len),
-    fmt = unname(vapply(vars, function(v) contents_fmt_text(m$formats[[v]]), "")),
-    infmt = unname(vapply(vars, function(v) contents_fmt_text(m$informats[[v]]), "")),
-    label = unname(vapply(vars, function(v) m$labels[[v]] %||% "", ""))
+    disp = unname(m@disp),
+    type = unname(m@types),
+    len = unname(m@lengths),
+    fmt = unname(vapply(m@formats, contents_fmt_text, "")),
+    infmt = unname(vapply(m@informats, contents_fmt_text, "")),
+    label = unname(vapply(m@labels, function(x) x %||% "", ""))
   )
 }
 
@@ -145,6 +142,8 @@ contents_alpha_order <- function(disp, how = "ascii") {
 # procedure form build the same computation.
 contents_member <- function(m) {
   cv <- contents_vars(m)
+  formats <- stats::setNames(m@formats, m@names)
+  informats <- stats::setNames(m@informats, m@names)
   fpart <- function(f, part) {
     vapply(
       cv$vars,
@@ -174,16 +173,16 @@ contents_member <- function(m) {
   c(
     cv,
     list(
-      fmtname = fname(m$formats),
-      fmtw = fpart(m$formats, "w"),
-      fmtd = fpart(m$formats, "d"),
-      infname = fname(m$informats),
-      infw = fpart(m$informats, "w"),
-      infd = fpart(m$informats, "d"),
-      memlabel = m$memlabel %||% "",
-      typemem = m$typemem %||% "",
-      sortedby = m[["sortedby", exact = TRUE]],
-      sortedby_unknown = isTRUE(m$sortedby_unknown)
+      fmtname = fname(formats),
+      fmtw = fpart(formats, "w"),
+      fmtd = fpart(formats, "d"),
+      infname = fname(informats),
+      infw = fpart(informats, "w"),
+      infd = fpart(informats, "d"),
+      memlabel = m@memlabel,
+      typemem = m@typemem,
+      sortedby = m@sortedby,
+      sortedby_unknown = !isTRUE(m@sort_known)
     )
   )
 }
@@ -527,7 +526,7 @@ contents_step_spec <- function(step, meta, last) {
   if (length(ref$options) > 0) {
     abort_unsupported("data set options on PROC CONTENTS DATA=", step$line)
   }
-  m <- meta[[ref$name]]
+  m <- meta_descriptor(meta[[ref$name]])
   if (is.null(m)) {
     abort_runtime(ds_missing_text(ref$name), step$line)
   }
@@ -1208,7 +1207,7 @@ engine_datasets <- function(eng, step) {
         r <- contents_output(
           ref$name,
           nrow(d),
-          contents_member(m),
+          contents_member(meta_descriptor(m)),
           sp,
           o$out,
           settings$linesize,

@@ -210,14 +210,14 @@ ide_view_put <- function(x, key, fmt) {
   sas_fmt_apply(x[first], fmt)[match(key, key[first])]
 }
 
-# The variables of a member's metadata (session$meta, a result's meta).
+# The variables of a member's metadata (`sas_descriptor`).
 ide_view_meta_vars <- function(m) {
-  vars <- m$vars %||% character()
+  vars <- m@names
   list(
-    name = vapply(vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE),
-    type = vapply(vars, function(v) m$type[[v]], "", USE.NAMES = FALSE),
-    fmt = lapply(vars, function(v) m$formats[[v]]),
-    label = vapply(vars, function(v) m$labels[[v]] %||% "", "", USE.NAMES = FALSE)
+    name = m@disp,
+    type = m@types,
+    fmt = m@formats,
+    label = vapply(m@labels, function(x) x %||% "", "", USE.NAMES = FALSE)
   )
 }
 
@@ -256,7 +256,7 @@ ide_view_result_source <- function(x, member) {
   dsn <- names(x$work) %||% character()
   mem <- ide_view_pick(dsn, member, "program result")
   d <- x$work[[mem]]
-  m <- x$meta[[mem]]
+  m <- meta_descriptor(x$meta[[mem]])
   list(
     cols = unname(as.list(d)),
     vars = ide_view_meta_vars(m),
@@ -268,9 +268,9 @@ ide_view_result_source <- function(x, member) {
 ide_view_proc_source <- function(x, member) {
   mem <- ide_view_pick(names(x$out) %||% character(), member, "procedure result")
   o <- x$out[[mem]]
-  m <- o$meta
+  m <- meta_descriptor(o$meta)
   list(
-    cols = lapply(m$vars, function(v) o$data[[v]]),
+    cols = lapply(m@names, function(v) o$data[[v]]),
     vars = ide_view_meta_vars(m),
     title = paste0("WORK.", toupper(mem)),
     nobs = vctrs::vec_size(o$data)
@@ -311,7 +311,7 @@ ide_view_pick <- function(dsn, member, what) {
 # (prepare_work(), meta_from_columns()).
 ide_view_df_source <- function(df, title) {
   d <- prepare_work(list(view = df))[[1]]
-  m <- meta_list(meta_from_columns(d))
+  m <- meta_from_columns(d)
   list(cols = unname(as.list(d)), vars = ide_view_meta_vars(m), title = title, nobs = nrow(d))
 }
 

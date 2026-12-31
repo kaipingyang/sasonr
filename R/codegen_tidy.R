@@ -4753,6 +4753,9 @@ select_ctl <- function(s, what, nested = FALSE) {
 
 # (its reads: cg_reads_collect(), ds_options.R)
 translate_step <- function(step, meta, level = "auto") {
+  # (the analysis and code generation still take the old meta-list shape;
+  # the descriptors of the session are converted here at the boundary)
+  meta <- lapply(meta, meta_list)
   cg_reads_collect(translate_step_code(step, meta, level))
 }
 

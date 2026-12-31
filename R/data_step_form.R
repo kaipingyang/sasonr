@@ -1064,7 +1064,7 @@ ds_form_spec <- function(
     # the attributes the step's statements give (sas_attrs() lists them)
     stmt_attrs = if (src && !pending) ds_form_stmt_attrs(step$stmts),
     # what the declarations assume about the inputs (their metadata now)
-    in_meta = lapply(session$meta[names_in], meta_list),
+    in_meta = session$meta[names_in],
     pending = pending,
     args = if (pending) list(data = data, set = set, merge = merge, by = by, end = end, dow = dow)
   )
@@ -1204,7 +1204,7 @@ ds_form_exec <- function(work, symtab, spec) {
   ses <- sas_rt_active()
   outs <- list()
   for (nm in spec$data) {
-    outs[[nm]] <- ds_form_output(res$outputs[[nm]], meta_list(ses$meta[[nm]]), rd, spec, nm)
+    outs[[nm]] <- ds_form_output(res$outputs[[nm]], ses$meta[[nm]], rd, spec, nm)
   }
   rt <- rt_diag()
   if (spec$translated) {
@@ -1226,7 +1226,7 @@ ds_form_exec <- function(work, symtab, spec) {
   for (nm in names(outs)) {
     work[[nm]] <- outs[[nm]]$data
     if (!spec$src) {
-      ses$meta[[nm]] <- meta_descriptor(outs[[nm]]$meta)
+      ses$meta[[nm]] <- outs[[nm]]$meta
     }
   }
   for (r in res$symput) {
@@ -1274,7 +1274,7 @@ ds_form_check_rerun <- function(session) {
   for (nm in names(st$data)) {
     want <- st$data[[nm]]
     got <- get0(nm, envir = session$work, inherits = FALSE)
-    m <- meta_list(session$meta[[nm]])
+    m <- session$meta[[nm]]
     fail <- function(what) {
       ds_form_fail(
         "WORK.",
@@ -1293,8 +1293,8 @@ ds_form_check_rerun <- function(session) {
       attributes(a) <- NULL
       attributes(b) <- NULL
       v <- names(want)[j]
-      if (is.numeric(a) && isTRUE((m$len[[v]] %||% 8L) < 8L)) {
-        a <- sas_num_store(a, m$len[[v]])
+      if (is.numeric(a) && isTRUE((m@lengths[[match(v, m@names)]] %||% 8L) < 8L)) {
+        a <- sas_num_store(a, m@lengths[[match(v, m@names)]])
       }
       same <- if (is.character(a)) {
         identical(a, b)
@@ -1382,7 +1382,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
   ses <- sas_rt_active()
   if (!is.null(ses)) {
     for (i in spec$inputs) {
-      m <- meta_list(ses$meta[[i$name]])
+      m <- ses$meta[[i$name]]
       # a library member can be loaded when the step runs: fill metadata the
       # declaration did not have; a declaration's own metadata is kept, so
       # that an input that changed after it was declared is caught
@@ -1396,7 +1396,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     has_opts <- !is.null(i$keep) || !is.null(i$drop) || !is.null(i$rename)
     plan_names <- NULL
     d <- if (has_opts && !is.null(m)) {
-      plan <- ds_in_plan(m$vars, i$opts, i$name, spec$line)
+      plan <- ds_in_plan(m@names, i$opts, i$name, spec$line)
       plan_names <- plan$names
       sas_rt_ds(work, i$name, keep = plan$vars, rename = i$rename)
     } else if (has_opts) {
@@ -1414,7 +1414,13 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     if (!is.null(i$firstobs) || !is.null(i$obs)) {
       d <- sas_rt_obs_window(d, i$firstobs, i$obs)
     }
-    expected <- if (has_opts) plan_names else m$vars
+    expected <- if (has_opts) {
+      plan_names
+    } else if (is.null(m)) {
+      NULL
+    } else {
+      m@names
+    }
     if (!spec$translated && !is.null(m) && !identical(names(d), expected)) {
       abort_unsupported_construct(paste0(
         "the input ",
@@ -1505,14 +1511,15 @@ ds_form_read <- function(work, spec, symtab = NULL) {
     x <- df[[j]]
     mi <- ds_form_in_meta(spec, v)
     if (!is.null(mi)) {
-      disp[j] <- mi$disp[[v]] %||% v
+      k <- match(v, mi@names)
+      disp[j] <- mi@disp[[k]] %||% v
       x <- col_attrs_set(
         x,
         list(
-          label = mi$labels[[v]],
-          format = mi$formats[[v]],
-          informat = mi$informats[[v]],
-          length = mi$len[[v]] %||% 8L,
+          label = mi@labels[[k]],
+          format = mi@formats[[k]],
+          informat = mi@informats[[k]],
+          length = mi@lengths[[k]] %||% 8L,
           var = v
         )
       )
@@ -1534,7 +1541,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
 ds_form_in_meta <- function(spec, v) {
   for (i in spec$inputs) {
     m <- spec$in_meta[[i$name]]
-    if (!is.null(m) && v %in% m$vars) {
+    if (!is.null(m) && v %in% m@names) {
       return(m)
     }
   }
@@ -1650,8 +1657,8 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.null(m)) {
       fail("`.sas_src` gives no metadata")
     }
-    extra <- setdiff(names(d), m$vars)
-    lack <- setdiff(m$vars, names(d))
+    extra <- setdiff(names(d), m@names)
+    lack <- setdiff(m@names, names(d))
     if (length(extra) || length(lack)) {
       fail(paste0(
         "the columns differ from the variables of `.sas_src`",
@@ -1659,7 +1666,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
         if (length(lack)) paste0(" (missing: ", paste(lack, collapse = " "), ")")
       ))
     }
-    vars <- m$vars
+    vars <- m@names
   } else {
     vars <- names(d)
   }
@@ -1691,7 +1698,18 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   n <- length(vars)
   one <- function(v, x) if (is.null(x)) list() else stats::setNames(list(x), v)
   m_fields <- c("type", "len", "labels", "formats", "informats")
-  m_at <- lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(m[[f]], vars))
+  m_at <- if (is.null(m)) {
+    stats::setNames(vector("list", length(m_fields)), m_fields)
+  } else {
+    fields <- list(
+      type = stats::setNames(as.list(m@types), m@names),
+      len = stats::setNames(as.list(m@lengths), m@names),
+      labels = stats::setNames(m@labels, m@names),
+      formats = stats::setNames(m@formats, m@names),
+      informats = stats::setNames(m@informats, m@names)
+    )
+    lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(fields[[f]], vars))
+  }
   attrs_at <- list_lookup(unclass(attrs), vars_old)
   in_input <- vars_old %in% rd$input_vars
   disp_in <- list_lookup(as.list(rd$disp), vars_old)
@@ -1701,10 +1719,16 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   for (k in seq_along(spec$inputs)) {
     im <- spec$in_meta[[spec$inputs[[k]]$name]]
     if (!is.null(im)) {
-      src[is.na(src) & in_input & vars_old %in% im$vars] <- k
+      src[is.na(src) & in_input & vars_old %in% im@names] <- k
       if (any(src == k, na.rm = TRUE)) {
+        im_fields <- list(
+          len = stats::setNames(as.list(im@lengths), im@names),
+          labels = stats::setNames(im@labels, im@names),
+          formats = stats::setNames(im@formats, im@names),
+          informats = stats::setNames(im@informats, im@names)
+        )
         in_at[[k]] <- lapply(stats::setNames(in_fields, in_fields), function(f) {
-          list_lookup(im[[f]], vars_old)
+          list_lookup(im_fields[[f]], vars_old)
         })
       }
     }
@@ -1791,7 +1815,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   out_m$labels <- named(lab_l)
   out_m$disp <- named(disp_l)
   attributes(d) <- d_attrs
-  list(data = tibble::as_tibble(d), meta = out_m)
+  list(data = tibble::as_tibble(d), meta = meta_descriptor(out_m))
 }
 
 # The new name of each output column `cols` (lower case, named by the old

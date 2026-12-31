@@ -36,7 +36,6 @@ xpt_ibm_max <- 2^252
 # limits: list(notes, df) with the NOTEs of the truncations and the data
 # frame for haven::write_xpt().
 lib_xport_member <- function(d, m, key) {
-  m <- meta_list(m)
   what <- toupper(key)
   mem <- lib_key_mem(key)
   if (nchar(mem) > 8L) {
@@ -46,14 +45,14 @@ lib_xport_member <- function(d, m, key) {
       ")"
     ))
   }
-  if (!is.null(m$typemem)) {
+  if (nzchar(m@typemem)) {
     abort_unsupported(paste0("the data set type of ", what, " in a transport file"))
   }
   notes <- character()
-  cols <- vector("list", length(m$vars))
-  for (j in seq_along(m$vars)) {
-    v <- m$vars[[j]]
-    disp <- m$disp[[v]] %||% v
+  cols <- vector("list", length(m@names))
+  for (j in seq_along(m@names)) {
+    v <- m@names[[j]]
+    disp <- m@disp[[j]]
     if (nchar(disp, "bytes") > 8L) {
       abort_unsupported(paste0(
         "the ERROR of the variable name ",
@@ -63,7 +62,7 @@ lib_xport_member <- function(d, m, key) {
         ")"
       ))
     }
-    for (f in list(m$formats[[v]], m$informats[[v]])) {
+    for (f in list(m@formats[[j]], m@informats[[j]])) {
       if (!is.null(f) && nchar(paste0(if (isTRUE(f$char)) "$", f$name)) > 8L) {
         abort_unsupported(paste0(
           "the ERROR of the format name ",
@@ -75,7 +74,7 @@ lib_xport_member <- function(d, m, key) {
       }
     }
     # (the label NOTE of a variable comes before its length NOTE)
-    lab <- m$labels[[v]]
+    lab <- m@labels[[j]]
     if (!is.null(lab)) {
       if (!stringi_ascii(lab)) {
         abort_unsupported(paste0("a non-ASCII label in a transport file (", what, ")"))
@@ -89,9 +88,9 @@ lib_xport_member <- function(d, m, key) {
         lab <- short
       }
     }
-    len <- as.integer(m$len[[v]])
+    len <- as.integer(m@lengths[[j]])
     x <- d[[v]]
-    if (m$type[[v]] == "char") {
+    if (m@types[[j]] == "char") {
       x <- sub(" +$", "", x)
       if (any(!stringi_ascii(x))) {
         abort_unsupported(paste0("a non-ASCII value of ", toupper(v), " in a transport file"))
@@ -139,8 +138,8 @@ lib_xport_member <- function(d, m, key) {
     }
     ftext <- function(f) if (!is.null(f)) sub("[.]$", "", toupper(f$text))
     attr(x, "haven_meta") <- haven::meta_var_sas(
-      format = ftext(m$formats[[v]]),
-      informat = ftext(m$informats[[v]]),
+      format = ftext(m@formats[[j]]),
+      informat = ftext(m@informats[[j]]),
       width = len
     )
     if (!is.null(lab)) {
@@ -148,13 +147,13 @@ lib_xport_member <- function(d, m, key) {
     }
     cols[[j]] <- x
   }
-  names(cols) <- toupper(vapply(m$vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE))
+  names(cols) <- toupper(m@disp)
   df <- tibble::new_tibble(cols, nrow = nrow(d))
-  if (!is.null(m$memlabel)) {
-    if (!stringi_ascii(m$memlabel)) {
+  if (nzchar(m@memlabel)) {
+    if (!stringi_ascii(m@memlabel)) {
       abort_unsupported(paste0("a non-ASCII data set label in a transport file (", what, ")"))
     }
-    attr(df, "label") <- substr(m$memlabel, 1L, 40L)
+    attr(df, "label") <- substr(m@memlabel, 1L, 40L)
   }
   list(notes = notes, df = df)
 }
@@ -246,11 +245,15 @@ lib_write_xpt <- function(session, lib, keys) {
     k <- keys[[i]]
     g <- back[[i]]
     # (a transport file records no sort information)
-    meta <- meta_descriptor(g$meta)
+    meta <- g$meta
+    old_order <- attr(meta, "sasonr_meta_order", exact = TRUE)
+    if (is.null(old_order)) {
+      old_order <- names(meta_list(meta))
+    }
     meta@sort_validated <- FALSE
     meta@sortedby <- NULL
     meta@sort_known <- FALSE
-    attr(meta, "sasonr_meta_order") <- c(names(g$meta), "sortedby_unknown")
+    attr(meta, "sasonr_meta_order") <- c(old_order, "sortedby_unknown")
     assign(k, g$data, envir = session$work)
     session$meta[[k]] <- meta
     session$lib_files[[k]] <- list(path = f, sig = sig, ceda = FALSE, data = g$data, meta = meta)
