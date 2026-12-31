@@ -28,13 +28,14 @@
 # `dest`: "listing", "html" or "rtf".
 layout_tabulate <- function(tb, dest) {
   fail <- tab_layout_fail(dest)
+  df <- ods_table_data(tb)
   g <- tab_grid_parts(tb, fail)
   box <- g$box
-  misstext <- attr(tb, "misstext", exact = TRUE) %||% "."
-  page <- attr(tb, "page", exact = TRUE)
+  misstext <- ods_table_get(tb, "misstext") %||% "."
+  page <- ods_table_get(tb, "page")
   corner <- g$nh > 0L && g$has_rows
   if (dest == "listing") {
-    rh <- attr(tb, "row_header", exact = TRUE)
+    rh <- ods_table_get(tb, "row_header")
     if (!is.null(box) && !identical(box$kind, "text")) {
       fail("BOX= with a variable")
     }
@@ -49,7 +50,7 @@ layout_tabulate <- function(tb, dest) {
       fail("a BOX= text")
     }
   } else {
-    if (!is.null(attr(tb, "by", exact = TRUE))) {
+    if (!is.null(ods_table_get(tb, "by"))) {
       fail("BY groups")
     }
     if (!is.null(box) && corner) {
@@ -91,7 +92,7 @@ layout_tabulate <- function(tb, dest) {
   valign <- c(head = "b", box = "m", rowhead = "t", body = "b")[part]
   element <- c(head = "Header", box = "BoxHeader", rowhead = "RowHeader", body = "Data")[part]
   # the raw values, row by row like the data cells
-  values <- matrix(as.double(unlist(lapply(g$scols, function(nm) tb[[nm]]))), nr, np)
+  values <- matrix(as.double(unlist(lapply(g$scols, function(nm) df[[nm]]))), nr, np)
   cells <- render_cells(
     r0 = c(hd$level, rep(1L, nb), body(heads$row) - 1L, body(levels$row), dtop),
     r1 = c(
@@ -139,9 +140,9 @@ layout_tabulate <- function(tb, dest) {
     caption = if (is.null(page)) character() else paste(page$text, collapse = " "),
     label = paste0(
       "Procedure ",
-      attr(tb, "proc", exact = TRUE),
+      ods_table_get(tb, "proc"),
       ": ",
-      attr(tb, "label", exact = TRUE)
+      ods_table_get(tb, "label")
     ),
     box = if (is.null(box)) NA_character_ else as.character(box$value %||% NA_character_)
   )
@@ -155,8 +156,9 @@ layout_tabulate <- function(tb, dest) {
 tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
   nr <- g$nr
   np <- length(g$scols)
-  fmts <- attr(tb, "formats", exact = TRUE)
-  x <- lapply(g$scols, function(nm) tb[[nm]])
+  fmts <- ods_table_get(tb, "formats")
+  df <- ods_table_data(tb)
+  x <- lapply(g$scols, function(nm) df[[nm]])
   out <- matrix("", nr, np)
   if (dest == "listing") {
     for (j in seq_len(np)) {
@@ -183,8 +185,8 @@ tab_layout_data <- function(tb, g, dest, widths, misstext, fail) {
     }
     return(out)
   }
-  cstat <- attr(tb, "cell_stats", exact = TRUE)
-  fsrc <- attr(tb, "format_source", exact = TRUE)
+  cstat <- ods_table_get(tb, "cell_stats")
+  fsrc <- ods_table_get(tb, "format_source")
   for (i in seq_len(nr)) {
     out[i, ] <- vapply(
       seq_len(np),
@@ -219,8 +221,8 @@ tab_layout_coverage <- function(cells, nrow, ncol, fail) {
 
 # The width of each leaf column: the width of its cell formats.
 tab_leaf_widths <- function(tb, fail) {
-  fmts <- attr(tb, "formats", exact = TRUE)
-  cols <- attr(tb, "cols", exact = TRUE)
+  fmts <- ods_table_get(tb, "formats")
+  cols <- ods_table_get(tb, "cols")
   scols <- cols$name[cols$role == "stat"]
   widths <- vapply(
     seq_along(scols),
@@ -243,11 +245,11 @@ tab_leaf_widths <- function(tb, fail) {
 # cells (level, rowspan, leaves), the row-title columns, the class-variable
 # heading rows and the row-title cells.
 tab_grid_parts <- function(tb, fail) {
-  cols <- attr(tb, "cols", exact = TRUE)
-  header <- attr(tb, "header", exact = TRUE)
-  rh <- attr(tb, "row_header", exact = TRUE)
+  cols <- ods_table_get(tb, "cols")
+  header <- ods_table_get(tb, "header")
+  rh <- ods_table_get(tb, "row_header")
   scols <- cols$name[cols$role == "stat"]
-  nr <- nrow(tb)
+  nr <- nrow(ods_table_data(tb))
   if (nr == 0L) {
     fail("a table without body rows")
   }
@@ -286,7 +288,7 @@ tab_grid_parts <- function(tb, fail) {
     heads = heads,
     levels = levels,
     head_at = head_at,
-    box = attr(tb, "box", exact = TRUE),
+    box = ods_table_get(tb, "box"),
     nrow = nh + length(head_at) + nr
   )
 }

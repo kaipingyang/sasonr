@@ -112,7 +112,7 @@ proc_registry <- list(
     proctitle = FALSE,
     titles = function(titles, r) univ_listing_titles(titles, r$tables),
     listing = function(tables, settings) {
-      do.call(lst_c, lapply(tables, function(t) attr(t, "lines", exact = TRUE)))
+      do.call(lst_c, lapply(tables, function(t) ods_table_get(t, "lines")))
     },
     form = list(
       step_spec = function(step, meta, last) univ_step_spec(step, meta, last),
@@ -332,7 +332,7 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   # part of the listing only: the tables of the result leave it out (the
   # result records it, `diag$freq_lines`)
   tables <- Filter(
-    function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"),
+    function(tb) !identical(ods_table_get(tb, "template"), "base.freq.lines"),
     res$tables
   )
   out <- validate_sasonr_proc_result(new_sasonr_proc_result(
@@ -567,10 +567,10 @@ listing_templates <- list(
 
 #' @noRd
 render_listing <- function(table, ls, ps = NULL) {
-  f <- listing_templates[[attr(table, "template", exact = TRUE)]]
+  f <- listing_templates[[ods_table_get(table, "template")]]
   if (is.null(f)) {
     rlang::abort(
-      paste0("No listing template ", attr(table, "template", exact = TRUE)),
+      paste0("No listing template ", ods_table_get(table, "template")),
       class = "sasonr_internal_error"
     )
   }
@@ -585,7 +585,7 @@ render_listing_tables <- function(tables, title, ls, ps = NULL, between = charac
   titled <- FALSE
   group <- NULL
   for (tb in tables) {
-    by <- attr(tb, "by", exact = TRUE)
+    by <- ods_table_get(tb, "by")
     if (!is.null(by) && !identical(by$group, group)) {
       out <- lst_c(out, lst_by_block("", by$text))
       group <- by$group

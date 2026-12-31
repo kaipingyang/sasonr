@@ -355,7 +355,11 @@ report_compute <- function(df, spec, settings) {
     }
   }
   out <- report_assemble(pieces, items, spec, line)
-  attr(out$tables[[1L]], "report")$page_lines <- page_lines
+  tb <- out$tables[[1L]]
+  report_bag <- tb@template@options$report
+  report_bag$page_lines <- page_lines
+  tb@template <- S7::set_props(tb@template, options = list(report = report_bag))
+  out$tables[[1L]] <- tb
   out
 }
 
@@ -448,29 +452,31 @@ report_assemble <- function(pieces, items, spec, line) {
     at <- which(piece == k)
     valued[at, ] <- rep(pieces[[k]]$valued, each = length(at))
   }
-  tb <- new_sasonr_ods_table(
+  tb <- sas_ods_table(
     tibble::tibble(`_BREAK_` = rows$brk[rows$kind %in% c("data", "summary")]),
     name = "Report",
     label = "Detailed and/or summarized report",
     path = "Report.Report",
-    proc = "Report",
-    template = "base.report",
-    cols = ods_cols("_BREAK_", role = "var")
-  )
-  attr(tb, "report") <- list(
-    items = items,
-    kind = rows$kind,
-    rule = rows$rule,
-    text = text,
-    full = full,
-    ltext = rows$ltext %||% rep(NA_character_, nrow(rows)),
-    lcol = rows$lcol %||% rep(NA_integer_, nrow(rows)),
-    valued = valued,
-    headline = spec$headline,
-    headskip = spec$headskip,
-    noheader = spec$noheader,
-    split = spec$split,
-    line = line
+    context = sas_ods_context(proc = "Report"),
+    kind = "base.report",
+    cols = sas_ods_cols("_BREAK_", role = "var"),
+    options = list(
+      report = list(
+        items = items,
+        kind = rows$kind,
+        rule = rows$rule,
+        text = text,
+        full = full,
+        ltext = rows$ltext %||% rep(NA_character_, nrow(rows)),
+        lcol = rows$lcol %||% rep(NA_integer_, nrow(rows)),
+        valued = valued,
+        headline = spec$headline,
+        headskip = spec$headskip,
+        noheader = spec$noheader,
+        split = spec$split,
+        line = line
+      )
+    )
   )
   list(tables = list(tb), data = list(), events = character())
 }

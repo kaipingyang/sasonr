@@ -91,7 +91,10 @@ test_that("the step's products equal the program's and the procedure's result me
   withr::with_options(
     list(sasonr.strict = FALSE),
     suppressWarnings(
-      expect_identical(vapply(res$tables, attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
+      expect_identical(
+        vapply(res$tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""),
+        c("CrossTabFreqs", "ChiSq")
+      )
     )
   )
   # the merge of the result into the session before the step gives the step's session
@@ -134,12 +137,15 @@ test_that("BY groups, WHERE, OUT= and the OUTPUT statement: the step equals the 
   srt <- sas_work(s2)$srt
   res <- srt |> sas_proc_freq(by = arm, tables = sas_freq_tables("sev"))
   expect_identical(
-    vapply(res$tables, function(tb) attr(tb, "by")$values$arm, ""),
+    vapply(res$tables, function(tb) sasonr.ods::ods_table_get(tb, "by")$values$arm, ""),
     c("A", "B")
   )
   # the ODS OUTPUT data set of the OneWayFreqs table, the BY variable first
   tb <- tibble::as_tibble(res)
-  expect_identical(nrow(tb), sum(vapply(res$tables, nrow, 0L)))
+  expect_identical(
+    nrow(tb),
+    sum(vapply(res$tables, function(t) nrow(sasonr.ods::ods_table_data(t)), 0L))
+  )
   expect_identical(names(tb)[1:3], c("arm", "Table", "F_sev"))
   skip_if_not_installed("generics")
   expect_identical(generics::glance(res)$by_groups, 2L)
@@ -237,7 +243,7 @@ test_that("sas_freq_options() has the options of the PROC FREQ option parser; er
   a <- d |> sas_proc_freq(options = list(order = "freq"), tables = sas_freq_tables("g"))
   b <- d |> sas_proc_freq(options = sas_freq_options(order = "freq"), tables = sas_freq_tables("g"))
   expect_identical(sas_ods_listing(a), sas_ods_listing(b))
-  expect_identical(b$tables[[1]]$g, c("b", "a"))
+  expect_identical(sasonr.ods::ods_table_data(b$tables[[1]])$g, c("b", "a"))
   expect_error(sas_proc_freq(d, options = list(maxdec = 2)), "Unknown option of PROC FREQ")
   expect_error(sas_proc_freq(d, options = sas_means_options(nway = TRUE)), "sas_freq_options")
   expect_error(sas_proc_freq(d, options = list(order = "sideways")), class = "sasonr_error")
@@ -280,7 +286,7 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   expect_match(sas_ods_html(res), "Chi-Square", fixed = TRUE)
   expect_error(res@ods, "TABLE_CHISQ", class = "sasonr_strict_error")
   # the first table (CrossTabFreqs) holds frequencies and percentages only
-  expect_identical(nrow(res$tables[[1]]), 12L)
+  expect_identical(nrow(sasonr.ods::ods_table_data(res$tables[[1]])), 12L)
   # the statistics table first: as_tibble() is gated as well
   np <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq noprint"))
   expect_error(tibble::as_tibble(np), class = "sasonr_strict_error")
@@ -288,9 +294,12 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   tb_np <- suppressWarnings(tibble::as_tibble(np))
   expect_s3_class(tb_np, "tbl_df")
   chi <- np$tables[[1]]
-  expect_identical(chi$Statistic[1:2], c("Chi-Square", "Likelihood Ratio Chi-Square"))
   expect_identical(
-    vapply(res$tables, attr, "", "name"),
+    sasonr.ods::ods_table_data(chi)$Statistic[1:2],
+    c("Chi-Square", "Likelihood Ratio Chi-Square")
+  )
+  expect_identical(
+    vapply(res$tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""),
     c("CrossTabFreqs", "ChiSq")
   )
 })
@@ -306,7 +315,7 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
   expect_true(any(grepl("Breslow-Day", sas_ods_listing(res))))
   expect_error(res@ods, "TABLE_CMH", class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
-  nm <- vapply(res$tables, attr, "", "name")
+  nm <- vapply(res$tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_true(all(c("CMH", "CommonRelRisks", "BreslowDayTest") %in% nm))
 })
 
@@ -319,19 +328,34 @@ test_that("the ChiSq table holds the statistics exactly as computed (no text rou
     "proc freq data=t;\n  weight w;\n  tables r*c / chisq;\n  output out=o1 chisq;\nrun;\n"
   )
   res <- suppressWarnings(sas_run(prog))
-  chi <- Filter(function(tb) identical(attr(tb, "name", exact = TRUE), "ChiSq"), res$ods)[[1]]
+  chi <- Filter(function(tb) identical(sasonr.ods::ods_table_get(tb, "name"), "ChiSq"), res$ods)[[
+    1
+  ]]
   o1 <- res$work$o1
-  expect_identical(chi$Value[1:3], unname(unlist(o1[1, c("_PCHI_", "_LRCHI_", "_MHCHI_")])))
-  expect_identical(chi$Prob[1:3], unname(unlist(o1[1, c("P_PCHI", "P_LRCHI", "P_MHCHI")])))
-  expect_identical(chi$Value[4:6], unname(unlist(o1[1, c("_PHI_", "_CONTGY_", "_CRAMV_")])))
+  expect_identical(
+    sasonr.ods::ods_table_data(chi)$Value[1:3],
+    unname(unlist(o1[1, c("_PCHI_", "_LRCHI_", "_MHCHI_")]))
+  )
+  expect_identical(
+    sasonr.ods::ods_table_data(chi)$Prob[1:3],
+    unname(unlist(o1[1, c("P_PCHI", "P_LRCHI", "P_MHCHI")]))
+  )
+  expect_identical(
+    sasonr.ods::ods_table_data(chi)$Value[4:6],
+    unname(unlist(o1[1, c("_PHI_", "_CONTGY_", "_CRAMV_")]))
+  )
   # a value with more than 15 significant digits keeps them
-  expect_false(identical(chi$Value[1], as.numeric(format(chi$Value[1], digits = 15))))
+  expect_false(identical(
+    sasonr.ods::ods_table_data(chi)$Value[1],
+    as.numeric(format(sasonr.ods::ods_table_data(chi)$Value[1], digits = 15))
+  ))
 })
 
 test_that("the cell statistics a crosstab does not request are missing in its table", {
   d <- data.frame(a = c("x", "x", "y", "y", "y"), b = c("p", "q", "p", "q", "q"))
   tb <- (d |> sas_proc_freq(tables = sas_freq_tables("a*b")))$tables[[1]]
-  expect_true(all(is.na(tb$Expected)) && all(is.na(tb$Deviation)) && all(is.na(tb$CellChiSquare)))
+  df <- sasonr.ods::ods_table_data(tb)
+  expect_true(all(is.na(df$Expected)) && all(is.na(df$Deviation)) && all(is.na(df$CellChiSquare)))
   ex <- d |> sas_proc_freq(tables = sas_freq_tables("a*b / expected"))
   expect_error(
     tibble::as_tibble(ex),
@@ -344,9 +368,9 @@ test_that("the cell statistics a crosstab does not request are missing in its ta
 test_that("$ods of a program result leaves out the gated FREQ tables in strict mode", {
   prog <- "data d; input a $ b $; datalines;\nx u\nx v\ny u\ny u\nx v\n;\nrun;\nproc freq data=d; tables a*b / chisq; run;"
   res <- withr::with_options(list(sasonr.strict = TRUE), sas_run(prog))
-  nm <- vapply(res$ods, function(tb) attr(tb, "name", exact = TRUE), "")
+  nm <- vapply(res$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_false("ChiSq" %in% nm)
   expect_true("ChiSq" %in% attr(res$ods, "sasonr_left_out"))
   res2 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
-  expect_true("ChiSq" %in% vapply(res2$ods, function(tb) attr(tb, "name", exact = TRUE), ""))
+  expect_true("ChiSq" %in% vapply(res2$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""))
 })

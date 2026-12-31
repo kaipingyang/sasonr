@@ -95,7 +95,7 @@ test_that("WHERE and data set options keep the observation numbers of the data s
   # on a data frame the Obs column numbers its rows (before WHERE)
   df <- data.frame(id = c("a", "b", "c"), x = c(1, 5, 9))
   res <- df |> sas_proc_print(where = sas_expr("x > 2"))
-  expect_identical(res$tables[[1]]$Obs, c(2L, 3L))
+  expect_identical(sasonr.ods::ods_table_data(res$tables[[1]])$Obs, c(2L, 3L))
   expect_identical(res$obs, list(read = 3L, used = 2L, excluded = 1L))
 })
 

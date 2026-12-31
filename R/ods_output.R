@@ -114,9 +114,9 @@ parse_ods_output <- function(p, line) {
 ods_output_match <- function(req, tb) {
   obj <- tolower(req$object)
   if (length(obj) == 1L) {
-    return(identical(obj, tolower(attr(tb, "name", exact = TRUE))))
+    return(identical(obj, tolower(ods_table_get(tb, "name"))))
   }
-  identical(paste(obj, collapse = "."), tolower(attr(tb, "path", exact = TRUE)))
+  identical(paste(obj, collapse = "."), tolower(ods_table_get(tb, "path")))
 }
 
 # Write the requested tables of a step.  `writer(tables, spec, line)` builds the
@@ -172,7 +172,7 @@ ods_output_write <- function(tables, spec, reqs, writer, proc) {
       next
     }
     if (isTRUE(rq$match_all) && length(hit) > 1L) {
-      if (!identical(tolower(attr(hit[[1]], "name", exact = TRUE)), "onewayfreqs")) {
+      if (!identical(tolower(ods_table_get(hit[[1]], "name")), "onewayfreqs")) {
         abort_unsupported(
           paste0("ODS OUTPUT ", rq$object[1], "(MATCH_ALL) of ", length(hit), " tables"),
           rq$line
@@ -289,11 +289,12 @@ means_ods_output <- function(tables, sp, line) {
   }
   # counts: BEST<w>. with w the digits of the largest count of the step
   counts <- unlist(lapply(tables, function(tb) {
+    d <- ods_table_data(tb)
     nm <- c(
       if (length(cn) > 0L) "NObs",
       if ("n" %in% sp$stats) paste0(vapply(sp$vars, function(v) info[[v]]$disp, ""), "_N")
     )
-    unlist(lapply(nm, function(x) tb[[x]]))
+    unlist(lapply(nm, function(x) d[[x]]))
   }))
   cw <- if (length(counts) > 0L) max(1L, nchar(sprintf("%.0f", max(counts, 0)))) else 1L
   best_n <- fmt_spec("best", cw)
@@ -359,20 +360,21 @@ means_ods_output <- function(tables, sp, line) {
     no("more than one table")
   }
   parts <- lapply(tables, function(tb) {
-    by <- attr(tb, "by", exact = TRUE)
-    n <- nrow(tb)
-    if (length(cn) > 0L && !any(vapply(cn, function(v) info[[v]]$disp %in% names(tb), TRUE))) {
+    by <- ods_table_get(tb, "by")
+    d <- ods_table_data(tb)
+    n <- nrow(d)
+    if (length(cn) > 0L && !any(vapply(cn, function(v) info[[v]]$disp %in% names(d), TRUE))) {
       no("a TYPES request that includes the type ()")
     }
     x <- lapply(cols, function(cc) {
       val <- if (identical(cc$src, "by")) {
         by$values[[cc$name]]
       } else if (identical(cc$src, "class")) {
-        if (cc$disp %in% names(tb)) tb[[cc$disp]] else rep("", n)
+        if (cc$disp %in% names(d)) d[[cc$disp]] else rep("", n)
       } else if (!is.null(cc$value)) {
         cc$value
       } else {
-        tb[[cc$src]]
+        d[[cc$src]]
       }
       vctrs::vec_recycle(val, n)
     })
@@ -418,15 +420,15 @@ ods_not_created_lines <- function(name, ls = rt_linesize()) {
 ods_trace_lines <- function(tables, step) {
   out <- character()
   for (tb in tables) {
-    proc <- attr(tb, "proc", exact = TRUE) %||% ""
-    name <- attr(tb, "name", exact = TRUE) %||% ""
-    if (!is.null(attr(tb, "by", exact = TRUE))) {
+    proc <- ods_table_get(tb, "proc") %||% ""
+    name <- ods_table_get(tb, "name") %||% ""
+    if (!is.null(ods_table_get(tb, "by"))) {
       abort_unsupported(paste0("ODS TRACE of BY-group tables of PROC ", toupper(proc)), step$line)
     }
     if (proc == "Means" && name == "Summary") {
       fields <- c(
-        paste0("Label:      ", attr(tb, "label")),
-        paste0("Template:   ", attr(tb, "template"))
+        paste0("Label:      ", ods_table_get(tb, "label")),
+        paste0("Template:   ", ods_table_get(tb, "template"))
       )
     } else if (proc == "Print" && name == "Print") {
       ds <- step$options$data$name
@@ -438,7 +440,7 @@ ods_trace_lines <- function(tables, step) {
       proc == "Compare" &&
         name %in% c("CompareDatasets", "CompareVariables", "CompareSummary", "CompareDifferences")
     ) {
-      fields <- c(paste0("Label:      ", attr(tb, "label")), "Data Name:  BatchOutput")
+      fields <- c(paste0("Label:      ", ods_table_get(tb, "label")), "Data Name:  BatchOutput")
     } else {
       abort_unsupported(
         paste0("ODS TRACE of the table ", name, " of PROC ", toupper(proc)),
@@ -452,7 +454,7 @@ ods_trace_lines <- function(tables, step) {
       "-------------",
       paste0("Name:       ", name),
       fields,
-      paste0("Path:       ", attr(tb, "path")),
+      paste0("Path:       ", ods_table_get(tb, "path")),
       "-------------"
     )
   }
@@ -485,7 +487,7 @@ ods_stack <- function(parts) {
 # the writer does not support fail loud.  Returns a named list of tibbles.
 proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
   tables <- x$tables
-  tnames <- vapply(tables, function(tb) attr(tb, "name", exact = TRUE) %||% "", "")
+  tnames <- vapply(tables, function(tb) ods_table_get(tb, "name") %||% "", "")
   want <- unique(tnames)
   if (isTRUE(first)) {
     want <- want[1]
@@ -544,7 +546,7 @@ proc_ods_data_build <- function(tables, tnames, want, match_all, e, od, line, bu
     }
     if (length(hit) > 1L) {
       if (is.null(e$ods_match_all)) {
-        by <- any(vapply(hit, function(tb) !is.null(attr(tb, "by", exact = TRUE)), NA))
+        by <- any(vapply(hit, function(tb) !is.null(ods_table_get(tb, "by")), NA))
         abort_unsupported(
           paste0(
             "ODS OUTPUT ",
@@ -561,8 +563,8 @@ proc_ods_data_build <- function(tables, tnames, want, match_all, e, od, line, bu
     dsn <- ods_match_all_names(nm, length(hit))
     for (i in seq_along(hit)) {
       d <- build(hit[i])
-      attr(d, "path") <- attr(hit[[i]], "path", exact = TRUE)
-      attr(d, "by") <- attr(hit[[i]], "by", exact = TRUE)$values
+      attr(d, "path") <- ods_table_get(hit[[i]], "path")
+      attr(d, "by") <- ods_table_get(hit[[i]], "by")$values
       out[[dsn[i]]] <- d
     }
   }

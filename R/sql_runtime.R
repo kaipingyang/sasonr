@@ -880,7 +880,7 @@ sql_name_lines <- function(h, width) {
 #' PROC SQL report for a query result (as written to the listing)
 #' @keywords internal
 sas_sql_listing <- function(rel, titles = character(), number = FALSE, options = list()) {
-  if (inherits(rel, "sasonr_ods_table")) {
+  if (ods_table_is(rel)) {
     info <- sql_table_render_info(rel)
     rel <- list(cols = info$cols, data = info$data)
     if (missing(number)) {

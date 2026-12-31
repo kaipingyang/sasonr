@@ -56,7 +56,7 @@ test_that("the procedure form returns a procedure result: tables, listing, macro
   expect_identical(res@tables$old, old)
   expect_null(res@tables$nosuch)
   expect_true(length(res@ods) >= 1L)
-  expect_true(inherits(res@ods[[1]], "sasonr_ods_table"))
+  expect_true(sasonr.ods::ods_table_is(res@ods[[1]]))
 })
 
 test_that("upper-case column names and aliases (SDTM style) keep their case", {

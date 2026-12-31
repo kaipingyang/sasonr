@@ -1142,8 +1142,8 @@ proc_result_tibble <- function(x) {
       class = "sasonr_error"
     )
   }
-  first <- attr(tabs[[1]], "name", exact = TRUE)
-  freq_tables_gate(Filter(function(tb) identical(attr(tb, "name", exact = TRUE), first), tabs))
+  first <- ods_table_get(tabs[[1]], "name")
+  freq_tables_gate(Filter(function(tb) identical(ods_table_get(tb, "name"), first), tabs))
   proc_ods_data(x, first = TRUE)[[1]]
 }
 
@@ -1158,7 +1158,7 @@ tidy.sasonr_proc_result <- function(x, ...) proc_result_tibble(x)
 glance.sasonr_proc_result <- function(x, ...) {
   fn <- if (is.call(x$call)) as.character(x$call[[1]]) else ""
   fn <- fn[length(fn)]
-  groups <- unique(unlist(lapply(x$tables, function(tb) attr(tb, "by", exact = TRUE)$group)))
+  groups <- unique(unlist(lapply(x$tables, function(tb) ods_table_get(tb, "by")$group)))
   syserr <- x$macro$syserr$value
   tibble::tibble(
     procedure = if (startsWith(fn, "sas_proc_")) {
@@ -1246,7 +1246,7 @@ format.sasonr_proc_result <- function(x, ...) {
 # Whether the printed output of a result has an HTML view: every part is an
 # ODS table (proc_result_untabled()) whose template is drawn (html_undrawn).
 proc_result_html_ok <- function(x) {
-  tpl <- vapply(x$tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+  tpl <- vapply(x$tables, function(tb) ods_table_get(tb, "template") %||% "", "")
   !proc_result_untabled(x) && !any(tpl %in% html_undrawn)
 }
 

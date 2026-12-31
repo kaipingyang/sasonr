@@ -1120,8 +1120,8 @@ test_that("a table without a statistic keyword runs in strict mode", {
   withr::local_options(sasonr.strict = TRUE)
   r <- sas_run(prog)
   expect_identical(r$listing[c(1, length(r$listing))], rep(strrep("-", 59), 2))
-  expect_s3_class(r$ods[[1]], "sasonr_ods_table")
-  expect_identical(attr(r$ods[[1]], "name"), "Table")
+  expect_true(sasonr.ods::ods_table_is(r$ods[[1]]))
+  expect_identical(sasonr.ods::ods_table_get(r$ods[[1]], "name"), "Table")
 })
 
 test_that("CLASS / MISSING applies to the variables of its own CLASS statement", {
@@ -1142,8 +1142,8 @@ test_that("CLASS / MISSING applies to the variables of its own CLASS statement",
     ]]
   }
   levels_of <- function(t) {
-    hd <- attr(t, "header")
-    list(rows = t$grp, cols = unlist(hd$text[hd$role == "class"]))
+    hd <- sasonr.ods::ods_table_get(t, "header")
+    list(rows = sasonr.ods::ods_table_data(t)$grp, cols = unlist(hd$text[hd$role == "class"]))
   }
   expect_identical(levels_of(run("class grp sub;")), list(rows = c("a", "b"), cols = c("x", "y")))
   expect_identical(
@@ -1159,7 +1159,10 @@ test_that("CLASS / MISSING applies to the variables of its own CLASS statement",
     list(rows = c(" ", "a", "b"), cols = c("x", "y"))
   )
   t <- run("class grp; class sub / missing;")
-  expect_identical(unname(as.matrix(t[-1])), matrix(c(NA, 1, 1, 1, 1, NA), 2L))
+  expect_identical(
+    unname(as.matrix(sasonr.ods::ods_table_data(t)[-1])),
+    matrix(c(NA, 1, 1, 1, 1, NA), 2L)
+  )
 })
 
 test_that("headings wrap at word boundaries and cut a long word with a hyphen", {

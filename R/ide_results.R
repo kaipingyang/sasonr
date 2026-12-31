@@ -114,7 +114,7 @@ ide_results_model <- function(session) {
   lapply(seq_along(res), function(k) {
     o <- res[[k]]$output
     id <- paste0("step-", k)
-    tpl <- vapply(o$tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+    tpl <- vapply(o$tables, function(tb) ods_table_get(tb, "template") %||% "", "")
     labels <- vapply(o$tables, ide_results_table_label, "")
     list(
       id = id,
@@ -138,10 +138,10 @@ ide_results_model <- function(session) {
 # BY line of its BY group.
 ide_results_table_label <- function(tb) {
   first <- function(x) if (length(x) && nzchar(x[[1]])) x[[1]] else NULL
-  label <- first(attr(tb, "label", exact = TRUE)) %||%
-    first(attr(tb, "name", exact = TRUE)) %||%
+  label <- first(ods_table_get(tb, "label")) %||%
+    first(ods_table_get(tb, "name")) %||%
     "Table"
-  by <- attr(tb, "by", exact = TRUE)
+  by <- ods_table_get(tb, "by")
   if (!is.null(by) && length(by$text) && nzchar(by$text[[1]])) {
     label <- paste0(label, " (", by$text[[1]], ")")
   }

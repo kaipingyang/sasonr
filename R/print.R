@@ -132,7 +132,7 @@ result_html_undrawn <- function(x) {
   procs <- vapply(
     outs,
     function(o) {
-      tpl <- vapply(o$tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+      tpl <- vapply(o$tables, function(tb) ods_table_get(tb, "template") %||% "", "")
       if (any(tpl %in% html_undrawn)) toupper(o$proc %||% "") else NA_character_
     },
     ""
@@ -209,7 +209,7 @@ print.sasonr_result <- function(x, ...) {
 
 # The name of the procedure of a result ("MEANS").
 proc_result_name <- function(x) {
-  p <- if (length(x$tables)) attr(x$tables[[1]], "proc", exact = TRUE)
+  p <- if (length(x$tables)) ods_table_get(x$tables[[1]], "proc")
   if (is.null(p) && is.call(x$call)) {
     p <- sub("^sas_proc_", "", rlang::as_string(rlang::call_name(x$call) %||% ""))
   }

@@ -56,7 +56,7 @@ tab_listing_tables <- function(tables, ls) {
     byl <<- c(byl, rep(by_line, length(lines)))
   }
   for (tb in tables) {
-    by <- attr(tb, "by", exact = TRUE)
+    by <- ods_table_get(tb, "by")
     panels <- tab_listing_render(layout_tabulate(tb, "listing"), ls)
     for (k in seq_along(panels)) {
       if (pages > 0L) {

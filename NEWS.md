@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* Breaking: the legacy ODS table class `sasonr_ods_table` is gone. Every
+  procedure (PRINT, MEANS/SUMMARY, UNIVARIATE, SQL reports, COMPARE, REPORT,
+  TABULATE, FREQ) and the step markers build `sas_ods_table` values from
+  `sasonr.ods` (`sas_ods_table()` and `sas_ods_html()`). Template options hold
+  the layout bags, the table context holds the procedure context and BY is a
+  `sas_ods_by`; readers use `ods_table_get()`, `ods_table_data()` and
+  `ods_table_is()`. Requires sasonr.ods 0.0.0.9001.
+
 * Internal: the SQL statement internals (`sql_stmt.R`, `sql_transpile.R`,
   `sql_exec.R`, `sql_dictionary.R`, `sql_layout.R` and `proc_sql_form.R`)
   build and read `sas_descriptor` metadata: created and altered tables, the

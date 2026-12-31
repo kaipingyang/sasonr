@@ -431,7 +431,7 @@ print_compute <- function(df, spec) {
       x <- tibble::add_column(x, Obs = as.integer(df$.obs[g]), .before = 1L)
     }
     by <- if (length(spec$by) > 0) {
-      list(
+      sas_ods_by(
         values = lapply(stats::setNames(spec$by, spec$by), function(v) df[[v]][g[1]]),
         text = proc_by_line(df, g[1], spec$by, spec$by_info),
         group = k
@@ -439,17 +439,7 @@ print_compute <- function(df, spec) {
     } else {
       NULL
     }
-    tb <- new_sasonr_ods_table(
-      x,
-      name = "Print",
-      label = "Data Set",
-      path = "Print.Print",
-      proc = "Print",
-      template = "base.print",
-      by = by,
-      cols = ods_cols(names(x), role = "var")
-    )
-    attr(tb, "print") <- list(
+    print_bag <- list(
       cols = c(
         if (obs) {
           list(list(name = "Obs", head = spec$obs_label, char = FALSE, obs = TRUE, minw = obs_w))
@@ -499,6 +489,15 @@ print_compute <- function(df, spec) {
       first = k == 1L,
       row_header = obs || !is.null(spec$id),
       id_n = spec$id_n %||% 0L
+    )
+    tb <- sas_ods_table(
+      x,
+      name = "Print",
+      label = "Data Set",
+      path = "Print.Print",
+      by = by,
+      context = sas_ods_context(proc = "Print"),
+      options = list(print = print_bag)
     )
     tb
   })
@@ -593,7 +592,7 @@ print_label_fmt <- function(s) {
 }
 
 listing_base_print <- function(tb, ls) {
-  print_listing_render(layout_print(tb, "listing"), attr(tb, "by", exact = TRUE), ls)
+  print_listing_render(layout_print(tb, "listing"), ods_table_get(tb, "by"), ls)
 }
 
 # The listing of one PROC PRINT table from its render model

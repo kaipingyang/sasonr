@@ -13,7 +13,7 @@ test_that("the core registers its ODS providers", {
 
 test_that("the core ODS table entry points build a table the HTML renderer draws", {
   x <- tibble::tibble(grp = c("a", "b"), x = c(1.5, 2.5))
-  cols <- ods_cols(
+  cols <- sas_ods_cols(
     name = c("grp", "x"),
     role = c("class", "stat"),
     var = c(NA, "x"),
@@ -21,24 +21,31 @@ test_that("the core ODS table entry points build a table the HTML renderer draws
     format = list(NULL, list(text = c("1.5", "2.5"))),
     info = list(list(char = TRUE, fmt = NULL, disp = "grp"), NULL)
   )
-  header <- ods_header(
+  header <- sas_ods_header(
     level = c(1, 1),
     text = list("grp", "x"),
     span = c(1, 1),
     columns = list("grp", "x"),
     role = c("class", "stat")
   )
-  tb <- new_sasonr_ods_table(
+  template <- sasonr.ods:::sas_table_template(
     x,
+    kind = "base.summary",
+    cols = cols,
+    header = header,
+    options = list(print = list(n = 1L))
+  )
+  by <- sasonr.ods:::sas_ods_by(list(grp = "a"), "grp=a", group = 1L)
+  tb <- sas_ods_table(
+    x,
+    template = template,
     name = "Summary",
     label = "Summary",
     path = "Means.Summary",
-    proc = "Means",
-    template = "base.summary",
-    cols = cols,
-    header = header
+    by = by,
+    context = sas_ods_context(proc = "Means")
   )
-  expect_s3_class(validate_sasonr_ods_table(tb), "sasonr_ods_table")
+  expect_true(sasonr.ods::ods_table_is(tb))
   doc <- sas_ods_html(tb)
   expect_true(grepl("sas-table", doc, fixed = TRUE))
   expect_true(grepl(">1.5<", doc, fixed = TRUE))

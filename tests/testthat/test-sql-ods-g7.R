@@ -54,15 +54,15 @@ g7_listing <- function(a, number = isTRUE(a$number), linesize = 132L) {
 test_that("sql_ods_table() carries the data, columns, header and options", {
   a <- g7_old(g7_query("name, grp, x, y, x*2 as d format=6.2"))$rel
   tb <- g7_build(a)
-  expect_s3_class(tb, "sasonr_ods_table")
-  expect_identical(attr(tb, "name", exact = TRUE), "SQL_Results")
-  expect_identical(attr(tb, "label", exact = TRUE), "Query Results")
-  expect_identical(attr(tb, "path", exact = TRUE), "SQL.SQL_Results")
-  expect_identical(attr(tb, "proc", exact = TRUE), "SQL")
-  expect_identical(attr(tb, "template", exact = TRUE), "base.sql")
-  expect_identical(names(tb), names(a$data))
-  expect_identical(nrow(tb), nrow(a$data))
-  cols <- attr(tb, "cols", exact = TRUE)
+  expect_true(sasonr.ods::ods_table_is(tb))
+  expect_identical(sasonr.ods::ods_table_get(tb, "name"), "SQL_Results")
+  expect_identical(sasonr.ods::ods_table_get(tb, "label"), "Query Results")
+  expect_identical(sasonr.ods::ods_table_get(tb, "path"), "SQL.SQL_Results")
+  expect_identical(sasonr.ods::ods_table_get(tb, "proc"), "SQL")
+  expect_identical(sasonr.ods::ods_table_get(tb, "template"), "base.sql")
+  expect_identical(names(sasonr.ods::ods_table_data(tb)), names(a$data))
+  expect_identical(nrow(sasonr.ods::ods_table_data(tb)), nrow(a$data))
+  cols <- sasonr.ods::ods_table_get(tb, "cols")
   expect_identical(nrow(cols), ncol(a$data))
   expect_true(all(
     c("name", "label", "format", "hidden", "role", "var", "stat", "info") %in% names(cols)
@@ -71,9 +71,9 @@ test_that("sql_ods_table() carries the data, columns, header and options", {
     cols$label,
     c(NA_character_, NA_character_, NA_character_, "Y value", NA_character_)
   )
-  expect_identical(attr(tb, "header", exact = TRUE)$text[[4]], "Y value")
-  expect_identical(attr(tb, "sql", exact = TRUE)$number, FALSE)
-  expect_identical(attr(tb, "sql", exact = TRUE)$linesize, 132L)
+  expect_identical(sasonr.ods::ods_table_get(tb, "header")$text[[4]], "Y value")
+  expect_identical(sasonr.ods::ods_table_get(tb, "sql")$number, FALSE)
+  expect_identical(sasonr.ods::ods_table_get(tb, "sql")$linesize, 132L)
 })
 
 test_that("the builder's table renders byte-identically to the current path", {
@@ -90,7 +90,7 @@ test_that("NUMBER keeps the Row column through the builder", {
   old <- g7_old(res)
   a <- old$rel
   tb <- g7_build(a)
-  expect_identical(attr(tb, "sql", exact = TRUE)$number, TRUE)
+  expect_identical(sasonr.ods::ods_table_get(tb, "sql")$number, TRUE)
   expect_identical(html_base_sql(tb), html_base_sql(old$table))
   expect_identical(sas_sql_listing(tb), g7_listing(a))
 })
