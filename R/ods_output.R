@@ -472,8 +472,29 @@ ods_stack <- function(parts) {
   tibble::as_tibble(data.table::setDF(d))
 }
 
-# The ODS OUTPUT data sets of a procedure result (`res@ods`).
-#
+# `proc_ods_output_value(tables, w)` computes the ODS OUTPUT data sets of a
+# procedure result's `@output` (`res@ods@output`); `w` is the typed
+# `sas_proc_ods_writer` value with the writer inputs and result gates.
+proc_ods_output_value <- function(tables, w) {
+  if (isTRUE(w@untabled)) {
+    label <- proc_result_name(list(tables = tables, call = w@call))
+    abort_unsupported(paste0(
+      "the ODS tables of a PROC ",
+      label,
+      " result whose output is not an ODS table yet (it is in the listing, `sas_ods_listing()`)"
+    ))
+  }
+  if (isTRUE(w@is_print)) {
+    abort_unsupported(
+      "the ODS tables of a PROC PRINT result (PROC PRINT has no output tables; the listing is `sas_ods_listing()`, the HTML view `sas_ods_html()`)"
+    )
+  }
+  freq_tables_gate(tables)
+  od <- if (nzchar(w@proc)) list(proc = w@proc, spec = w@spec, formats = w@formats) else NULL
+  proc_ods_data(list(tables = tables, ods = od, call = w@call))
+}
+
+# The ODS OUTPUT data sets of a procedure result (its ODS OUTPUT writer):
 # Without MATCH_ALL: one data set per table name, in the order the names
 # first occur, each built from all the tables of that name by the writer of
 # the procedure (`ods_output` of its registry entry), exactly as `ODS OUTPUT

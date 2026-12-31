@@ -9,17 +9,17 @@ test_that("sas_proc_means() returns the table of the same PROC MEANS step", {
   r <- api_ref("proc means data=data n mean; class grp; var x; run;")
   m <- res$tables[[1]]
   expect_true(sasonr.ods::ods_table_is(m))
-  expect_identical(as.data.frame(m), as.data.frame(r$ods[[1]]))
+  expect_identical(as.data.frame(m), as.data.frame(r$ods@tables[[1]]))
   expect_identical(as.data.frame(m)$x_Mean, c(1.5, 4))
   # res@ods: the same values as the ODS OUTPUT data set
-  s <- res@ods$Summary
+  s <- res@ods@output$Summary
   expect_identical(as.vector(s$x_Mean), c(1.5, 4))
 })
 
 test_that("BY groups give one data set, or one per BY group with MATCH_ALL", {
   b <- sas_proc_means(api_d, var = "x", by = "grp", stats = c("mean"))
-  expect_s3_class(b@ods, "sasonr_ods_data")
-  expect_length(b@ods, 1L)
+  expect_true(S7::S7_inherits(b@ods, sasonr.ods::sas_ods))
+  expect_length(b@ods@output, 1L)
   expect_length(sasonr:::proc_ods_data(b, match_all = TRUE), 2L)
 })
 
@@ -29,7 +29,7 @@ test_that("sas_proc_tabulate() and sas_proc_transpose()", {
     class = grp,
     var = x,
     table = sas_tabulate_table("grp all, x*(n sum)")
-  )@ods$Table
+  )@ods@output$Table
   r <- api_ref(
     "ods output Table=t; proc tabulate data=data; class grp; var x; table grp all, x*(n sum); run;"
   )
@@ -46,12 +46,12 @@ test_that("sas_log() and sas_ods_html() take the result", {
   expect_s3_class(sas_log(m), "sasonr_log")
   expect_length(sas_log(m), 0L)
   expect_match(sas_ods_html(m), "<table", fixed = TRUE)
-  expect_length(sas_log(m@ods), 0L)
+  expect_error(sas_log(m@ods), class = "sasonr_error")
   # the WARNINGs of the computation are its log
   t <- sas_proc_tabulate(api_d, class = grp, table = sas_tabulate_table("grp*grp"))
   expect_match(as.character(sas_log(t)), "crossed with itself", fixed = TRUE)
   # (a class crossed with itself has no Table data set)
-  expect_error(t@ods, class = "sasonr_unsupported")
+  expect_error(t@ods@output, class = "sasonr_unsupported")
 })
 
 test_that("arguments are checked", {
@@ -76,7 +76,7 @@ api_freq <- function(df, ...) {
 test_that("res@ods of a PROC FREQ result returns the OneWayFreqs ODS data set", {
   d <- data.frame(g = c("a", "a", "b"))
   res <- sas_proc_freq(d, tables = sas_freq_tables("g"))
-  ods <- res@ods
+  ods <- res@ods@output
   expect_named(ods, "OneWayFreqs")
   expect_identical(ods$OneWayFreqs, tibble::as_tibble(res))
 })
@@ -92,7 +92,7 @@ test_that("sas_proc_freq() gives the OneWayFreqs table of the program", {
   r <- sas_run(
     "data d; input g $ w; datalines;\na 1\na 2\nb 3\n. 4\n;\nrun;\nproc freq data=d; tables g; run;"
   )
-  expect_equal(as.data.frame(r$ods[[1]])[-1], as.data.frame(tb)[-1])
+  expect_equal(as.data.frame(r$ods@tables[[1]])[-1], as.data.frame(tb)[-1])
   tw <- api_freq(d, tables = sas_freq_tables("g"), weight = w)
   expect_equal(sasonr.ods::ods_table_data(tw)$Frequency, c(3, 3))
   two <- api_freq(d, tables = sas_freq_tables("g w"))
@@ -180,7 +180,7 @@ test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet
   # its listing, and its tables fail loud instead of leaving them out
   exc <- sas_proc_freq(d2, tables = sas_freq_tables("g*h / chisq"), exact = sas_freq_exact(chisq))
   expect_true(any(grepl("Pearson Chi-Square Test", sas_ods_listing(exc), fixed = TRUE)))
-  expect_error(exc@ods, class = "sasonr_unsupported")
+  expect_error(exc@ods@output, class = "sasonr_unsupported")
   expect_error(tibble::as_tibble(exc), class = "sasonr_unsupported")
   expect_error(sas_ods_html(exc), class = "sasonr_unsupported")
   withr::local_options(sasonr.print = "html")
@@ -220,13 +220,13 @@ test_that("the multiway CMH summary is CMH, CommonRelRisks and BreslowDayTest ta
     "proc freq data=a; weight n; tables s*g*h / cmh; run;"
   )))
   expect_true(any(grepl("Breslow-Day", r$listing, fixed = TRUE)))
-  nm <- vapply(r$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
+  nm <- vapply(r$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_identical(
     nm,
     c("CrossTabFreqs", "CrossTabFreqs", "CMH", "CommonRelRisks", "BreslowDayTest")
   )
   expect_identical(
-    sasonr.ods::ods_table_data(r$ods[[4]])$Method,
+    sasonr.ods::ods_table_data(r$ods@tables[[4]])$Method,
     rep(c("Mantel-Haenszel", "Logit"), 3L)
   )
 })
@@ -235,10 +235,11 @@ test_that("TABLES / NOPRINT keeps the statistics and drops the frequency table",
   prog <- "data a; input g $ h $; datalines;\na x\na y\nb y\nb y\n;\nrun;\nproc freq data=a; tables g*h / chisq noprint; run;"
   r <- sas_run(prog)
   # strict mode (the default) leaves the statistic tables without full-precision support out of $ods
-  expect_identical(attr(r$ods, "sasonr_left_out"), c("ChiSq", "FishersExact"))
+  expect_identical(r$ods_left_out, c("ChiSq", "FishersExact"))
+  expect_identical(length(attr(r$ods, "sasonr_left_out") %||% character()), 0L)
   r0 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
   expect_identical(
-    vapply(r0$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""),
+    vapply(r0$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""),
     c("ChiSq", "FishersExact")
   )
   expect_false(any(

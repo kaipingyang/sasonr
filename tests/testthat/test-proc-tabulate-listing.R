@@ -1120,8 +1120,8 @@ test_that("a table without a statistic keyword runs in strict mode", {
   withr::local_options(sasonr.strict = TRUE)
   r <- sas_run(prog)
   expect_identical(r$listing[c(1, length(r$listing))], rep(strrep("-", 59), 2))
-  expect_true(sasonr.ods::ods_table_is(r$ods[[1]]))
-  expect_identical(sasonr.ods::ods_table_get(r$ods[[1]], "name"), "Table")
+  expect_true(sasonr.ods::ods_table_is(r$ods@tables[[1]]))
+  expect_identical(sasonr.ods::ods_table_get(r$ods@tables[[1]], "name"), "Table")
 })
 
 test_that("CLASS / MISSING applies to the variables of its own CLASS statement", {
@@ -1137,7 +1137,12 @@ test_that("CLASS / MISSING applies to the variables of its own CLASS statement",
     sep = "\n"
   )
   run <- function(cls) {
-    tab_run(paste0(data, "\nproc tabulate data=m; ", cls, " var v; table grp, sub*v*n; run;"))$ods[[
+    tab_run(paste0(
+      data,
+      "\nproc tabulate data=m; ",
+      cls,
+      " var v; table grp, sub*v*n; run;"
+    ))$ods@tables[[
       1
     ]]
   }

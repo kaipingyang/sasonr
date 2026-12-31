@@ -87,7 +87,7 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(get("counts", envir = work), get("counts", envir = s1$work))
   expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
   # (the ChiSq table at full precision is outside the strict registry)
-  expect_error(res@ods, class = "sasonr_strict_error")
+  expect_error(res@ods@output, class = "sasonr_strict_error")
   withr::with_options(
     list(sasonr.strict = FALSE),
     suppressWarnings(
@@ -284,7 +284,7 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   res <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
   expect_true(any(grepl("Likelihood Ratio Chi-Square", sas_ods_listing(res))))
   expect_match(sas_ods_html(res), "Chi-Square", fixed = TRUE)
-  expect_error(res@ods, "TABLE_CHISQ", class = "sasonr_strict_error")
+  expect_error(res@ods@output, "TABLE_CHISQ", class = "sasonr_strict_error")
   # the first table (CrossTabFreqs) holds frequencies and percentages only
   expect_identical(nrow(sasonr.ods::ods_table_data(res$tables[[1]])), 12L)
   # the statistics table first: as_tibble() is gated as well
@@ -313,7 +313,7 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
   )
   res <- d |> sas_proc_freq(tables = sas_freq_tables("s*trt*resp / cmh noprint"), weight = w)
   expect_true(any(grepl("Breslow-Day", sas_ods_listing(res))))
-  expect_error(res@ods, "TABLE_CMH", class = "sasonr_strict_error")
+  expect_error(res@ods@output, "TABLE_CMH", class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
   nm <- vapply(res$tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_true(all(c("CMH", "CommonRelRisks", "BreslowDayTest") %in% nm))
@@ -328,7 +328,10 @@ test_that("the ChiSq table holds the statistics exactly as computed (no text rou
     "proc freq data=t;\n  weight w;\n  tables r*c / chisq;\n  output out=o1 chisq;\nrun;\n"
   )
   res <- suppressWarnings(sas_run(prog))
-  chi <- Filter(function(tb) identical(sasonr.ods::ods_table_get(tb, "name"), "ChiSq"), res$ods)[[
+  chi <- Filter(
+    function(tb) identical(sasonr.ods::ods_table_get(tb, "name"), "ChiSq"),
+    res$ods@tables
+  )[[
     1
   ]]
   o1 <- res$work$o1
@@ -368,9 +371,11 @@ test_that("the cell statistics a crosstab does not request are missing in its ta
 test_that("$ods of a program result leaves out the gated FREQ tables in strict mode", {
   prog <- "data d; input a $ b $; datalines;\nx u\nx v\ny u\ny u\nx v\n;\nrun;\nproc freq data=d; tables a*b / chisq; run;"
   res <- withr::with_options(list(sasonr.strict = TRUE), sas_run(prog))
-  nm <- vapply(res$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
+  nm <- vapply(res$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
   expect_false("ChiSq" %in% nm)
-  expect_true("ChiSq" %in% attr(res$ods, "sasonr_left_out"))
+  expect_true("ChiSq" %in% res$ods_left_out)
   res2 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
-  expect_true("ChiSq" %in% vapply(res2$ods, function(tb) sasonr.ods::ods_table_get(tb, "name"), ""))
+  expect_true(
+    "ChiSq" %in% vapply(res2$ods@tables, function(tb) sasonr.ods::ods_table_get(tb, "name"), "")
+  )
 })

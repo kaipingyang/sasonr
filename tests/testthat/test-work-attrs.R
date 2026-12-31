@@ -202,7 +202,7 @@ test_that("T11: sas_proc_means() groups CLASS values by the format a column carr
   ref <- sas_run("proc means data=d n mean; class g; format g 1.; var y; run;", work = list(d = df))
   attr(df$g, "format.sas") <- "1."
   m <- sas_proc_means(df, var = "y", class = "g", stats = c("n", "mean"))$tables[[1]]
-  expect_identical(as.data.frame(m), as.data.frame(ref$ods[[1]]))
+  expect_identical(as.data.frame(m), as.data.frame(ref$ods@tables[[1]]))
   expect_identical(nrow(as.data.frame(m)), 2L)
 })
 

@@ -10,7 +10,7 @@ html_body <- function(doc) sub("(?s)<style>.*</style>", "", doc, perl = TRUE)
 
 test_that("a CLASS table renders the spanning heading, row headings and right-aligned numbers", {
   r <- sas_run(paste0(html_prog, "proc means data=a; class grp; var x; run;"))
-  tb <- sasonr.ods:::render_html(r$ods[[1]])
+  tb <- sasonr.ods:::render_html(r$ods@tables[[1]])
   expect_identical(tb[1], '<table class="sas-table" summary="Procedure Means: Summary statistics">')
   expect_true(any(grepl('colspan="7">Analysis Variable : x </th>', tb, fixed = TRUE)))
   expect_true(any(grepl(
@@ -24,14 +24,14 @@ test_that("a CLASS table renders the spanning heading, row headings and right-al
 
 test_that("cell text is the listing text", {
   r <- sas_run(paste0(html_prog, "proc means data=a maxdec=2; var x; run;"))
-  tb <- sasonr.ods:::render_html(r$ods[[1]])
+  tb <- sasonr.ods:::render_html(r$ods@tables[[1]])
   expect_true(any(grepl(">2.33<", tb, fixed = TRUE)))
   expect_true(any(grepl("2.33", r$listing, fixed = TRUE)))
 })
 
 test_that("several analysis variables stack one value per variable in a cell", {
   r <- sas_run(paste0(html_prog, "proc means data=a; var x y; label x='LX'; run;"))
-  tb <- paste(sasonr.ods:::render_html(r$ods[[1]]), collapse = "\n")
+  tb <- paste(sasonr.ods:::render_html(r$ods@tables[[1]]), collapse = "\n")
   expect_match(tb, '<div class="sas-stack">x</div><div class="sas-stack">y</div>', fixed = TRUE)
   expect_match(
     tb,
@@ -50,7 +50,7 @@ a q 2
 run;
 proc means data=b; class g h; var x; run;"
   )
-  tb <- sasonr.ods:::render_html(r$ods[[1]])
+  tb <- sasonr.ods:::render_html(r$ods@tables[[1]])
   expect_true(any(grepl(
     '<tr><th class="sas-data sas-l sas-t">&nbsp;</th><th class="sas-data sas-l sas-t">q</th>',
     tb,
@@ -60,7 +60,7 @@ proc means data=b; class g h; var x; run;"
 
 test_that("CLASS with several analysis variables keeps one row per class level and stacks the variables", {
   r <- sas_run(paste0(html_prog, "proc means data=a; class grp; var x y; label y='LY'; run;"))
-  tb <- sasonr.ods:::render_html(r$ods[[1]])
+  tb <- sasonr.ods:::render_html(r$ods@tables[[1]])
   head <- tb[which(tb == "<thead>") + 1L]
   expect_identical(lengths(regmatches(head, gregexpr("<th ", head))), 9L)
   expect_match(
@@ -109,7 +109,7 @@ b p 3 30
 run;
 proc means data=b; class g h; var x y; run;"
   )
-  tb <- sasonr.ods:::render_html(r$ods[[1]])
+  tb <- sasonr.ods:::render_html(r$ods@tables[[1]])
   body <- tb[seq(which(tb == "<tbody>") + 1L, which(tb == "</tbody>") - 1L)]
   expect_length(body, 3L)
   expect_match(
@@ -267,7 +267,7 @@ run;
 proc means data=a; class g; var x; run;"
   )
   expect_match(
-    paste(sasonr.ods:::render_html(r$ods[[1]]), collapse = ""),
+    paste(sasonr.ods:::render_html(r$ods@tables[[1]]), collapse = ""),
     "&lt;b&gt;",
     fixed = TRUE
   )
