@@ -18,6 +18,11 @@
 * Internal: shared PROC input and sort metadata (`proc_meta()`) and the PROC
   COMPARE data set comparison use descriptors.
 
+* Internal: the DATA step analysis, code generation, dataset options and the
+  DATA-step procedure form take descriptors; `out_meta()` builds them directly.
+  PROC input translation and the engine no longer convert the session metadata
+  to the meta-list shape.
+
 * Breaking: the descriptor entry point `sas_descriptor(data)` now takes a
   data frame and returns its descriptor; the property-wise constructor is
   the internal `new_descriptor()`. The function-layer helpers `as_sas_chr()`

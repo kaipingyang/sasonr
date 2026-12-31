@@ -2308,19 +2308,19 @@ an_reader <- function(s, st) {
     m <- st$meta[[ds$name]]
     o <- ds$options
     # KEEP=/DROP=/RENAME=: the input role of the data set option component
-    plan <- ds_in_plan(m$vars, o, ds$name, line)
+    plan <- ds_in_plan(m@names, o, ds$name, line)
     vars <- plan$vars
     out_names <- plan$names
     # the metadata of the variables looked up once (hashed matches, not a
     # scan per variable); the lengths, informats, formats and labels that the
     # step does not have yet are added at once (the first of a name wins, as
     # assignments that skip a name already given)
-    m_type <- list_lookup(m$type, vars)
-    m_len <- list_lookup(m$len, vars)
-    m_inf <- list_lookup(m$informats, vars)
-    m_fmt <- list_lookup(m$formats, vars)
-    m_lab <- list_lookup(m$labels, vars)
-    m_disp <- list_lookup(m$disp, vars)
+    m_type <- descriptor_lookup(m, "types", vars)
+    m_len <- descriptor_lookup(m, "lengths", vars)
+    m_inf <- descriptor_lookup(m, "informats", vars)
+    m_fmt <- descriptor_lookup(m, "formats", vars)
+    m_lab <- descriptor_lookup(m, "labels", vars)
+    m_disp <- descriptor_lookup(m, "disp", vars)
     absent <- function(cur) vapply(list_lookup(cur, out_names), is.null, NA)
     is_char <- vapply(m_type, identical, NA, "char")
     has <- function(x) !vapply(x, is.null, NA)
@@ -2485,7 +2485,6 @@ resolve_ds_items <- function(items, vars, line) {
 #' a$level
 #' @export
 sas_analyze <- function(step, meta = list(), level = "auto") {
-  meta <- lapply(meta, meta_list)
   st <- new_state(meta)
   st$info <- info_store()
   st$extra_args <- isTRUE(step$extra_args)
@@ -2847,7 +2846,7 @@ an_hash_method <- function(e, st) {
     def$data <- c(
       def$data,
       if (all_yes && !is.null(def$dataset)) {
-        def$vars %||% st$meta[[def$dataset]]$vars
+        def$vars %||% st$meta[[def$dataset]]@names
       } else {
         strs() %||% NA_character_
       }
@@ -2967,47 +2966,57 @@ out_meta <- function(an) {
   for (k in seq_along(outs)) {
     o <- outs[[k]]
     infos <- list_lookup(an$info, o$vars)
-    type <- lapply(infos, `[[`, "type")
-    len <- lapply(infos, `[[`, "len")
+    type <- vapply(infos, function(inf) inf$type %||% "num", "")
     fmts <- list_lookup(an$formats, o$vars)
-    disp <- Map(
-      function(inf, v, on) if (on == v) inf$disp %||% v else on,
-      infos,
-      o$vars,
-      o$out_names
+    disp <- vapply(
+      seq_along(o$vars),
+      function(i) {
+        inf <- infos[[i]]
+        v <- o$vars[[i]]
+        on <- o$out_names[[i]]
+        if (on == v) inf$disp %||% v else on
+      },
+      ""
     )
-    names(type) <- names(len) <- names(fmts) <- names(disp) <- o$out_names
     numlen <- list_lookup(an$numlen, o$vars)
-    len <- Map(
-      function(inf, nl, l) {
+    len <- vapply(
+      seq_along(o$vars),
+      function(i) {
+        inf <- infos[[i]]
         if (identical(inf$type, "char")) {
-          l
+          as.integer(inf$len %||% 8L)
         } else {
-          vctrs::vec_cast(nl %||% 8L, integer())
+          as.integer(numlen[[i]] %||% 8L)
         }
       },
-      infos,
-      numlen,
-      len
+      1L
     )
     infs <- list_lookup(an$informats, o$vars)
     lab_at <- match(o$vars, names(an$labels))
     labs <- lapply(lab_at, function(k) {
       if (!is.na(k)) substr(an$labels[[k]], 1L, 256L) else NULL
     })
-    names(labs) <- names(infs) <- names(len) <- o$out_names
-    r <- list(
-      vars = o$out_names,
-      type = type,
-      len = len,
-      formats = Filter(Negate(is.null), fmts),
+    memlabel <- o$options$label %||% ""
+    r <- new_descriptor(
+      names = o$out_names,
       disp = disp,
-      labels = Filter(Negate(is.null), labs),
-      informats = Filter(Negate(is.null), infs)
+      types = type,
+      lengths = len,
+      formats = fmts,
+      informats = infs,
+      labels = labs,
+      memlabel = memlabel
     )
-    if (!is.null(o$options$label)) {
-      r$memlabel <- o$options$label
-    }
+    attr(r, "sasonr_meta_order") <- c(
+      "vars",
+      "type",
+      "len",
+      "formats",
+      "disp",
+      "labels",
+      "informats",
+      if (nzchar(memlabel)) "memlabel"
+    )
     res[[k]] <- r
     nms[[k]] <- o$name
   }
@@ -3017,12 +3026,7 @@ out_meta <- function(an) {
   first <- match(nms, nms)
   out <- res[keep]
   names(out) <- nms[keep]
-  out <- out[order(first[keep])]
-  lapply(out, function(m) {
-    d <- descriptor_from_meta(m)
-    attr(d, "sasonr_meta_order") <- names(m)
-    d
-  })
+  out[order(first[keep])]
 }
 
 # Names of the variables an (unanalysed) expression refers to.

@@ -157,8 +157,8 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL, truncate = TRU
     tr <- list()
     # looked up once for all variables (hashed matches, not a scan per variable)
     infs <- list_lookup(an$info, rec$out_names[seq_along(rec$vars)])
-    mls <- list_lookup(m$len, rec$vars)
-    mts <- list_lookup(m$type, rec$vars)
+    mls <- descriptor_lookup(m, "lengths", rec$vars)
+    mts <- descriptor_lookup(m, "types", rec$vars)
     for (j in seq_along(rec$vars)) {
       inf <- infs[[j]]
       ml <- mls[[j]]
@@ -449,7 +449,7 @@ ds_obs_rows <- function(n, firstobs = NULL, obs = NULL) {
 # translation time or its type is not the PDV type.
 where_vinfo <- function(rec, an) {
   m <- an$meta[[rec$name]]
-  if (is.null(m) || is.null(m$type)) {
+  if (is.null(m)) {
     return(function(v) NULL)
   }
   outs <- rec$out_names[seq_along(rec$vars)]
@@ -458,7 +458,11 @@ where_vinfo <- function(rec, an) {
     if (is.na(j)) {
       return(NULL)
     }
-    type <- m$type[[rec$vars[[j]]]]
+    i <- match(rec$vars[[j]], m@names)
+    if (is.na(i)) {
+      return(NULL)
+    }
+    type <- m@types[[i]]
     inf <- an$info[[v]]
     if (is.null(type) || is.null(inf) || !identical(inf$type, type)) {
       return(NULL)

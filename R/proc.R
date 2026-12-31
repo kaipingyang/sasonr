@@ -815,7 +815,6 @@ proc_input_role <- function(name) {
 # input role, proc_input_role()): PDV of the input data set plus WHERE.
 # Without a reference the step reads _LAST_.
 proc_input <- function(step, meta, last) {
-  meta <- lapply(meta, meta_list)
   ref <- step$options[[proc_input_role(step$name)]]
   if (is.null(ref)) {
     if (is.null(last)) {

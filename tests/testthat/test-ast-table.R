@@ -181,7 +181,7 @@ test_that("every row's node is the node at its place in its parent", {
 
 test_that("read sets from the table equal the list walk", {
   meta <- list(
-    a = descriptor_from_df(data.frame(
+    a = sas_descriptor(data.frame(
       g = 1,
       h = 1,
       v = 1,

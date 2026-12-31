@@ -693,7 +693,6 @@ translate_proc_form <- function(step, meta, last) {
 # Without compile-time messages: the engine writes them when it translates
 # the step.
 proc_form_input <- function(step, meta, last) {
-  meta <- lapply(meta, meta_list)
   old <- sas_rt_active(NULL)
   on.exit(sas_rt_active(old), add = TRUE)
   inp <- proc_input(step, meta, last)

@@ -486,7 +486,7 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
   in_auto <- character()
   for (attempt in seq_len(length(stmts) + 1L)) {
     tr <- tryCatch(
-      translate_step(step, lapply(eng$session$meta, meta_list), eng$level),
+      translate_step(step, eng$session$meta, eng$level),
       sasonr_syntax_error = function(e) e,
       sasonr_runtime_error = function(e) e,
       error = function(e) NULL
@@ -629,7 +629,7 @@ err_never_referenced <- function(eng, step) {
   }
   step$stmts <- Filter(function(s) !isTRUE(s$stmt %in% c("keep", "drop")), step$stmts)
   tr <- tryCatch(
-    translate_step(step, lapply(eng$session$meta, meta_list), eng$level),
+    translate_step(step, eng$session$meta, eng$level),
     error = function(e) NULL
   )
   if (is.null(tr)) {

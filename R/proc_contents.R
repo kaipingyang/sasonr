@@ -514,7 +514,6 @@ contents_output <- function(name, nobs, cm, sp, out = NULL, ls = 132L, proc = "C
 # (contents_member()), the options and the OUT= reference.  `inp` reads the
 # member (the step layer drops the read NOTE: `reads_reset`).
 contents_step_spec <- function(step, meta, last) {
-  meta <- lapply(meta, meta_list)
   o <- step$options
   ref <- o$data
   if (is.null(ref)) {

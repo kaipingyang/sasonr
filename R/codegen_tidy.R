@@ -1725,14 +1725,16 @@ ds_read_code <- function(d, an, where = NULL) {
   x <- ds_code(d, an, where = where)
   m <- an$meta[[d$name]]
   fix <- list()
+  types <- descriptor_lookup(m, "types", d$vars)
+  lens <- descriptor_lookup(m, "lengths", d$vars)
   for (j in seq_along(d$vars)) {
     v <- d$vars[j]
     o <- d$out_names[j]
-    if (!identical(m$type[[v]], "char")) {
+    if (!identical(types[[j]], "char")) {
       next
     }
     lp <- an$info[[o]]$len
-    ld <- m$len[[v]]
+    ld <- lens[[j]]
     if (!is.null(lp) && !is.na(lp) && !is.null(ld) && !identical(as.integer(lp), as.integer(ld))) {
       fix[[o]] <- rlang::call2("sas_as_char", rlang::sym(o), as.integer(lp))
     }
@@ -2222,10 +2224,14 @@ hl_table_item <- function(t, an) {
   d <- t$ds_read
   # the lengths of the character variables as the data set is read (by their
   # names after RENAME= when DATASET: has data set options)
-  ds_vars <- if (is.null(d)) m$vars else d$vars
-  ds_names <- if (is.null(d)) m$vars else d$out_names
-  is_ch <- vapply(ds_vars, function(v) identical(m$type[[v]], "char"), NA)
-  ds_len <- stats::setNames(lapply(m$len[ds_vars[is_ch]], as.integer), ds_names[is_ch])
+  ds_vars <- if (is.null(d)) m@names else d$vars
+  ds_names <- if (is.null(d)) m@names else d$out_names
+  ds_types <- descriptor_lookup(m, "types", ds_vars)
+  is_ch <- vapply(ds_types, identical, NA, "char")
+  ds_len <- stats::setNames(
+    lapply(descriptor_lookup(m, "lengths", ds_vars[is_ch]), as.integer),
+    ds_names[is_ch]
+  )
   ds_ch <- intersect(ch, names(ds_len))
   args <- list(
     quote(work),
@@ -4074,8 +4080,12 @@ declare_lengths <- function(s, an) {
     # with data set options: the data set as SET reads it (ds_code()), read
     # when DEFINEDONE loads it; the lengths of its variables by their new names
     m <- an$meta[[d$name]]
-    ch <- d$vars[vapply(d$vars, function(v) identical(m$type[[v]], "char"), NA)]
-    lens <- stats::setNames(lapply(m$len[ch], as.integer), d$out_names[match(ch, d$vars)])
+    types <- descriptor_lookup(m, "types", d$vars)
+    ch <- d$vars[vapply(types, identical, NA, "char")]
+    lens <- stats::setNames(
+      lapply(descriptor_lookup(m, "lengths", ch), as.integer),
+      d$out_names[match(ch, d$vars)]
+    )
     load <- ds_code(d, list(arrays = list()))$lang
     return(list(
       .work = quote(work),
@@ -4092,8 +4102,9 @@ declare_lengths <- function(s, an) {
       s$line
     )
   }
-  ch <- Filter(function(v) identical(m$type[[v]], "char"), m$vars)
-  lens <- lapply(m$len[ch], as.integer)
+  types <- descriptor_lookup(m, "types")
+  ch <- m@names[vapply(types, identical, NA, "char")]
+  lens <- lapply(descriptor_lookup(m, "lengths", ch), as.integer)
   list(.work = quote(work), .lengths = cg_call("c", stats::setNames(lens, ch)))
 }
 
@@ -4753,9 +4764,6 @@ select_ctl <- function(s, what, nested = FALSE) {
 
 # (its reads: cg_reads_collect(), ds_options.R)
 translate_step <- function(step, meta, level = "auto") {
-  # (the analysis and code generation still take the old meta-list shape;
-  # the descriptors of the session are converted here at the boundary)
-  meta <- lapply(meta, meta_list)
   cg_reads_collect(translate_step_code(step, meta, level))
 }
 
@@ -4869,7 +4877,7 @@ partial_step_meta <- function(step, meta) {
     if (!u$ok) {
       next
     }
-    meta[[nm]] <- descriptor_meta(layout_partial_materialize(l, u$expect))
+    meta[[nm]] <- layout_partial_materialize(l, u$expect)
     n_part <- n_part + 1L
     expect_parts[[n_part]] <- u$expect
     data_parts[[n_part]] <- nm
