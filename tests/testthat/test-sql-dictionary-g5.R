@@ -2,7 +2,7 @@
 
 g5_fmt <- sas_fmt("8.2")
 
-g5_descriptor <- sas_descriptor(
+g5_descriptor <- new_descriptor(
   names = c("g", "id", "x"),
   disp = c("g", "id", "x"),
   types = c("char", "num", "num"),
@@ -22,7 +22,7 @@ g5_members <- tibble::tibble(
   typemem = c("TYPE1", ""),
   descriptor = list(
     g5_descriptor,
-    sas_descriptor(
+    new_descriptor(
       names = "v",
       disp = "v",
       types = "char",

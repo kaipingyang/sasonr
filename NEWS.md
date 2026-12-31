@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Breaking: the descriptor entry point `sas_descriptor(data)` now takes a
+  data frame and returns its descriptor; the property-wise constructor is
+  the internal `new_descriptor()`. The function-layer helpers `as_sas_chr()`
+  and `sas_num_literal()` are now `auto_num_to_chr()` and
+  `literal_to_num()`.
+
 * Breaking: `sas_proc_sql()` now returns a `sas_sql_result` S7 object
   instead of `sasonr_proc_result`. `$out`, `$listing`, `$messages`,
   `$macros` and the other procedure-result fields are gone; use

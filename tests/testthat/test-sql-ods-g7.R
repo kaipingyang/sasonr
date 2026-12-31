@@ -23,7 +23,7 @@ g7_old <- function(res) {
 }
 
 g7_descriptor <- function(a) {
-  sas_descriptor(
+  new_descriptor(
     names = vapply(a$cols, `[[`, "", "id"),
     disp = vapply(a$cols, function(c) c$disp %||% "", ""),
     types = vapply(a$cols, `[[`, "", "type"),

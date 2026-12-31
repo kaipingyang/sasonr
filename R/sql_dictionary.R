@@ -255,7 +255,7 @@ sql_dict_fmt <- function(f) if (is.null(f)) "" else toupper(f$text %||% "")
 sql_dict_meta <- function(kind) {
   spec <- sql_dict_cols[[kind]]
   n <- length(spec)
-  desc <- sas_descriptor(
+  desc <- new_descriptor(
     names = vapply(spec, `[`, "", 1L),
     disp = vapply(spec, `[`, "", 1L),
     types = vapply(spec, function(c) if (c[2] == "char") "char" else "num", ""),

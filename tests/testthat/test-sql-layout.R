@@ -123,7 +123,7 @@ test_that("a CREATE TABLE whose plan differs from the table made fails loud", {
   local_mocked_bindings(
     sql_create_plan_of = function(eng, st, header = FALSE) {
       list(
-        layout = sas_descriptor(
+        layout = new_descriptor(
           names = "x",
           disp = "x",
           types = "num",

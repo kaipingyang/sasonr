@@ -702,7 +702,7 @@ parse_constant <- function(p, what = "constant") {
       t,
       num = list(
         node = "num",
-        value = sign * sas_num_literal(v, line),
+        value = sign * literal_to_num(v, line),
         text = paste0(if (sign < 0) "-", v),
         kind = "num",
         line = line

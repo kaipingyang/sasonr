@@ -355,7 +355,7 @@ sql_into_vector <- function(x) {
 
 # The descriptor of a query result from its SQL result columns (sql_to_duck()).
 sql_result_descriptor <- function(cols) {
-  sas_descriptor(
+  new_descriptor(
     names = vapply(cols, `[[`, "", "id"),
     disp = vapply(cols, function(c) c$disp %||% c$name %||% c$id %||% "", ""),
     types = vapply(cols, function(c) c$type %||% "num", ""),
