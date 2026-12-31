@@ -28,13 +28,50 @@ cg_emit <- function(backend, x) UseMethod("cg_emit")
 #' @export
 cg_emit.cg_backend_air <- function(backend, x) {
   old <- cg_state$width
+  old_scipen <- cg_state$scipen
+  old_digits <- cg_state$same_digits
   cg_state$width <- backend$width
-  on.exit(cg_state$width <- old)
-  cg_format(cg_normalize(x))
+  cg_state$scipen <- getOption("scipen", 0)
+  on.exit({
+    cg_state$width <- old
+    cg_state$scipen <- old_scipen
+    cg_state$same_digits <- old_digits
+  })
+  x <- cg_normalize(x)
+  # (checked only for an item that cannot fit on one line: its parts are
+  # deparsed, the item itself is not)
+  cg_state$same_digits <- cg_too_wide(x, backend$width) && cg_same_digits(x)
+  cg_format(x)
+}
+
+# Whether `x` deparses the same with 15 and with 17 digits: then so does each
+# part of it (deparse() writes each constant on its own), and cg_flat() needs
+# only the 15-digit text of a part.
+cg_same_digits <- function(x) {
+  if (inherits(x, "cg_pipe")) {
+    parts <- c(list(x$src), x$stages)
+    return(all(vapply(parts, cg_same_digits, NA)))
+  }
+  if (inherits(x, "cg_raw")) {
+    return(FALSE)
+  }
+  identical(
+    deparse(x, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts15),
+    deparse(x, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts)
+  )
 }
 
 cg_state <- new.env(parent = emptyenv())
 cg_state$width <- 80L
+# (the scipen option of the session while a backend lays out: deparse() follows it)
+cg_state$scipen <- NULL
+# (TRUE while the item laid out deparses the same with 15 and 17 digits,
+# cg_same_digits())
+cg_state$same_digits <- FALSE
+
+# The text of each name met while laying out (cg_leaf_text()): the name, or NA
+# when deparse() writes it otherwise (backticks).
+cg_sym_text <- new.env(hash = TRUE, parent = emptyenv())
 
 # A mutate() of two or more columns puts one column per line, like the SAS
 # statements it comes from (air keeps a call broken after its opening
@@ -50,30 +87,43 @@ cg_force_break <- function(e) {
 
 # One line of `e`, or NA when it does not fit on one line by construction (braces).
 cg_flat <- function(e) {
-  if (inherits(e, "cg_raw")) {
-    return(NA_character_)
-  }
-  # (a raw string spans lines or is written by cg_format() only)
-  if (is.call(e) && "sas_rt_infile_open" %in% all.names(e) && cg_has_infile_raw(e)) {
-    return(NA_character_)
-  }
-  if (inherits(e, "cg_pipe")) {
-    parts <- c(cg_flat(e$src), vapply(e$stages, cg_flat, ""))
-    if (anyNA(parts)) {
+  if (is.object(e)) {
+    if (inherits(e, "cg_raw")) {
       return(NA_character_)
     }
-    txt <- paste(parts, collapse = " |> ")
-    return(if (is.null(e$target)) txt else paste(cg_flat(cg_target(e$target)), "<-", txt))
+    if (inherits(e, "cg_pipe")) {
+      parts <- c(cg_flat(e$src), vapply(e$stages, cg_flat, ""))
+      if (anyNA(parts)) {
+        return(NA_character_)
+      }
+      txt <- paste(parts, collapse = " |> ")
+      return(if (is.null(e$target)) txt else paste(cg_flat(cg_target(e$target)), "<-", txt))
+    }
   }
-  # (all.names() in C first: most calls have neither braces nor a mutate())
-  nm <- if (is.call(e)) all.names(e) else character()
-  if (("{" %in% nm && cg_has_brace(e)) || ("mutate" %in% nm && cg_has_forced(e))) {
-    return(NA_character_)
+  if (is.call(e)) {
+    # (all.names() in C first: most calls have neither braces nor a mutate();
+    # a raw string spans lines or is written by cg_format() only)
+    nm <- all.names(e)
+    if (
+      ("sas_rt_infile_open" %in% nm && cg_has_infile_raw(e)) ||
+        ("{" %in% nm && cg_has_brace(e)) ||
+        ("mutate" %in% nm && cg_has_forced(e))
+    ) {
+      return(NA_character_)
+    }
+  } else {
+    leaf <- cg_leaf_text(e)
+    if (!is.na(leaf)) {
+      return(leaf)
+    }
   }
   # one line whose 15- and 17-digit texts agree: that line (cg_deparse()'s
   # fixes only join lines)
   t15 <- deparse(e, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts15)
   if (length(t15) == 1L) {
+    if (cg_state$same_digits) {
+      return(t15)
+    }
     t17 <- deparse(e, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts)
     if (identical(t15, t17)) {
       return(t15)
@@ -83,57 +133,80 @@ cg_flat <- function(e) {
   if (length(txt) != 1L) NA_character_ else txt
 }
 
-# Whether the one-line text of `e` is certainly wider than `limit`: a lower
-# bound of its width (every function name, symbol and constant appears in it at
-# least once), taken in pre-order and stopped as soon as it passes `limit`. The
-# walk visits at most about `limit` nodes, so cg_format() of a deeply nested
-# expression no longer deparses every subtree (time depth^2).
+# The text deparse() writes for a plain leaf, without calling it (most of the
+# leaves laid out are names and short constants): a syntactic ASCII name; a
+# string of printable ASCII without `"` or `\\`; a non-missing integer; TRUE or
+# FALSE; a whole double below 1e5; all without attributes. NA for any other
+# value (deparse() writes it).
+cg_leaf_text <- function(x) {
+  if (is.symbol(x)) {
+    s <- as.character(x)
+    if (!nzchar(s)) {
+      return(NA_character_)
+    }
+    txt <- cg_sym_text[[s]]
+    if (is.null(txt)) {
+      syntactic <- grepl("^[A-Za-z.][A-Za-z0-9._]*$", s) && make.names(s) == s
+      txt <- if (syntactic) s else NA_character_
+      cg_sym_text[[s]] <- txt
+    }
+    return(txt)
+  }
+  if (length(x) != 1L || !is.null(attributes(x))) {
+    return(NA_character_)
+  }
+  if (is.character(x)) {
+    # (bytes: no regular expression compiled per string)
+    b <- if (is.na(x)) NULL else as.integer(charToRaw(x))
+    if (!is.null(b) && all(b >= 32L & b <= 126L & b != 34L & b != 92L)) {
+      return(paste0("\"", x, "\""))
+    }
+  } else if (is.integer(x)) {
+    if (!is.na(x)) {
+      return(paste0(x, "L"))
+    }
+  } else if (is.logical(x)) {
+    if (!is.na(x)) {
+      return(if (x) "TRUE" else "FALSE")
+    }
+  } else if (is.double(x)) {
+    # a whole number below 1e5 is written in fixed notation, the same with 15
+    # or 17 digits, when the session keeps the default scipen
+    if (!is.na(x) && x >= 0 && x < 1e5 && x == trunc(x) && isTRUE(cg_state$scipen == 0)) {
+      return(as.character(as.integer(x)))
+    }
+  }
+  NA_character_
+}
+
+# Whether the one-line text of `e` is certainly wider than `limit`, from a
+# lower bound of its width: every function name and symbol of a call appears
+# in its text at least once (all.names(), one pass in C), and the arguments
+# of a call of five or more elements are separated by commas. The bound only
+# saves cg_flat() for expressions that cannot fit (a deeply nested expression
+# is not deparsed at every level, time depth^2; a c() of thousands of
+# DATALINES lines is not deparsed at all); the layout itself does not depend
+# on it, because cg_format() compares the width of the flat text.
 cg_too_wide <- function(e, limit) {
-  if (limit < 0) {
-    return(TRUE)
-  }
-  w <- 0
-  walk <- function(x) {
-    if (w > limit) {
-      return()
-    }
+  limit < 0 || cg_width_bound(e) > limit
+}
+
+cg_width_bound <- function(x) {
+  if (is.object(x)) {
     if (inherits(x, "cg_pipe")) {
-      walk(x$src)
-      for (s in x$stages) {
-        walk(s)
-      }
-      return()
+      parts <- c(list(x$src), x$stages)
+      return(sum(vapply(parts, cg_width_bound, 0)))
     }
-    if (inherits(x, "cg_raw") || cg_infile_raw(x)) {
-      w <<- Inf
-      return()
+    if (inherits(x, "cg_raw")) {
+      return(Inf)
     }
-    if (is.call(x)) {
-      # (one list of the arguments: `x[[k]]` on a call costs time in its
-      # length, a c() of thousands of DATALINES lines)
-      xs <- as.list(x)
-      for (k in seq_along(xs)) {
-        a <- xs[[k]]
-        if (!missing(a)) {
-          walk(a)
-        }
-        if (w > limit) return()
-      }
-      return()
-    }
-    # (an invalid string has no width in characters: its escapes are wider
-    # than one character per byte, so 1 per string is a safe bound)
-    w <<- w +
-      if (is.symbol(x)) {
-        max(nchar(as.character(x), type = "chars", allowNA = TRUE), 0L, na.rm = TRUE)
-      } else if (is.character(x) && length(x) == 1L && !is.na(x)) {
-        max(nchar(x, type = "chars", allowNA = TRUE), 0L, na.rm = TRUE) + 2
-      } else {
-        1
-      }
   }
-  walk(e)
-  w > limit
+  if (!is.call(x)) {
+    return(0)
+  }
+  n <- length(x)
+  sum(nchar(all.names(x), type = "chars", allowNA = TRUE), na.rm = TRUE) +
+    if (n >= 5L) n - 2L else 0L
 }
 
 cg_has_forced <- function(e) {
@@ -378,7 +451,7 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   }
   args <- as.list(e)[-1]
   nm <- names(args) %||% rep("", length(args))
-  if (cg_infile_raw(e)) {
+  if (identical(e[[1L]], quote(sas_rt_infile_open)) && cg_infile_raw(e)) {
     args[[1]] <- structure(args[[1]], class = "cg_raw")
   }
   if (!length(args)) {
@@ -614,7 +687,17 @@ cg_is_ns <- function(f) {
     (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))
 }
 
-cg_name <- function(x) if (make.names(x) == x || x == "...") x else paste0("`", x, "`")
+cg_name <- function(x) {
+  txt <- if (nzchar(x)) cg_name_text[[x]]
+  if (is.null(txt)) {
+    txt <- if (make.names(x) == x || x == "...") x else paste0("`", x, "`")
+    if (nzchar(x)) cg_name_text[[x]] <- txt
+  }
+  txt
+}
+
+# (the text of each argument name met, cg_name())
+cg_name_text <- new.env(hash = TRUE, parent = emptyenv())
 
 cg_prefix <- function(pre, lines) {
   lines[1] <- paste0(pre, lines[1])
