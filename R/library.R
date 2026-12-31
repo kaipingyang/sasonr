@@ -179,7 +179,13 @@ lib_prepare <- function(eng, step) {
       lib_check_output(lib, k, r$line, step = step, input = any(roles[keys == k] == "input"))
     }
     if (any(roles[keys == k] == "input")) {
-      got <- lib_load(session, k, r$line, need = lib_step_need(step, refs[keys == k]))
+      got <- lib_load(
+        session,
+        k,
+        r$line,
+        need = lib_step_need(step, refs[keys == k]),
+        header = !eng$execute && is.null(eng$check)
+      )
       if (isTRUE(got$ceda)) ceda <- c(ceda, k)
     }
   }
@@ -309,15 +315,24 @@ lib_file_sig <- function(f) {
 # its file changed since the session read or wrote it. Returns
 # list(ceda = TRUE) when the file is not native to the session. `need`
 # (lib_step_need()): read only the variables it gives (`cols` of the entry);
-# a held member that lacks a variable needed is read again.
-lib_load <- function(session, key, line = NULL, need = NULL) {
+# a held member that lacks a variable needed is read again. `header`
+# (sas_translate(), which runs no step and reads only the metadata of a
+# member): a .sas7bdat member is read from its file's header, without its
+# rows (no values in the session); a member held so is read again when a step
+# needs its values.
+lib_load <- function(session, key, line = NULL, need = NULL, header = FALSE) {
   ref <- lib_key_ref(key)
   mem <- lib_key_mem(key)
   lib <- session$libs[[ref]]
   f <- lib_member_file(lib, mem)
   sig <- lib_file_sig(f)
   st <- session$lib_files[[key]]
-  if (!is.null(st) && identical(st$sig, sig) && lib_holds(st, need)) {
+  if (
+    !is.null(st) &&
+      identical(st$sig, sig) &&
+      (header || !isTRUE(st$header)) &&
+      lib_holds(st, need)
+  ) {
     # the member as the session last read or wrote it (a step that failed
     # may have left other values or metadata under its key)
     cur <- get0(key, envir = session$work, inherits = FALSE)
@@ -347,7 +362,7 @@ lib_load <- function(session, key, line = NULL, need = NULL) {
   got <- if (identical(lib$engine, "XPORT")) {
     lib_read_xpt(lib$path, ref, mem, line)
   } else {
-    lib_read_sas7bdat(f, ref, mem, line, need = need)
+    lib_read_sas7bdat(f, ref, mem, line, need = need, header = header)
   }
   # the sort information of the file, as far as it is decoded
   gm <- lib_meta_sort(got$meta, got$sort)
@@ -359,7 +374,8 @@ lib_load <- function(session, key, line = NULL, need = NULL) {
     ceda = isTRUE(got$ceda),
     data = got$data,
     meta = gm,
-    cols = got$cols
+    cols = got$cols,
+    header = header && !identical(lib$engine, "XPORT")
   )
   session$lib_files[[key]] <- st
   st
