@@ -845,6 +845,18 @@ compare_kernel <- function(
 
 # ---- registry entry ----------------------------------------------------------
 
+compare_meta_at <- function(m, prop, v, default = NULL) {
+  if (is.null(m) || !descriptor_known(m)) {
+    return(default)
+  }
+  i <- match(v, m@names)
+  if (is.na(i)) {
+    return(default)
+  }
+  val <- S7::prop(m, prop)[[i]]
+  if (is.null(val)) default else val
+}
+
 compare_attr_rows <- function(base_df, comp_df, bmeta, cmeta, pairs) {
   rows <- list()
   for (i in seq_len(nrow(pairs))) {
@@ -853,14 +865,24 @@ compare_attr_rows <- function(base_df, comp_df, bmeta, cmeta, pairs) {
     if (is.null(bmeta) || is.null(cmeta)) {
       next
     }
-    bt <- bmeta$type[[v]] %||% if (is.character(base_df[[v]])) "char" else "num"
-    ct <- cmeta$type[[cv]] %||% if (is.character(comp_df[[cv]])) "char" else "num"
-    bl <- bmeta$len[[v]] %||% NA_integer_
-    cl <- cmeta$len[[cv]] %||% NA_integer_
-    bf <- fmt_text_of(bmeta$formats[[v]])
-    cf <- fmt_text_of(cmeta$formats[[cv]])
-    blab <- bmeta$labels[[v]] %||% ""
-    clab <- cmeta$labels[[cv]] %||% ""
+    bt <- compare_meta_at(
+      bmeta,
+      "types",
+      v,
+      if (is.character(base_df[[v]])) "char" else "num"
+    )
+    ct <- compare_meta_at(
+      cmeta,
+      "types",
+      cv,
+      if (is.character(comp_df[[cv]])) "char" else "num"
+    )
+    bl <- compare_meta_at(bmeta, "lengths", v, NA_integer_)
+    cl <- compare_meta_at(cmeta, "lengths", cv, NA_integer_)
+    bf <- fmt_text_of(compare_meta_at(bmeta, "formats", v))
+    cf <- fmt_text_of(compare_meta_at(cmeta, "formats", cv))
+    blab <- compare_meta_at(bmeta, "labels", v, "") %||% ""
+    clab <- compare_meta_at(cmeta, "labels", cv, "") %||% ""
     if (!identical(bt, ct) || !identical(bl, cl) || !identical(bf, cf) || !identical(blab, clab)) {
       rows[[length(rows) + 1L]] <- list(
         variable = v,
@@ -901,29 +923,39 @@ compare_attr_sysinfo <- function(base_df, comp_df, bmeta, cmeta, pairs) {
   for (i in seq_len(nrow(pairs))) {
     v <- pairs$base[i]
     cv <- pairs$compare[i]
-    bt <- bmeta$type[[v]] %||% if (is.character(base_df[[v]])) "char" else "num"
-    ct <- cmeta$type[[cv]] %||% if (is.character(comp_df[[cv]])) "char" else "num"
+    bt <- compare_meta_at(
+      bmeta,
+      "types",
+      v,
+      if (is.character(base_df[[v]])) "char" else "num"
+    )
+    ct <- compare_meta_at(
+      cmeta,
+      "types",
+      cv,
+      if (is.character(comp_df[[cv]])) "char" else "num"
+    )
     if (!identical(bt, ct)) {
       bits <- bitwOr(bits, 8192L)
       next
     }
-    bl <- bmeta$len[[v]] %||% NA_integer_
-    cl <- cmeta$len[[cv]] %||% NA_integer_
+    bl <- compare_meta_at(bmeta, "lengths", v, NA_integer_)
+    cl <- compare_meta_at(cmeta, "lengths", cv, NA_integer_)
     if (!identical(as.character(bl), as.character(cl))) {
       bits <- bitwOr(bits, 16L)
     }
-    bf <- fmt_text_of(bmeta$formats[[v]])
-    cf <- fmt_text_of(cmeta$formats[[cv]])
+    bf <- fmt_text_of(compare_meta_at(bmeta, "formats", v))
+    cf <- fmt_text_of(compare_meta_at(cmeta, "formats", cv))
     if (!identical(bf, cf)) {
       bits <- bitwOr(bits, 8L)
     }
-    bi <- fmt_text_of(bmeta$informats[[v]])
-    ci <- fmt_text_of(cmeta$informats[[cv]])
+    bi <- fmt_text_of(compare_meta_at(bmeta, "informats", v))
+    ci <- fmt_text_of(compare_meta_at(cmeta, "informats", cv))
     if (!identical(bi, ci)) {
       bits <- bitwOr(bits, 4L)
     }
-    blab <- bmeta$labels[[v]] %||% ""
-    clab <- cmeta$labels[[cv]] %||% ""
+    blab <- compare_meta_at(bmeta, "labels", v, "") %||% ""
+    clab <- compare_meta_at(cmeta, "labels", cv, "") %||% ""
     if (!identical(blab, clab)) {
       bits <- bitwOr(bits, 32L)
     }
@@ -1243,8 +1275,8 @@ compare_compute <- function(df, spec, settings) {
       compare = toupper(cn),
       vinfo = vinfo,
       ds_time = ds_time,
-      meta_base = input$meta_base %||% list(),
-      meta_comp = input$meta_comp %||% list(),
+      meta_base = input$meta_base %||% descriptor_empty(),
+      meta_comp = input$meta_comp %||% descriptor_empty(),
       id_values = id_values,
       id_base = id_base,
       id_comp = id_comp,
@@ -1887,10 +1919,10 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
           ""
         )
         for (v in rep$conflicting) {
-          bt <- rep$meta_base$type[[v]] %||% "num"
-          ct <- rep$meta_comp$type[[v]] %||% "num"
-          bl <- rep$meta_base$len[[v]] %||% 8L
-          cl <- rep$meta_comp$len[[v]] %||% 8L
+          bt <- compare_meta_at(rep$meta_base, "types", v, "num")
+          ct <- compare_meta_at(rep$meta_comp, "types", v, "num")
+          bl <- compare_meta_at(rep$meta_base, "lengths", v, 8L)
+          cl <- compare_meta_at(rep$meta_comp, "lengths", v, 8L)
           add(sprintf(
             "%-9s %-10s %-5s%7s",
             v,
@@ -1927,12 +1959,12 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
             ""
           )
           for (v in sd$v) {
-            ty <- sd$m$type[[v]] %||% "num"
+            ty <- compare_meta_at(sd$m, "types", v, "num")
             add(sprintf(
               "%-9s %-5s%7s",
               v,
               if (identical(ty, "char")) "Char" else "Num",
-              as.character(sd$m$len[[v]] %||% 8L)
+              as.character(compare_meta_at(sd$m, "lengths", v, 8L))
             ))
           }
         }
@@ -2311,7 +2343,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     if (is.numeric(rep$id_base[[v]])) {
       max(8L, nm)
     } else {
-      len <- as.integer((rep$meta_base$len %||% list())[[v]] %||% nchar(v))
+      len <- as.integer(compare_meta_at(rep$meta_base, "lengths", v, nchar(v)))
       max(nm, 1L + len)
     }
   }
@@ -2348,7 +2380,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
   # 6 decimals down to 0; 8.2 and 8.4 keep theirs).  Without a format the D9.3
   # text stays.
   fmt_dec <- function(v) {
-    f <- (rep$meta_base$formats %||% list())[[v]]
+    f <- compare_meta_at(rep$meta_base, "formats", v)
     if (is.null(f)) {
       return(NA_integer_)
     }
