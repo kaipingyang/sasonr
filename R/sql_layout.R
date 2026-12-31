@@ -61,13 +61,9 @@ sql_create_plan <- function(q, inputs) {
     error = function(e) "unknown"
   )
   if (!identical(sb, "unknown")) {
-    m$sortedby <- sb
+    m@sortedby <- sb
   }
-  lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
-  if (is.null(lay)) {
-    return(und("the layout of the PROC SQL result is not valid"))
-  }
-  list(layout = lay, sort_unknown = identical(sb, "unknown"))
+  list(layout = m, sort_unknown = identical(sb, "unknown"))
 }
 
 # The names of the tables query `q` reads in FROM (its joins, its queries in

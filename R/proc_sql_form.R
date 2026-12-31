@@ -295,7 +295,7 @@ sql_form_work <- function(inputs) {
     }
     sv <- work_store_values(df, md, nm)
     out[[k]] <- sv$df
-    meta[[k]] <- meta_list(md)
+    meta[[k]] <- md
   }
   inputs <- out
   members <- tibble::tibble(
@@ -303,12 +303,12 @@ sql_form_work <- function(inputs) {
     memname = toupper(names(inputs)),
     memtype = rep("DATA", length(inputs)),
     nobs = vapply(inputs, nrow, 1L),
-    memlabel = vapply(meta, function(m) m$memlabel %||% "", ""),
-    typemem = vapply(meta, function(m) m$typemem %||% "", ""),
-    sort_trust = vapply(meta, function(m) isTRUE(m$sort_trust), NA),
-    sortedby_unknown = vapply(meta, function(m) isTRUE(m$sortedby_unknown), NA),
+    memlabel = vapply(meta, function(m) m@memlabel, ""),
+    typemem = vapply(meta, function(m) m@typemem, ""),
+    sort_trust = vapply(meta, function(m) isTRUE(m@sort_validated), NA),
+    sortedby_unknown = vapply(meta, function(m) !isTRUE(m@sort_known), NA),
     unordered = rep(FALSE, length(inputs)),
-    descriptor = lapply(meta, descriptor_from_meta),
+    descriptor = meta,
     meta = meta
   )
   attr(inputs, "members") <- members

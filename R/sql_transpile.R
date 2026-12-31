@@ -280,7 +280,7 @@ sqt_table <- function(src, eng, line) {
     df <- d
   } else if (identical(src$libref, "sashelp")) {
     d <- sashelp_member(name, line)
-    m <- descriptor_meta(sas_descriptor(d))
+    m <- sas_descriptor(d)
     key <- paste0(".sashelp.", name)
     df <- d
   } else {
@@ -318,7 +318,6 @@ sqt_table <- function(src, eng, line) {
     if (is.null(m)) {
       m <- sas_descriptor(d)
     }
-    m <- meta_list(m)
     key <- name
   }
   o <- src$options
@@ -349,14 +348,14 @@ sqt_table <- function(src, eng, line) {
     cols[[j]] <- list(
       id = sql_new_id(eng),
       name = out_names[j],
-      disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
+      disp = if (out_names[j] == v) descriptor_value(m, "disp", v, v) else out_names[j],
       quals = quals,
       tname = src$member %||% name,
       type = if (char) "char" else "num",
-      len = m$len[[v]] %||% descriptor_default(d[[v]]),
-      format = m$formats[[v]],
-      informat = m$informats[[v]],
-      label = m$labels[[v]],
+      len = descriptor_value(m, "lengths", v, descriptor_default(d[[v]])),
+      format = descriptor_value(m, "formats", v),
+      informat = descriptor_value(m, "informats", v),
+      label = descriptor_value(m, "labels", v),
       src_table = name,
       v = nm,
       m = if (!char && isTRUE(info$mc)) paste0(nm, "m"),
@@ -376,8 +375,8 @@ sqt_table <- function(src, eng, line) {
     member_rows = TRUE,
     src = list(
       name = name,
-      sortedby = m[["sortedby", exact = TRUE]],
-      sort_trusted = isTRUE(m$sort_trust) && is.null(dict) && length(o) == 0L,
+      sortedby = m@sortedby,
+      sort_trusted = isTRUE(m@sort_validated) && is.null(dict) && length(o) == 0L,
       var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
     )
   )
@@ -389,7 +388,7 @@ sqt_table <- function(src, eng, line) {
     rel$base <- list(
       nobs = nrow(d),
       recl = sum(vapply(cols, function(c) as.integer(c$len), 1L)),
-      sorted = !is.null(m[["sortedby", exact = TRUE]])
+      sorted = !is.null(m@sortedby)
     )
   }
   if (!is.null(o$where)) {

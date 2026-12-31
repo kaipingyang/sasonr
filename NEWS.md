@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Internal: the SQL statement internals (`sql_stmt.R`, `sql_transpile.R`,
+  `sql_exec.R`, `sql_dictionary.R`, `sql_layout.R` and `proc_sql_form.R`)
+  build and read `sas_descriptor` metadata: created and altered tables, the
+  member lookups (`sql_tables_from_store()`), the dictionary data and the
+  translation. `result$meta` and `sas_meta()` still return the meta-list
+  shape at the API boundary.
+
 * Breaking: `sas_analyze()` takes `sas_descriptor` values as the named input
   metadata (the class held by a session's `meta`), not the old meta lists.
 
