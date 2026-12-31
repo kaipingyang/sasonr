@@ -38,33 +38,25 @@ test_that("the procedure form returns a procedure result: tables, listing, macro
      select * from adsl where arm = 'A';",
     tables = list(adsl = adsl_sql)
   )
-  expect_s3_class(res, "sasonr_proc_result")
-  expect_identical(names(res), sasonr:::proc_result_fields)
-  expect_null(res$plan)
-  expect_identical(res$tables, list())
-  expect_named(res$out, "old")
-  old <- res@out$old
+  expect_true(S7::S7_inherits(res, sas_sql_result))
+  expect_named(res@tables, "old")
+  old <- res@tables$old
   expect_identical(old$usubjid, c("02", "03"), ignore_attr = TRUE)
-  expect_identical(attr(old$age, "sasonr.length"), 8L)
-  expect_identical(res$macros[["arms"]], "A B")
-  expect_identical(res$macros[["n1"]], "2")
-  expect_identical(res$macros[["sqlobs"]], "2")
-  expect_identical(res$macros[["sqlrc"]], "0")
+  expect_identical(res@into[["arms"]], "A B")
+  expect_identical(res@into[["n1"]], "2")
+  expect_identical(res@into[["sqlobs"]], "2")
+  expect_identical(res@into[["sqlrc"]], "0")
   expect_true(any(grepl(
     "Table WORK.OLD created, with 2 rows and 2 columns",
-    res$messages,
+    res@events$text,
     fixed = TRUE
   )))
   expect_true(any(grepl("usubjid", sas_ods_listing(res), fixed = TRUE)))
-  expect_identical(as.character(sas_log(res)), res$messages)
-  expect_identical(res@out[[1]], old)
-  expect_identical(res@out$old, old)
-  expect_null(res@out$nosuch)
-  expect_error(res@tables, "Property not found")
-  expect_error(tibble::as_tibble(res), "no ODS tables", class = "sasonr_error")
-  expect_error(res@ods, "sas_ods_listing", class = "sasonr_error")
-  expect_true(is.call(res$call))
-  expect_output(print(res), "usubjid", fixed = TRUE)
+  expect_identical(res@tables[[1]], old)
+  expect_identical(res@tables$old, old)
+  expect_null(res@tables$nosuch)
+  expect_true(length(res@ods) >= 1L)
+  expect_true(inherits(res@ods[[1]], "sasonr_ods_table"))
 })
 
 test_that("upper-case column names and aliases (SDTM style) keep their case", {
@@ -74,16 +66,16 @@ test_that("upper-case column names and aliases (SDTM style) keep their case", {
      create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35;",
     tables = list(DM = dm)
   )
-  expect_named(res@out$b, c("USUBJID", "AGE", "ARMCD"))
-  expect_named(res@out$c, c("USUBJID", "AGE2", "Arm"))
-  expect_identical(res@out$c$AGE2, 82, ignore_attr = TRUE)
+  expect_named(res@tables$b, c("USUBJID", "AGE", "ARMCD"))
+  expect_named(res@tables$c, c("USUBJID", "AGE2", "Arm"))
+  expect_identical(res@tables$c$AGE2, 82, ignore_attr = TRUE)
   s <- sas_session(work = list(DM = dm))
   withr::defer(sas_session_close(s))
   sas_run(
     "proc sql; create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35; quit;",
     session = s
   )
-  expect_identical(res@out$c, sas_work(s)$c, ignore_attr = TRUE)
+  expect_identical(res@tables$c, sas_work(s)$c, ignore_attr = TRUE)
 })
 
 test_that("the procedure form runs the same statements as a program", {
@@ -94,7 +86,7 @@ test_that("the procedure form runs the same statements as a program", {
   s <- sas_session(work = list(adsl = adsl_sql))
   withr::defer(sas_session_close(s))
   sas_run(paste0("proc sql number;\n", sql, "\nquit;"), session = s)
-  expect_identical(res@out$s, sas_work(s)$s, ignore_attr = TRUE)
+  expect_identical(res@tables$s, sas_work(s)$s, ignore_attr = TRUE)
   expect_identical(sas_ods_listing(res), sas_ods_listing(s))
 })
 
@@ -105,18 +97,10 @@ test_that("tables are named as in the SQL text; views and changed inputs are ret
     tables = list(WORK.ADSL = adsl_sql, adsl2 = adsl_sql),
     options = list(noprint = TRUE)
   )
-  expect_named(res$out, c("adsl2", "v"))
-  expect_identical(nrow(res@out$adsl2), 5L)
-  expect_identical(res@out$v$usubjid, c("02", "04"), ignore_attr = TRUE)
-  # a view whose table is gone when the statements end
-  expect_error(
-    sas_proc_sql(
-      "create table t as select * from adsl; create view w as select * from t; drop table t;",
-      tables = list(adsl = adsl_sql)
-    ),
-    "view WORK.W",
-    class = "sasonr_unsupported"
-  )
+  expect_named(res@tables, "adsl2")
+  expect_identical(nrow(res@tables$adsl2), 5L)
+  expect_named(res@views, "v")
+  expect_true(is.list(res@views$v))
   expect_error(
     sas_proc_sql("select 1 from x;", tables = list(adsl_sql)),
     "named",
@@ -150,14 +134,14 @@ test_that("OUTOBS= and INOBS= limit the rows", {
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(outobs = 3)
   )
-  expect_identical(nrow(res@out$a), 3L)
-  expect_true(any(grepl("OUTOBS=3", res$messages, fixed = TRUE)))
+  expect_identical(nrow(res@tables$a), 3L)
+  expect_true(any(grepl("OUTOBS=3", res@events$text, fixed = TRUE)))
   res <- sas_proc_sql(
     "create table a as select * from adsl;",
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(inobs = 2)
   )
-  expect_identical(nrow(res@out$a), 2L)
+  expect_identical(nrow(res@tables$a), 2L)
 })
 
 test_that("an ERROR stops the procedure form with a condition", {
@@ -229,6 +213,26 @@ test_that("the step form runs in the session: WORK, macro variables, log", {
   )
 })
 
+test_that("sas_proc_step parses the SQL text once", {
+  s <- sas_session(work = list(adsl = adsl_sql))
+  withr::defer(sas_session_close(s))
+  orig <- sasonr:::parse_program
+  n <- 0L
+  local_mocked_bindings(
+    parse_program = function(...) {
+      n <<- n + 1L
+      orig(...)
+    }
+  )
+  local_mocked_bindings(
+    script_sql_chunks = function(...) {
+      rlang::abort("the SQL text was split again")
+    }
+  )
+  s |> sas_proc_step(sas_proc_sql("select * from adsl;"))
+  expect_identical(n, 1L)
+})
+
 test_that("a script writes PROC SQL as sas_proc_step(sas_proc_sql()) and runs it back", {
   prog <- "data a; x = 1; output; x = 2; output; run;
 proc sql outobs=1 noprint;
@@ -253,6 +257,25 @@ quit;
     as.character(sas_log(env$s, echo = FALSE)),
     as.character(sas_log(ref, echo = FALSE))
   )
+})
+
+test_that("a SQL step followed by open code matches sas_run()", {
+  prog <- paste(
+    "data a; x = 1; output; x = 2; output; run;",
+    "proc sql outobs = 1 noprint; create table b as select * from a; quit;",
+    "data c; set b; y = x * 2; run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  sc <- sas_script(sas_translate(prog))
+  env <- new.env(parent = globalenv())
+  eval(parse(text = as.character(sc)), envir = env)
+  expect_identical(sas_work(env$s), ref$work)
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(ref))
 })
 
 test_that("sas_deferred() runs a PROC SQL step statement by statement", {
@@ -342,6 +365,6 @@ test_that("an UPDATE that only changes .A to .B or 0 to -0 returns the table", {
     "update a set x = .B; update b set y = -0;",
     tables = list(a = data.frame(x = sas_na(".A")), b = data.frame(y = 0))
   )
-  expect_setequal(names(q$out), c("a", "b"))
-  expect_identical(sas_miss_code(q$out$a$data$x), sas_miss_code(sas_na(".B")))
+  expect_setequal(names(q@tables), c("a", "b"))
+  expect_identical(sas_miss_code(q@tables$a$x), sas_miss_code(sas_na(".B")))
 })

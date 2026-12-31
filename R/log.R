@@ -1067,6 +1067,16 @@ log_approx_reset <- function(rt) {
   invisible()
 }
 
+log_approx_set <- function(rt, value) {
+  rt$approx <- value
+  invisible()
+}
+
+log_approx_bind <- function(fn) {
+  .fn_sink$approx <- fn
+  invisible()
+}
+
 log_approx_add <- function(rt, feature) {
   if (feature %in% rt$approx) {
     return(FALSE)
@@ -1165,6 +1175,12 @@ log_emit_buffer <- function(eng, buf, phase = "run") {
 # The catalogue entry of `id`.
 log_entry <- function(id) {
   m <- log_catalog[[id]]
+  if (is.null(m) && startsWith(id, "sql.")) {
+    sm <- sql_message_table[[id]]
+    if (!is.null(sm)) {
+      m <- log_msg(sm$level, sm$template)
+    }
+  }
   if (is.null(m)) {
     rlang::abort(paste0("log message `", id, "` is not in the catalogue."), .internal = TRUE)
   }

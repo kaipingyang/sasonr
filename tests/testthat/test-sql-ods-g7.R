@@ -19,11 +19,11 @@ g7_query <- function(select, number = FALSE) {
 g7_old <- function(res) {
   o <- attr(res, "html_output", exact = TRUE)[[1]]
   tb <- o$tables[[1]]
-  list(table = tb, rel = attr(tb, "sql", exact = TRUE))
+  list(table = tb, rel = sql_table_render_info(tb))
 }
 
 g7_descriptor <- function(a) {
-  sas_descriptor(
+  new_descriptor(
     names = vapply(a$cols, `[[`, "", "id"),
     disp = vapply(a$cols, function(c) c$disp %||% "", ""),
     types = vapply(a$cols, `[[`, "", "type"),

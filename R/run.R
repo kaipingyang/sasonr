@@ -731,7 +731,9 @@ engine_exec_chunk <- function(eng, text, line) {
     "chunk_lines",
     seq.int(as.integer(line), as.integer(line) + mp_count_nl(text))
   )
-  script_open_code(eng, text, line)
+  if (!isTRUE(eng$skip_open_code)) {
+    script_open_code(eng, text, line)
+  }
   if (!eng$execute && isTRUE(eng$sql_seen)) {
     return(script_exec_after_sql(eng, text, line))
   }
@@ -1127,6 +1129,7 @@ engine_exec_steps <- function(eng, text, line) {
     }
     if (step$type == "sql") {
       log_page_sql_stmt(eng, step$stmt)
+      sql_tables <- NULL
       if (!is.null(step$stmt$error)) {
         # a syntax ERROR in a RESET statement is handled like one in the PROC SQL
         # statement
@@ -1141,7 +1144,8 @@ engine_exec_steps <- function(eng, text, line) {
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
         # the checks SAS still makes under NOEXEC (sql_noexec_check())
-        chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt)
+        sql_tables <- sql_session_tables(eng)
+        chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt, sql_tables)
         # (a table that does not exist: the ERROR follows the whole statement)
         if (isTRUE(chk$sql_missing) || isTRUE(chk$sql_at_end)) {
           chk$sas_line <- eng$chunk_end
@@ -1157,7 +1161,7 @@ engine_exec_steps <- function(eng, text, line) {
           log_emit(eng, id = "sql.not_executed")
         }
         if (isTRUE(eng$syntax_check)) {
-          sql_set_status(eng, 0, 0)
+          sql_session_status(eng, 0, 0)
         }
         next
       }
@@ -1176,7 +1180,7 @@ engine_exec_steps <- function(eng, text, line) {
       )
       eng$phase <- "sql"
       if (eng$execute) {
-        engine_sql(eng, step$stmt)
+        sql_adapter_step(eng, step$stmt, sql_tables)
       } else {
         # sas_translate(): the layouts of the tables the statement makes
         # (sql_layout.R), kept with the step

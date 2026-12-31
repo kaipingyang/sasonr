@@ -1,0 +1,331 @@
+# Core adapter of one PROC SQL statement segment (spec 29 §5.7.1).  The
+# execution part is data-only; this file is the one place that builds its
+# tables lookup from the session, applies the result once, and writes the
+# log, WORK and open destinations (G6; the adapter stays in the core).
+
+# Snapshot the session state a segment result can change, for rollback.
+sql_adapter_undo <- function(eng, res) {
+  s <- eng$session
+  names_touched <- unique(c(names(res@tables), res@removed, names(res@views)))
+  data <- lapply(
+    stats::setNames(names_touched, names_touched),
+    function(nm) get0(nm, envir = s$work, inherits = FALSE)
+  )
+  macro_names <- unique(c(tolower(names(res@into)), "syslast", "sysdsn"))
+  macro <- lapply(
+    stats::setNames(macro_names, macro_names),
+    function(nm) get0(nm, envir = s$macro$globals, inherits = FALSE)
+  )
+  auto_unknown <- lapply(
+    stats::setNames(macro_names, macro_names),
+    function(nm) s$macro$auto_unknown[[nm]]
+  )
+  work_out <- lapply(
+    stats::setNames(names_touched, names_touched),
+    function(nm) get0(nm, envir = s$work_out, inherits = FALSE)
+  )
+  list(
+    data = data,
+    meta = s$meta,
+    unordered = s$unordered,
+    views = s$views,
+    last = s$last,
+    last_view = s$last_view,
+    last_ods = s$last_ods,
+    macro = macro,
+    auto_unknown = auto_unknown,
+    approx = s$rt$approx,
+    work_out = work_out,
+    work_out_queue = s$work_out$.queue,
+    work_out_pos = s$work_out$.pos,
+    opts = eng$sql_opts,
+    mono = eng$sql_mono_carry,
+    log_mark = log_mark(eng),
+    listing = eng$listing,
+    html = eng$html
+  )
+}
+
+# The tables lookup of a session segment: the session store bound as the
+# execution store for the lookup helper (the helper is also used by the pure
+# execution's local store).
+sql_session_tables <- function(eng) {
+  old_s <- eng$s
+  eng$s <- eng$session
+  on.exit(
+    {
+      if (is.null(old_s)) eng$s <- NULL else eng$s <- old_s
+    },
+    add = TRUE
+  )
+  sql_tables_from_store(eng, include_views = FALSE, load = FALSE)
+}
+
+# SQLOBS and SQLRC of the session after an ERROR of a program's SQL statement
+# (the error handling of the session engine; the execution part records the
+# values of a direct result instead).
+sql_session_status <- function(eng, sqlobs, sqlrc = 0) {
+  s <- eng$session
+  assign("sqlobs", as.character(sqlobs), envir = s$macro$globals)
+  assign("sqlrc", as.character(sqlrc), envir = s$macro$globals)
+  s$macro$auto_unknown$sqlrc <- NULL
+  invisible()
+}
+
+sql_adapter_restore <- function(eng, undo) {
+  s <- eng$session
+  for (nm in names(undo$data)) {
+    if (is.null(undo$data[[nm]])) {
+      if (exists(nm, envir = s$work, inherits = FALSE)) {
+        rm(list = nm, envir = s$work)
+      }
+    } else {
+      assign(nm, undo$data[[nm]], envir = s$work)
+    }
+    sql_duck_forget(s, nm)
+  }
+  s$meta <- undo$meta
+  s$unordered <- undo$unordered
+  s$views <- undo$views
+  s$last <- undo$last
+  s$last_view <- undo$last_view
+  s$last_ods <- undo$last_ods
+  log_approx_set(s$rt, undo$approx)
+  for (nm in names(undo$work_out)) {
+    v <- undo$work_out[[nm]]
+    if (is.null(v)) {
+      if (exists(nm, envir = s$work_out, inherits = FALSE)) {
+        rm(list = nm, envir = s$work_out)
+      }
+    } else {
+      assign(nm, v, envir = s$work_out)
+    }
+  }
+  s$work_out$.queue <- undo$work_out_queue
+  s$work_out$.pos <- undo$work_out_pos
+  for (nm in names(undo$macro)) {
+    v <- undo$macro[[nm]]
+    if (is.null(v)) {
+      if (exists(nm, envir = s$macro$globals, inherits = FALSE)) {
+        rm(list = nm, envir = s$macro$globals)
+      }
+    } else {
+      assign(nm, v, envir = s$macro$globals)
+    }
+    a <- undo$auto_unknown[[nm]]
+    if (is.null(a)) {
+      s$macro$auto_unknown[[nm]] <- NULL
+    } else {
+      s$macro$auto_unknown[[nm]] <- a
+    }
+  }
+  eng$sql_opts <- undo$opts
+  eng$sql_mono_carry <- undo$mono
+  log_rewind(eng, undo$log_mark)
+  eng$listing <- undo$listing
+  eng$html <- undo$html
+  invisible()
+}
+
+# Apply one segment result to the session, then its events and outputs.
+# State is changed before any event/output is written; failure rolls the
+# session back to the undo point and drops the queued events.
+sql_adapter_apply <- function(eng, res, st) {
+  s <- eng$session
+  undo <- sql_adapter_undo(eng, res)
+  ok <- FALSE
+  tryCatch(
+    {
+      for (nm in names(res@tables)) {
+        d <- res@tables[[nm]]
+        if (!inherits(d, "tbl_df")) {
+          d <- tibble::as_tibble(d)
+        }
+        m <- descriptor_meta(res@descriptors[[nm]])
+        if (isTRUE(attr(d, "sasonr.sortedby_unknown", exact = TRUE))) {
+          m$sortedby_unknown <- TRUE
+        }
+        if (isTRUE(attr(d, "sasonr.sort_trust", exact = TRUE))) {
+          m$sort_trust <- TRUE
+        }
+        old <- s$meta[[nm]]
+        if (!is.null(old)) {
+          if (!is.null(old$memlabel)) {
+            m$memlabel <- old$memlabel
+          }
+          if (!is.null(old$typemem)) m$typemem <- old$typemem
+        }
+        lab <- attr(d, "label", exact = TRUE)
+        if (!is.null(lab) && is.character(lab) && length(lab) == 1L && nzchar(lab)) {
+          m$memlabel <- lab
+        }
+        tp <- attr(d, "sasonr.typemem", exact = TRUE)
+        if (!is.null(tp) && is.character(tp) && length(tp) == 1L && nzchar(tp)) {
+          m$typemem <- tp
+        }
+        s$meta[[nm]] <- m
+        if (isTRUE(attr(d, "sasonr.unordered", exact = TRUE))) {
+          s$unordered <- union(s$unordered, nm)
+        } else {
+          s$unordered <- setdiff(s$unordered, nm)
+        }
+        out <- attr(d, "sql.work_out", exact = TRUE)
+        attr(d, "label") <- NULL
+        attr(d, "sasonr.typemem") <- NULL
+        attr(d, "sasonr.sortedby_unknown") <- NULL
+        attr(d, "sasonr.sort_trust") <- NULL
+        attr(d, "sasonr.unordered") <- NULL
+        attr(d, "sql.work_out") <- NULL
+        assign(nm, d, envir = s$work)
+        sql_duck_forget(s, nm)
+        work_out_set(s, nm, d, out)
+      }
+      for (nm in names(res@views)) {
+        s$views[[nm]] <- res@views[[nm]]
+      }
+      for (nm in res@removed) {
+        if (exists(nm, envir = s$work, inherits = FALSE)) {
+          rm(list = nm, envir = s$work)
+        }
+        s$meta[[nm]] <- NULL
+        s$views[[nm]] <- NULL
+        s$unordered <- setdiff(s$unordered, nm)
+        sql_duck_forget(s, nm)
+        work_out_set(s, nm, NULL, list())
+        if (
+          !is.null(s$sql$member_meta) &&
+            exists(nm, envir = s$sql$member_meta, inherits = FALSE)
+        ) {
+          rm(list = nm, envir = s$sql$member_meta)
+        }
+      }
+      if (st$kind %in% c("create_table", "create_like", "create_cols")) {
+        s$unordered <- setdiff(s$unordered, names(res@tables))
+      }
+      if (!is.null(res@last)) {
+        session_set_last(s, res@last$name, view = isTRUE(res@last$view))
+      }
+      auto <- intersect(names(res@into), c("sqlobs", "sqlrc"))
+      for (nm in setdiff(names(res@into), auto)) {
+        mv_let(s$macro, nm, res@into[[nm]], how = "INTO")
+      }
+      if (length(auto)) {
+        if ("sqlobs" %in% auto) {
+          assign("sqlobs", res@into[["sqlobs"]], envir = s$macro$globals)
+        }
+        if ("sqlrc" %in% auto) {
+          assign("sqlrc", res@into[["sqlrc"]], envir = s$macro$globals)
+          s$macro$auto_unknown$sqlrc <- NULL
+        }
+      }
+      for (k in seq_len(nrow(res@events))) {
+        e <- res@events[k, , drop = FALSE]
+        if (identical(e$id, "sql.approx")) {
+          f <- e$args[[1L]]$feature
+          if (is.character(f) && length(f) == 1L && nzchar(f)) {
+            log_approx_add(s$rt, f)
+          }
+        }
+      }
+      # events after the state, still before the step's own close
+      ev <- res@events
+      if (nrow(ev)) {
+        for (k in seq_len(nrow(ev))) {
+          e <- ev[k, , drop = FALSE]
+          if (identical(e$level, "error")) {
+            next
+          }
+          # (the approximate-feature warning is recorded in @events; the
+          # session log writes its NOTE once at the end, as before)
+          if (identical(e$id, "sql.approx")) {
+            next
+          }
+          if (identical(e$level, "echo")) {
+            log_emit(eng, "echo", text = "")
+          } else if (!is.null(sql_message_table[[e$id]])) {
+            rlang::exec(log_emit, eng, id = e$id, !!!e$args[[1L]])
+          } else {
+            log_emit(eng, kind = e$level, text = e$text)
+          }
+        }
+      }
+      # G7 tables: listing and HTML, in statement order
+      html_out <- list()
+      if (identical(st$kind, "select") && !isTRUE(res@state$options$noprint)) {
+        if (length(res@ods)) {
+          for (tb in res@ods) {
+            engine_add_listing(
+              eng,
+              sas_sql_listing(
+                tb,
+                s$titles,
+                options = list(linesize = s$options$linesize %||% 132L)
+              ),
+              st$line,
+              proc = "sql"
+            )
+          }
+          html_out <- sql_html_output(eng, res@ods, st$line)
+        } else if (length(res@counts) && identical(res@counts[[1L]], 0)) {
+          html_out <- sql_html_output(eng, list(), st$line)
+        }
+      }
+      lib_flush(eng)
+      sql_html_commit(eng, html_out)
+      ok <- TRUE
+    },
+    error = function(e) {
+      sql_adapter_restore(eng, undo)
+      stop(e)
+    }
+  )
+  invisible(ok)
+}
+
+# Run one parsed SQL statement in the session through the pure execution part.
+sql_adapter_step <- function(eng, st, tables = NULL) {
+  s <- eng$session
+  tm <- eng$timing
+  if (identical(st$kind, "create_view") && length(lib_step_refs(st$query))) {
+    abort_unsupported("a PROC SQL view of a member of a permanent library", st$line)
+  }
+  lib_prepare(eng, st)
+  if (!is.null(tm)) {
+    timing_mark(tm, "read")
+  }
+  tables <- tables %||% sql_session_tables(eng)
+  opts <- eng$sql_opts %||% list()
+  opts$notes <- isTRUE(s$options$notes)
+  opts$step_notes <- isTRUE(eng$step_notes)
+  opts$linesize <- s$options$linesize %||% 132L
+  opts$yearcutoff <- s$options$yearcutoff %||% 1940L
+  opts$nosqlremerge <- isTRUE(s$options$nosqlremerge)
+  opts$state <- list(mono_carry = isTRUE(eng$sql_mono_carry))
+  opts$catch_errors <- identical(eng$on_error, "sas")
+  res <- sas_sql_execute(
+    list(st),
+    tables,
+    options = opts,
+    settings = sas_settings(linesize = s$options$linesize %||% 132L),
+    con = s$sql
+  )
+  if (!is.null(tm)) {
+    timing_mark(tm, "execute")
+  }
+  err <- attr(res, "sql_error_condition", exact = TRUE)
+  sql_adapter_apply(eng, res, st)
+  eng$sql_opts <- res@state$options
+  eng$sql_mono_carry <- isTRUE(res@state$mono_carry)
+  if (!is.null(tm)) {
+    timing_mark(tm, "write")
+  }
+  if (!is.null(err)) {
+    engine_step_error(eng, err, "", sql = TRUE)
+  } else if (!identical(res@status, "ok")) {
+    abort_unsupported(
+      paste0("a PROC SQL statement result with status ", res@status),
+      st$line
+    )
+  }
+  invisible(res)
+}

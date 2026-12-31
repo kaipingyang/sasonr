@@ -145,7 +145,7 @@ cparse_var_names <- function(p, r, w) {
 }
 
 # Numeric values of the num rows: as.numeric() and the checks of
-# sas_num_literal() / sas_parse_dt_literal(). Attribute "bad": the rows whose
+# literal_to_num() / sas_parse_dt_literal(). Attribute "bad": the rows whose
 # check fails (the R parser raises the error); attribute "to": the upper bound
 # of the range rows (the lower bound is in the value).
 cparse_values <- function(p, r, n = length(r$kind)) {

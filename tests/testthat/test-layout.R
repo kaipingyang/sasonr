@@ -30,7 +30,7 @@ run;
 layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp")
 
 test_that("sas_descriptor validates its variables", {
-  ok <- sas_descriptor(
+  ok <- new_descriptor(
     names = c("a", "b"),
     disp = c("A", "b"),
     types = c("num", "char"),
@@ -45,7 +45,7 @@ test_that("sas_descriptor validates its variables", {
     args <- S7::props(ok)
     new <- list(...)
     args[names(new)] <- new
-    rlang::exec(sas_descriptor, !!!args)
+    rlang::exec(new_descriptor, !!!args)
   }
   expect_error(bad(lengths = c(2L, 3L)), "3 to 8")
   expect_error(bad(lengths = c(8L, 0L)), "1 to 32767")

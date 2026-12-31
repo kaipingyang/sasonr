@@ -15,7 +15,7 @@ sas_rt_symget <- function(name, symtab, .at = NULL) {
   if (!inherits(symtab, "sasonr_macro_session")) {
     return(sas_fn_symget(name, symtab, .at = .at))
   }
-  keys <- tolower(chr_rtrim(as_sas_chr(name)))
+  keys <- tolower(chr_rtrim(auto_num_to_chr(name)))
   keys[is.na(keys)] <- ""
   values <- new.env(parent = emptyenv())
   for (k in unique(keys)) {

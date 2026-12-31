@@ -186,6 +186,9 @@ sql_options_text <- function(opts) {
 # The text of a PROC SQL step: the PROC SQL statement, the statements, QUIT.
 sql_step_text <- function(sql, opts) {
   ot <- sql_options_text(opts)
+  if (!grepl(";\\s*$", sql)) {
+    sql <- sprintf("%s;", sql)
+  }
   paste0("proc sql", if (nzchar(ot)) " ", ot, ";\n", sql, "\nquit;")
 }
 
@@ -266,6 +269,52 @@ sql_form_tables <- function(tables) {
   stats::setNames(tables, member)
 }
 
+# The stored form of the direct call's tables: the column names lower case,
+# the character values padded, the metadata (label, length, format and
+# informat) kept for the descriptor; the member metadata travels as the
+# `members` attribute of the list (`sas_sql_execute()` takes the list).
+sql_form_work <- function(inputs) {
+  if (!length(inputs)) {
+    return(inputs)
+  }
+  inputs <- prepare_work(inputs)
+  nms <- names(inputs)
+  out <- vector("list", length(inputs))
+  meta <- vector("list", length(inputs))
+  names(out) <- names(meta) <- nms
+  for (k in seq_along(inputs)) {
+    nm <- nms[k]
+    df <- work_stamps(inputs[[nm]], nm)
+    m <- meta_from_columns(df)
+    if (!is.null(m$sortedby)) {
+      abort_unsupported(paste0(
+        "the sasonr.sortedby attribute of `",
+        nm,
+        "` (sort information on a data frame is not checked yet)"
+      ))
+    }
+    sv <- work_store_values(df, m, nm)
+    out[[k]] <- sv$df
+    meta[[k]] <- m
+  }
+  inputs <- out
+  members <- tibble::tibble(
+    libname = rep("WORK", length(inputs)),
+    memname = toupper(names(inputs)),
+    memtype = rep("DATA", length(inputs)),
+    nobs = vapply(inputs, nrow, 1L),
+    memlabel = vapply(meta, function(m) m$memlabel %||% "", ""),
+    typemem = vapply(meta, function(m) m$typemem %||% "", ""),
+    sort_trust = vapply(meta, function(m) isTRUE(m$sort_trust), NA),
+    sortedby_unknown = vapply(meta, function(m) isTRUE(m$sortedby_unknown), NA),
+    unordered = rep(FALSE, length(inputs)),
+    descriptor = lapply(meta, descriptor_from_meta),
+    meta = meta
+  )
+  attr(inputs, "members") <- members
+  inputs
+}
+
 #' PROC SQL
 #'
 #' The procedure form of PROC SQL: SQL statements run on data frames, without
@@ -301,24 +350,21 @@ sql_form_tables <- function(tables) {
 #' @param .settings The settings the statements read (LINESIZE, CENTER, the
 #'   user formats, the TITLE lines that head the report, ...):
 #'   [sas_settings()].
-#' @return A `sasonr_proc_result`, the result of the other procedures:
+#' @return A `sas_sql_result` S7 object:
 #'
 #'   | part | content |
 #'   |---|---|
-#'   | `res@out` | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
-#'   | [sas_ods_listing()] | the reports of the SELECT statements (`res$listing`) |
-#'   | [sas_log()] | the NOTEs and WARNINGs of the statements (`res$messages`) |
-#'   | `res$macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
-#'   | `res$plan` | reserved; `NULL` |
-#'   | `res$call` | the call |
-#'
-#'   A view is returned as the table it gives when the statements end; a view
-#'   that cannot be read then (a table it reads was dropped) stops with an
-#'   "unsupported" error. The SELECT reports are listing lines in
-#'   `res$listing` ([sas_ods_listing()]), not ODS tables: `res@ods`,
-#'   `as_tibble()` and `tidy()` apply to ODS tables only, so for a PROC SQL
-#'   result they stop with an error that points to [sas_ods_listing()] and
-#'   `res@out`.
+#'   | `res@tables` | the tables created or changed (CREATE TABLE, INSERT, UPDATE, ...), as data frames |
+#'   | `res@descriptors` | the `sas_descriptor` of each table in `res@tables` |
+#'   | `res@ods` | the printed SELECT results as ODS tables (SQL report layout); [sas_ods_listing()] renders them |
+#'   | `res@events` | the NOTEs, WARNINGs and ERRORs in order (`stmt`, `line`, `level`, `id`, `args`, `text`) |
+#'   | `res@into` | the macro values set (`INTO :`, SQLOBS, SQLRC, ...), a named character vector |
+#'   | `res@counts` | the rows of each statement (for SQLOBS) |
+#'   | `res@status` | `ok`, `syntax`, `runtime`, `missing_table` or `unclassified` |
+#'   | `res@removed` | the tables and views dropped |
+#'   | `res@views` | the final query of each view defined or redefined (named list) |
+#'   | `res@last` | `_LAST_` after the block (or `NULL`) |
+#'   | `res@state` | what crosses a cut: the PROC SQL options and the MONOTONIC carry |
 #' @examples
 #' adsl <- data.frame(
 #'   USUBJID = c("01", "02", "03", "04"),
@@ -331,8 +377,8 @@ sql_form_tables <- function(tables) {
 #'      from adsl group by arm;",
 #'   tables = list(adsl = adsl)
 #' )
-#' res@out$old
-#' res$macros
+#' res@tables$old
+#' res@into
 #' # the report of a SELECT statement
 #' res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
 #' sas_ods_listing(res)
@@ -358,98 +404,53 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   if (!inherits(.settings, "sasonr_settings")) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
-  inputs <- sql_form_tables(tables)
-  sql_form_run(sql, inputs, opts, .settings, call)
-}
-
-# Run the statements on the data frames `inputs` in a scratch session with
-# the settings; the result object of the step.  Any ERROR raises its
-# condition (the error handling of a procedure form).
-sql_form_run <- function(sql, inputs, opts, settings, call) {
-  tmp <- proc_form_import(inputs)
-  on.exit(tmp$close(), add = TRUE)
-  o <- tmp$options
-  o$linesize <- settings$linesize
-  o$pagesize <- settings$pagesize
-  o$center <- isTRUE(settings$center)
-  o$formdlim <- settings$formdlim
-  for (nm in names(settings$formats)) {
-    assign(nm, settings$formats[[nm]], envir = tmp$formats)
-  }
-  tmp$titles <- settings$titles
-  old_opt <- options(sasonr.on_error = "abort")
-  on.exit(options(old_opt), add = TRUE)
-  work0 <- mget(ls(tmp$work), envir = tmp$work)
-  meta0 <- tmp$meta
-  macro0 <- as.list(tmp$macro$globals)
-  ot <- sql_options_text(opts)
-  # the first line of `sql` is line 1 of the log messages
-  text <- paste0("proc sql", if (nzchar(ot)) " ", ot, "; ", sql, "\nquit;")
-  script_submit(tmp, text, 1L, sql = TRUE)
-  messages <- as.character(sas_log(tmp, echo = FALSE))
-  lst <- as.character(tmp$listing)
-  macro1 <- as.list(tmp$macro$globals)
-  set <- names(macro1)[
-    !vapply(
-      names(macro1),
-      function(nm) identical(macro0[[nm]], macro1[[nm]]),
-      NA
+  inputs <- sql_form_work(sql_form_tables(tables))
+  prog <- parse_program(sql_step_text(sql, opts), resolved = TRUE)
+  types <- vapply(prog$steps, `[[`, "", "type")
+  if (any(!types %in% c("sql_begin", "sql", "sql_end"))) {
+    abort_unsupported(
+      "a non-SQL statement in the SQL text of sas_proc_sql()",
+      1L
     )
-  ]
-  set <- sort(setdiff(set, macro_auto_vars))
-  macros <- vapply(set, function(nm) as.character(macro1[[nm]]), "")
-  names(macros) <- set
-  # the tables made or changed by the statements
-  out <- list()
-  for (nm in work_members(tmp)) {
-    d <- get(nm, envir = tmp$work)
-    m <- tmp$meta[[nm]]
-    if (bits_identical(work0[[nm]], d) && identical(meta0[[nm]], m)) {
-      next
-    }
-    out[[nm]] <- list(data = d, meta = m)
   }
-  # a view: the table it gives when the statements end
-  for (v in names(tmp$views)) {
-    k <- 1L
-    repeat {
-      tn <- paste0("sasonr_view", k)
-      if (!exists(tn, envir = tmp$work, inherits = FALSE) && !tn %in% names(tmp$views)) {
-        break
-      }
-      k <- k + 1L
-    }
-    tryCatch(
-      script_submit(
-        tmp,
-        paste0("proc sql noprint; create table ", tn, " as select * from ", v, "; quit;"),
-        1L,
-        sql = TRUE
-      ),
-      sasonr_unsupported = function(e) resignal(e),
-      sasonr_error = function(e) {
-        abort_unsupported(
-          paste0(
-            "view WORK.",
-            toupper(v),
-            " as a table of the result: it cannot be read when the statements end (",
-            conditionMessage(e),
-            ")"
-          ),
-          1L
-        )
-      }
+  stmts <- lapply(prog$steps[types == "sql"], `[[`, "stmt")
+  exec_opts <- c(
+    opts,
+    list(
+      notes = TRUE,
+      step_notes = isTRUE(getOption("sasonr.step_notes", TRUE)),
+      linesize = .settings$linesize,
+      catch_errors = FALSE
     )
-    out[[v]] <- list(data = get(tn, envir = tmp$work), meta = tmp$meta[[tn]])
-  }
-  validate_sasonr_proc_result(new_sasonr_proc_result(
-    out = out,
-    listing = lst,
-    lst = lst,
-    messages = messages,
-    call = call,
-    macros = macros
-  ))
+  )
+  res <- sas_sql_execute(
+    stmts,
+    inputs,
+    options = exec_opts,
+    settings = .settings
+  )
+  tabs <- lapply(seq_along(res@tables), function(i) {
+    d <- chr_rtrim_cols(res@tables[[i]])
+    disp <- res@descriptors[[i]]@disp
+    if (length(disp) == ncol(d)) {
+      names(d) <- disp
+    }
+    d
+  })
+  names(tabs) <- names(res@tables)
+  new_sas_sql_result(
+    tables = tabs,
+    descriptors = res@descriptors,
+    ods = res@ods,
+    events = res@events,
+    into = res@into,
+    counts = res@counts,
+    status = res@status,
+    removed = res@removed,
+    views = res@views,
+    last = res@last,
+    state = res@state
+  )
 }
 
 # The step of sas_proc_step(s, sas_proc_sql(...)): the statements run in the
@@ -513,7 +514,12 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
   # the step goes on over the pieces (the NOTE on its printed pages)
   session$sql_piece <- if (!is.null(.sas_src)) sql_src_piece(.sas_src$text, isTRUE(.sas_src$end))
   on.exit(session$sql_piece <- NULL, add = TRUE)
-  script_submit(session, text, line, sql = TRUE, src = src)
+  prog <- parse_program(
+    lex_tokens(text, line),
+    resolved = TRUE,
+    sql_open = isTRUE(session$sql_piece$cont)
+  )
+  script_submit(session, text, line, prog = prog, src = src)
 }
 
 # The SAS text of a script's PROC SQL piece: list(cont, open), whether it

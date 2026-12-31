@@ -157,7 +157,7 @@ layout_partial_materialize <- function(l, cols = character()) {
   merge <- function(key, recursive = FALSE) {
     unlist(lapply(pieces, `[[`, key), recursive = recursive, use.names = FALSE)
   }
-  sas_descriptor(
+  new_descriptor(
     names = merge("names"),
     disp = merge("disp"),
     types = merge("types"),
@@ -201,7 +201,7 @@ proc_execute <- S7::new_generic("proc_execute", "ir", function(ir, data, ...) S7
 # what proc_plan() checks the IR against when the step runs.
 layout_of_input <- function(df, info) {
   vars <- intersect(names(info), names(df))
-  sas_descriptor(
+  new_descriptor(
     names = vars,
     disp = vapply(vars, function(v) info[[v]]$disp %||% v, "", USE.NAMES = FALSE),
     types = vapply(
@@ -227,7 +227,7 @@ layout_of_input <- function(df, info) {
 # knows the input.
 layout_of_info <- function(info) {
   vars <- names(info)
-  sas_descriptor(
+  new_descriptor(
     names = vars,
     disp = vapply(vars, function(v) info[[v]]$disp %||% v, "", USE.NAMES = FALSE),
     types = vapply(

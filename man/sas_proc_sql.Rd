@@ -19,24 +19,20 @@ user formats, the TITLE lines that head the report, ...):
 \code{\link[=sas_settings]{sas_settings()}}.}
 }
 \value{
-A \code{sasonr_proc_result}, the result of the other procedures:\tabular{ll}{
+A \code{sas_sql_result} S7 object:\tabular{ll}{
    part \tab content \cr
-   \code{res@out} \tab a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; \code{res$out} holds them all \cr
-   \code{\link[=sas_ods_listing]{sas_ods_listing()}} \tab the reports of the SELECT statements (\code{res$listing}) \cr
-   \code{\link[=sas_log]{sas_log()}} \tab the NOTEs and WARNINGs of the statements (\code{res$messages}) \cr
-   \code{res$macros} \tab the macro variables set (\verb{INTO :}, SQLOBS, SQLRC, ...): a named character vector \cr
-   \code{res$plan} \tab reserved; \code{NULL} \cr
-   \code{res$call} \tab the call \cr
+   \code{res@tables} \tab the tables created or changed (CREATE TABLE, INSERT, UPDATE, ...), as data frames \cr
+   \code{res@descriptors} \tab the \code{sas_descriptor} of each table in \code{res@tables} \cr
+   \code{res@ods} \tab the printed SELECT results as ODS tables (SQL report layout); \code{\link[=sas_ods_listing]{sas_ods_listing()}} renders them \cr
+   \code{res@events} \tab the NOTEs, WARNINGs and ERRORs in order (\code{stmt}, \code{line}, \code{level}, \code{id}, \code{args}, \code{text}) \cr
+   \code{res@into} \tab the macro values set (\verb{INTO :}, SQLOBS, SQLRC, ...), a named character vector \cr
+   \code{res@counts} \tab the rows of each statement (for SQLOBS) \cr
+   \code{res@status} \tab \code{ok}, \code{syntax}, \code{runtime}, \code{missing_table} or \code{unclassified} \cr
+   \code{res@removed} \tab the tables and views dropped \cr
+   \code{res@views} \tab the final query of each view defined or redefined (named list) \cr
+   \code{res@last} \tab \verb{_LAST_} after the block (or \code{NULL}) \cr
+   \code{res@state} \tab what crosses a cut: the PROC SQL options and the MONOTONIC carry \cr
 }
-
-
-A view is returned as the table it gives when the statements end; a view
-that cannot be read then (a table it reads was dropped) stops with an
-"unsupported" error. The SELECT reports are listing lines in
-\code{res$listing} (\code{\link[=sas_ods_listing]{sas_ods_listing()}}), not ODS tables: \code{res@ods},
-\code{as_tibble()} and \code{tidy()} apply to ODS tables only, so for a PROC SQL
-result they stop with an error that points to \code{\link[=sas_ods_listing]{sas_ods_listing()}} and
-\code{res@out}.
 }
 \description{
 The procedure form of PROC SQL: SQL statements run on data frames, without
@@ -78,8 +74,8 @@ res <- sas_proc_sql(
      from adsl group by arm;",
   tables = list(adsl = adsl)
 )
-res@out$old
-res$macros
+res@tables$old
+res@into
 # the report of a SELECT statement
 res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
 sas_ods_listing(res)

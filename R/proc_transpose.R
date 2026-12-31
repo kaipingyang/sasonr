@@ -283,7 +283,7 @@ transpose_cols <- function(sp, new_cols, new_disp, new_labels = list()) {
 
 # The layout of the output columns `cols` (transpose_cols()) as a sas_descriptor.
 transpose_layout <- function(cols) {
-  sas_descriptor(
+  new_descriptor(
     names = vapply(cols, `[[`, "", "name"),
     disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
     types = {
