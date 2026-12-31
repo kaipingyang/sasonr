@@ -93,42 +93,13 @@ new_macro_session <- function(exec = NULL) {
 
 # Automatic macro variables ------------------------------------------------------
 
-# SAS 9.4 automatic macro variables (Macro Language: Reference, Fifth Edition,
-# Table 12.9 "Automatic Macro Variables", with SYSODSGRAPHICS from the
-# dictionary): the read-and-write ones, then the read-only ones.  sasonr keeps
+# SAS 9.4 automatic macro variables: the name lists (mac_auto_rw, mac_auto_ro)
+# and the write rule (mac_auto_write) are in sasonr.lang.  sasonr keeps
 # the values of `mac_auto_implemented`; a reference to any other one fails
 # loud, and so does an assignment to any of them (%LET, %DO, INTO, CALL
 # SYMPUT, %GLOBAL, %LOCAL, %SYMDEL, a macro parameter) except a %LET of the
 # read-and-write SYSCC, SYSRC or SYSFILRC.  SYSPBUFF
 # is local to a macro defined with PARMBUFF and an ordinary variable there.
-mac_auto_rw <- c(
-  "sysbuffr",
-  "syscc",
-  "syscmd",
-  "sysdevic",
-  "sysdmg",
-  "sysdsn",
-  "sysfilrc",
-  "syslast",
-  "syslckrc",
-  "syslibrc",
-  "sysmsg",
-  "sysparm",
-  "syspbuff",
-  "sysrc"
-)
-# fmt: skip
-mac_auto_ro <- c(
-  "sysaddrbits", "syscharwidth", "sysdatastepphase", "sysdate", "sysdate9", "sysday", "sysencoding",
-  "sysendian", "sysenv", "syserr", "syserrortext", "syshostinfolong", "syshostname",
-  "sysincludefiledevice", "sysincludefiledir", "sysincludefilefileref", "sysincludefilename",
-  "sysindex", "sysinfo", "sysjobid", "syslogapplname", "sysmacroname", "sysmaxlong", "sysmenv",
-  "sysncpu", "sysnobs", "sysodsescapechar", "sysodsgraphics", "sysodspath", "sysprinttolist",
-  "sysprinttolog", "sysprocessid", "sysprocessmode", "sysprocessname", "sysprocname", "sysscp",
-  "sysscpl", "syssite", "syssizeoflong", "syssizeofptr", "syssizeofunicode", "sysstartid",
-  "sysstartname", "systcpiphostname", "systime", "systimezone", "systimezoneident",
-  "systimezoneoffset", "sysuserid", "sysver", "sysvlong", "sysvlong4", "syswarningtext"
-)
 mac_auto_implemented <- c(
   "sysdate",
   "sysdate9",
@@ -202,25 +173,6 @@ mac_auto_read <- function(ses, name, e = NULL) {
   invisible()
 }
 
-# An assignment of `name` (`how`: the statement), see mac_auto_rw.
-mac_auto_write <- function(ses, name, how) {
-  if (!name %in% c(mac_auto_rw, mac_auto_ro) || name == "syspbuff") {
-    return(invisible())
-  }
-  if (how == "%LET" && name %in% c("syscc", "sysrc", "sysfilrc")) {
-    return(invisible())
-  }
-  abort_unsupported(
-    paste0(
-      how,
-      " of the automatic macro variable ",
-      toupper(name),
-      if (name %in% mac_auto_ro) " (read-only in sasonr)" else " (not implemented)"
-    ),
-    ses$line
-  )
-}
-
 # SYSLAST / SYSDSN from `_LAST_` (`name`, a WORK member, or NULL): "WORK." and
 # the member name padded to 32, and libref and member name padded to 8 and 32;
 # `_NULL_` (SYSDSN: 8 blanks, _NULL_, 26 blanks) before a data set is created
@@ -266,11 +218,6 @@ mac_auto_unknown <- function(ses, names, why) {
     ses$auto_unknown[[nm]] <- why
   }
   invisible()
-}
-
-mv_valid_name <- function(name) {
-  cp <- utf8ToInt(name)
-  length(cp) > 0 && length(cp) <= 32 && is_alpha_cp(cp[1]) && all(is_name_cp(cp))
 }
 
 mv_find <- function(ses, name) {
@@ -474,8 +421,6 @@ mac_jump <- function(kind, ...) {
 
 # Code-point helpers ---------------------------------------------------------
 
-is_alpha_cp <- function(c) (c >= 65L & c <= 90L) | (c >= 97L & c <= 122L) | c == 95L
-is_name_cp <- function(c) is_alpha_cp(c) | (c >= 48L & c <= 57L)
 is_ws_cp <- function(c) c %in% c(32L, 9L, 10L, 11L, 12L, 13L, 160L)
 # `cp` without leading and trailing blanks, tabs, carriage returns and line
 # feeds (what trimws() removes from the text)
