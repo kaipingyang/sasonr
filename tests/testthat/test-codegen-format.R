@@ -180,3 +180,72 @@ test_that("a long blank-padded character constant is the call that pads it", {
   expect_identical(char_const_lang("ab", 200L), quote(sas_as_char("ab", 200L)))
   expect_identical(eval(char_const_lang("ab", 200L)), sas_as_char("ab", 200L))
 })
+
+test_that("the leaf texts written without deparse() are those deparse() writes", {
+  leaves <- list(
+    quote(x),
+    quote(.z),
+    quote(x_1.b),
+    quote(...),
+    quote(`if`),
+    quote(`odd name`),
+    quote(`é`),
+    "a b",
+    "",
+    "say \"hi\"",
+    "back\\slash",
+    "é",
+    NA_character_,
+    1L,
+    -3L,
+    100000L,
+    NA_integer_,
+    TRUE,
+    FALSE,
+    NA,
+    0,
+    4,
+    99999,
+    1e5,
+    0.5,
+    -2,
+    NaN,
+    Inf,
+    c(1L, 2L),
+    structure(1L, class = "x")
+  )
+  old <- cg_state$scipen
+  on.exit(cg_state$scipen <- old)
+  cg_state$scipen <- 0
+  for (x in leaves) {
+    txt <- cg_leaf_text(x)
+    ref <- deparse(x, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts)
+    if (!is.na(txt)) expect_identical(txt, ref)
+  }
+  expect_identical(cg_leaf_text(quote(`if`)), NA_character_)
+  expect_identical(cg_leaf_text(4), "4")
+  # another scipen: doubles are left to deparse()
+  cg_state$scipen <- -10
+  expect_identical(cg_leaf_text(4), NA_character_)
+})
+
+test_that("constants whose 15- and 17-digit texts differ are laid out as before", {
+  # 0.1 + 0.2 needs 17 digits, 8.2 and 4 do not
+  e <- bquote(f(
+    sas_add(a_long_variable_name, .(0.1 + 0.2), .at = c(1L, 2L)),
+    sas_mul(another_long_variable_name, 8.2, .at = c(3L, 4L)),
+    sas_div(b, 4, .at = c(5L, 6L))
+  ))
+  got <- cg_emit(cg_backend(), e)
+  expect_identical(
+    got,
+    c(
+      "f(",
+      "  sas_add(a_long_variable_name, 0.30000000000000004, .at = c(1L, 2L)),",
+      "  sas_mul(another_long_variable_name, 8.2, .at = c(3L, 4L)),",
+      "  sas_div(b, 4, .at = c(5L, 6L))",
+      ")"
+    )
+  )
+  expect_identical(str2lang(paste(got, collapse = "\n")), e)
+})
