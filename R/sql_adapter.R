@@ -329,3 +329,140 @@ sql_adapter_step <- function(eng, st, tables = NULL) {
   }
   invisible(res)
 }
+
+# G8: the core side of the pure layout planner -------------------------------
+
+# The G5-shaped member metadata of the tables query `q` reads:
+# libname, memname, memtype, nobs, memlabel, typemem and descriptor.
+# A view is a VIEW row without a descriptor (its layout is unknown and it is
+# never run here). `header = TRUE` reads the header of a permanent-library
+# member the translation has not written.
+sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
+  s <- eng$session %||% eng$s
+  refs <- unique(as.character(refs))
+  n <- length(refs)
+  libname <- memname <- memtype <- memlabel <- typemem <- character(n)
+  nobs <- rep(NA_real_, n)
+  descs <- vector("list", n)
+  keep <- logical(n)
+  for (i in seq_len(n)) {
+    nm <- refs[i]
+    if (!is.null(s$views[[nm]])) {
+      libname[i] <- "WORK"
+      memname[i] <- toupper(nm)
+      memtype[i] <- "VIEW"
+      keep[i] <- TRUE
+      next
+    }
+    m <- s$meta[[nm]]
+    if (
+      is.null(m) &&
+        header &&
+        lib_is_key(nm) &&
+        !nm %in% (eng$lib_written %||% character())
+    ) {
+      m <- lib_header_meta(s, nm)
+    }
+    if (is.null(m)) {
+      next
+    }
+    lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
+    if (is.null(lay)) {
+      next
+    }
+    if (grepl(".", nm, fixed = TRUE)) {
+      libname[i] <- toupper(sub("[.].*$", "", nm))
+      memname[i] <- toupper(sub("^[^.]*[.]", "", nm))
+    } else {
+      libname[i] <- "WORK"
+      memname[i] <- toupper(nm)
+    }
+    memtype[i] <- "DATA"
+    memlabel[i] <- m$memlabel %||% ""
+    typemem[i] <- m$typemem %||% ""
+    descs[i] <- list(lay)
+    keep[i] <- TRUE
+  }
+  tibble::tibble(
+    libname = libname[keep],
+    memname = memname[keep],
+    memtype = memtype[keep],
+    nobs = nobs[keep],
+    memlabel = memlabel[keep],
+    typemem = typemem[keep],
+    descriptor = descs[keep]
+  )
+}
+
+# The pure plan of `st` over the session's current member metadata.
+sql_session_layout_plan <- function(eng, st, header = FALSE) {
+  kind <- st$kind %||% ""
+  refs <- if (identical(kind, "create_like")) {
+    as.character(st$source)
+  } else if (!is.null(st$query)) {
+    sql_layout_refs(st$query)
+  } else {
+    character()
+  }
+  sql_layout_plan_of(st, sql_session_layout_inputs(eng, refs, header = header))
+}
+
+# sas_translate(): apply one statement's plan to the session metadata, the
+# unordered flags, _LAST_ and the run-time INTO names. Returns the planned
+# metadata by table for the translated step (empty for no planned table).
+sql_layout_adapter <- function(
+  eng,
+  st,
+  header = identical(st$kind %||% "", "create_table")
+) {
+  s <- eng$session %||% eng$s
+  # (CREATE TABLE ... AS forgets the target before its inputs are built: the
+  # target's old layout is not a layout of the query, and a library target
+  # is marked written before a header lookup)
+  if (identical(st$kind %||% "", "create_table")) {
+    for (x in st$table) {
+      s$meta[[x]] <- NULL
+      if (lib_is_key(x)) {
+        eng$lib_written <- union(eng$lib_written %||% character(), x)
+      }
+    }
+  }
+  m_like <- if (identical(st$kind %||% "", "create_like")) s$meta[[st$source]]
+  plan <- sql_session_layout_plan(eng, st, header = header)
+  for (x in plan@forget) {
+    s$meta[[x]] <- NULL
+    if (lib_is_key(x)) {
+      eng$lib_written <- union(eng$lib_written %||% character(), x)
+    }
+  }
+  made <- list()
+  if (identical(plan@kind, "create_like")) {
+    s$meta[[plan@table]] <- m_like
+  } else if (length(plan@table) == 1L && descriptor_known(plan@descriptor)) {
+    m <- descriptor_meta(plan@descriptor)
+    if (!is.null(m[["sortedby", exact = TRUE]])) {
+      m$sort_trust <- TRUE
+    }
+    if (isTRUE(plan@sort_unknown)) {
+      m$sortedby_unknown <- TRUE
+    }
+    s$meta[[plan@table]] <- m
+    if (identical(plan@kind, "create_table")) {
+      made <- stats::setNames(list(m), plan@table)
+    }
+  }
+  if (length(plan@ordered)) {
+    s$unordered <- setdiff(s$unordered, plan@ordered)
+  }
+  if (!is.null(plan@last)) {
+    session_set_last(s, plan@last$name, view = isTRUE(plan@last$view))
+  }
+  if (!is.null(plan@into)) {
+    s$macro$rt_vars <- union(s$macro$rt_vars %||% character(), plan@into$rt_vars)
+    s$macro$rt_prefixes <- union(
+      s$macro$rt_prefixes %||% character(),
+      plan@into$rt_prefixes
+    )
+  }
+  made
+}
