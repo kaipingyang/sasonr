@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Internal: macro variable name syntax (mv_valid_name) and automatic
+  macro variable names and write rules (mac_auto_write, mac_auto_rw,
+  mac_auto_ro, with is_alpha_cp and is_name_cp) now come from
+  sasonr.lang (>= 0.0.0.9003); PROC SQL INTO name checks use them directly.
+
 * Breaking: the legacy ODS table class `sasonr_ods_table` is gone. Every
   procedure (PRINT, MEANS/SUMMARY, UNIVARIATE, SQL reports, COMPARE, REPORT,
   TABULATE, FREQ) and the step markers build `sas_ods_table` values from
