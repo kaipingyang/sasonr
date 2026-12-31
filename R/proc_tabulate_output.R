@@ -26,7 +26,7 @@ tab_output_stats <- c(n = "N", mean = "Mean", sum = "Sum", pctn = "PctN")
 tab_compute_out <- function(df, sp, settings) {
   r <- tabulate_compute(df, sp)
   if (!is.null(sp$out)) {
-    if (length(settings$ods_output)) {
+    if (length(settings@ods_output)) {
       abort_unsupported("PROC TABULATE OUT= with an ODS OUTPUT request pending", sp$line)
     }
     res <- tab_output_data(r$tables, sp, sp$line)

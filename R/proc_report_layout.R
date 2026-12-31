@@ -571,15 +571,15 @@ listing_base_report <- function(tb, ls, ps = Inf, ntitle = NA, nfoot = NA) {
 }
 
 report_listing_tables <- function(tables, settings) {
-  titles <- settings$titles %||% character()
-  foot <- settings$footnotes
+  titles <- settings@titles %||% character()
+  foot <- settings@footnotes
   do.call(
     lst_c,
     lapply(
       tables,
       listing_base_report,
-      ls = settings$linesize,
-      ps = settings$pagesize,
+      ls = settings@linesize,
+      ps = settings@pagesize,
       ntitle = length(titles),
       nfoot = if (is.null(foot)) NA_integer_ else length(foot)
     )

@@ -38,17 +38,17 @@ test_that("the default title also heads PROC MEANS and PROC FREQ pages", {
 test_that("sasonr.default_title and SASONR_DEFAULT_TITLE set or remove the default title", {
   withr::local_envvar(SASONR_DEFAULT_TITLE = NA)
   withr::local_options(sasonr.default_title = NULL)
-  expect_identical(sas_settings()$titles, "The sasonr System")
+  expect_identical(sas_settings()@titles, "The sasonr System")
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
-  expect_identical(sas_settings(s)$titles, "The sasonr System")
+  expect_identical(session_settings(s)@titles, "The sasonr System")
   withr::with_options(list(sasonr.default_title = "Study X"), {
-    expect_identical(sas_settings()$titles, "Study X")
+    expect_identical(sas_settings()@titles, "Study X")
   })
   withr::with_options(list(sasonr.default_title = ""), {
-    expect_identical(sas_settings()$titles, character())
+    expect_identical(sas_settings()@titles, character())
   })
   withr::with_envvar(c(SASONR_DEFAULT_TITLE = ""), {
-    expect_identical(sas_settings()$titles, character())
+    expect_identical(sas_settings()@titles, character())
   })
 })

@@ -127,7 +127,7 @@ report_item_rank <- function(x, text, it) {
 report_compute <- function(df, spec, settings) {
   items <- spec$items
   line <- spec$line
-  center <- if (is.na(spec$center)) isTRUE(settings$center) else spec$center
+  center <- if (is.na(spec$center)) isTRUE(settings@center) else spec$center
   if (center) {
     abort_unsupported("PROC REPORT under CENTER (its placement is not implemented)", line)
   }

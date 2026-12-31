@@ -42,7 +42,7 @@ test_that("the distinct values are matched against the entries in one call", {
     },
     .package = "sasonr.functions"
   )
-  with_fmt_catalog(sas_settings(s)$formats, {
+  with_fmt_catalog(session_settings(s)@formats, {
     invisible(sas_fmt_apply(rep(c(1, 20, 70, NA), 5000L), list(name = "agegrp", char = FALSE)))
     expect_identical(n, 4L)
     n <- integer()
@@ -64,7 +64,7 @@ test_that("latin1 and UTF-8 values are grouped apart; values marked bytes are no
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   invisible(sas_run("proc format; value $tf 'M' = 'Male'; run;", session = s))
-  with_fmt_catalog(sas_settings(s)$formats, {
+  with_fmt_catalog(session_settings(s)@formats, {
     # (text outside ASCII is outside the exact domain of PUT: a warning)
     out <- suppressWarnings(sas_fmt_apply(c(u1, l1, u1, l1, "M"), list(name = "tf", char = TRUE)))
     e_txt <- as.raw(c(0xc3, 0xa9, 0x20, 0x20, 0x20))

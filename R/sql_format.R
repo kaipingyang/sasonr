@@ -46,8 +46,10 @@ sql_layout_same <- function(a, b) {
 }
 
 sql_layout_tree <- function(sql) {
-  steps <- sas_parse(paste0("proc sql;\n", sql, "\nquit;"))$steps
-  sql_strip_pos(steps)
+  p <- new_parser(sas_lex(paste0("proc sql;\n", sql, "\nquit;")))
+  p$resolved <- TRUE
+  res <- parse_sql_block(p)
+  sql_strip_pos(res$steps)
 }
 
 sql_pos_fields <- c("line", "col", "end_line", "end_col", "span", "lines", "at", "pos", "text_line")

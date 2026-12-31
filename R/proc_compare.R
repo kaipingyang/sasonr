@@ -1032,7 +1032,7 @@ compare_compute <- function(df, spec, settings) {
   byv <- spec$by %||% character()
   if (length(byv) > 0L) {
     # the ODS side of a BY step is not implemented: the tables are group 1 only
-    if (isTRUE(settings$ods_trace)) {
+    if (isTRUE(settings@ods_trace)) {
       abort_unsupported("PROC COMPARE BY with ODS TRACE", spec$line)
     }
     # the groups come out in the order of the input, which SAS only

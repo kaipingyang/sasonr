@@ -20,7 +20,7 @@ fm_catalog <- function() {
 }
 
 # The catalog of a session, keyed as a settings object holds it.
-fm_session_catalog <- function(s) sas_settings(s)$formats
+fm_session_catalog <- function(s) session_settings(s)@formats
 
 test_that("the procedure form returns the catalog the program defines", {
   cat1 <- fm_catalog()
@@ -57,8 +57,8 @@ test_that("catalogs combine with c(), a later definition replacing an earlier on
 test_that("a catalog in sas_settings() reaches the procedure forms", {
   cat1 <- fm_catalog()
   st <- sas_settings(formats = cat1)
-  expect_true(is.list(st$formats))
-  expect_false(is.object(st$formats))
+  expect_true(is.list(st@formats))
+  expect_false(is.object(st@formats))
   pts <- data.frame(sex = c("F", "M", "F"), age = c(12, 40, 71))
   res <- pts |>
     sas_proc_print(
@@ -212,10 +212,10 @@ fm_expect_same <- function(stmts, before = NULL) {
   if (!is.null(before)) {
     invisible(sas_run(before, session = s))
   }
-  st <- sas_settings(s)
-  old <- names(st$formats)
+  st <- session_settings(s)
+  old <- names(st@formats)
   invisible(sas_run(prog, session = s))
-  all <- sas_settings(s)$formats
+  all <- session_settings(s)@formats
   ref <- all[setdiff(names(all), old)]
   got <- rlang::inject(sas_proc_format(!!!stmts, .settings = st))
   expect_identical(sort(names(got)), sort(names(ref)))
@@ -267,7 +267,7 @@ test_that("a statement is a string; a variable is injected with !!", {
   s <- sas_session()
   expect_error(s |> sas_proc_step(sas_proc_format(value = txt)), "!!txt", class = "sasonr_error")
   s |> sas_proc_step(sas_proc_format(value = !!txt))
-  expect_named(sas_settings(s)$formats, "value:a")
+  expect_named(session_settings(s)@formats, "value:a")
   sas_session_close(s)
 })
 
@@ -305,7 +305,7 @@ test_that("macro references in a statement fail loud; single-quoted text stays a
   expect_false(grepl("sas_proc_format(value = \"m 1 = \\\"&", txt, fixed = TRUE), label = txt)
   env <- new.env(parent = globalenv())
   suppressWarnings(suppressMessages(eval(parse(text = as.character(sc)), env)))
-  expect_identical(sas_settings(env$s)$formats[["value:m"]]$entries[[1]]$label, "&nosuch")
+  expect_identical(session_settings(env$s)@formats[["value:m"]]$entries[[1]]$label, "&nosuch")
   # the R call of a step whose text keeps a macro trigger: none (the step
   # keeps its SAS form)
   step <- sasonr:::parse_program("proc format; value m 1 = \"&nosuch\"; run;")$steps[[1]]
@@ -316,7 +316,7 @@ test_that("catalogs combine with the catalog of a session", {
   s <- sas_session()
   invisible(sas_run("proc format; value yn 1 = 'Yes'; run;", session = s))
   extra <- sas_proc_format(value = "$sexf 'F' = 'Female'")
-  all <- c(sas_proc_format(), sas_settings(s)$formats, extra)
+  all <- c(sas_proc_format(), session_settings(s)@formats, extra)
   expect_s3_class(all, "sasonr_format_catalog")
   expect_setequal(names(all), c("value:yn", "value:$sexf"))
   expect_error(c(sas_proc_format(), list(1)), class = "sasonr_error")

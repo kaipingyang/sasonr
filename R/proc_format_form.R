@@ -86,7 +86,7 @@ sas_format_options <- function(
 #'   lists the formats with their type and number of ranges. Catalogs combine
 #'   with `c()`, a later definition of a format replacing an earlier one;
 #'   the formats of a session join with `c(sas_proc_format(),
-#'   sas_settings(s)$formats, catalog)` (a catalog first).
+#'   session_settings(s)@formats, catalog)` (a catalog first).
 #' @seealso [sas_settings()] to give the catalog to a procedure,
 #'   [sas_proc_step()] for the step in a session.
 #' @examples
@@ -113,11 +113,11 @@ sas_format_options <- function(
 sas_proc_format <- function(..., options = NULL, .settings = sas_settings()) {
   stmts <- rlang::enexprs(...)
   format_form_check(stmts, parent.frame())
-  if (!inherits(.settings, "sasonr_settings")) {
+  if (!S7::S7_inherits(.settings, sas_settings)) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   step <- format_form_ir(stmts, options, 1L)
-  defs <- with_fmt_catalog(.settings$formats, lapply(step$defs, format_def_value))
+  defs <- with_fmt_catalog(.settings@formats, lapply(step$defs, format_def_value))
   out <- list()
   for (d in defs) {
     out <- format_catalog_put(out, d)
@@ -301,12 +301,12 @@ c.sasonr_format_catalog <- function(...) {
     if (is.null(x)) {
       next
     }
-    # a catalog, or the formats of a settings object (sas_settings(s)$formats)
+    # a catalog, or the formats of a settings object (session_settings(s)@formats)
     if (!inherits(x, "sasonr_format_catalog") && !format_defs_ok(x)) {
       rlang::abort(
         c(
           "`c()` combines format catalogs of `sas_proc_format()` and the formats of `sas_settings()`.",
-          i = "Start with a catalog: `c(sas_proc_format(), sas_settings(s)$formats, catalog)`."
+          i = "Start with a catalog: `c(sas_proc_format(), session_settings(s)@formats, catalog)`."
         ),
         class = "sasonr_error"
       )

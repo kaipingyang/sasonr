@@ -60,7 +60,7 @@ proc_registry <- list(
       outputs = function(spec) compare_form_outputs(spec)
     ),
     templates = c(CompareDatasets = "compare.datasets"),
-    listing = function(tables, settings) compare_render(tables[[1L]], settings$linesize)
+    listing = function(tables, settings) compare_render(tables[[1L]], settings@linesize)
   ),
   means = list(
     compute = function(d, spec, settings) proc_execute(means_ir_of(spec), d),
@@ -81,7 +81,7 @@ proc_registry <- list(
     templates = c(Table = "base.tabulate"),
     proctitle = FALSE,
     titles = function(titles, r) tab_listing_titles(titles, r),
-    listing = function(tables, settings) tab_listing_tables(tables, settings$linesize),
+    listing = function(tables, settings) tab_listing_tables(tables, settings@linesize),
     ods_output = function(tables, spec, line) tab_output_data(tables, spec, line),
     form = list(
       step_spec = function(step, meta, last) tab_step_spec(step, meta, last),
@@ -98,7 +98,7 @@ proc_registry <- list(
       ChiSq = "base.freq.chisq"
     ),
     ods_output = function(tables, spec, line) freq_ods_output(tables, spec, line),
-    listing = function(tables, settings) freq_listing_tables(tables, settings$center),
+    listing = function(tables, settings) freq_listing_tables(tables, settings@center),
     form = list(
       step_spec = function(step, meta, last) freq_step_spec(step, meta, last),
       outputs = function(spec) freq_form_outputs(spec)
@@ -107,7 +107,7 @@ proc_registry <- list(
   # NOPRINT with OUTPUT OUT= only (block U1): no listing
   # printed output: the lines of proc_univariate_print.R (with their centring units)
   univariate = list(
-    compute = function(d, spec, settings) univ_compute(d, spec, settings$linesize),
+    compute = function(d, spec, settings) univ_compute(d, spec, settings@linesize),
     templates = character(),
     proctitle = FALSE,
     titles = function(titles, r) univ_listing_titles(titles, r$tables),
@@ -154,7 +154,7 @@ proc_registry <- list(
     compute = function(d, spec, settings) print_compute(d, spec),
     templates = c(Print = "base.print"),
     proctitle = FALSE,
-    listing = function(tables, settings) print_listing_tables(tables, settings$linesize),
+    listing = function(tables, settings) print_listing_tables(tables, settings@linesize),
     form = list(
       step_spec = function(step, meta, last) print_step_spec(step, meta, last),
       outputs = function(spec) print_form_outputs(spec)
@@ -285,13 +285,13 @@ rt_member_nobs <- function(name) {
 # The procedure form of a registry procedure (pure): input data, the spec
 # and the settings in, the result object out.  It reads no session: the
 # listing width, CENTER and the ODS OUTPUT requests come from `settings`, the
-# user formats from `settings$formats` (installed for the format engine by
+# user formats from `settings@formats` (installed for the format engine by
 # with_fmt_catalog()).
 proc_compute <- function(name, df, spec, settings, inputs = NULL) {
-  if (!inherits(settings, "sasonr_settings")) {
+  if (!S7::S7_inherits(settings, sas_settings)) {
     rlang::abort("`settings` must be a sasonr_settings object.", class = "sasonr_internal_error")
   }
-  with_fmt_catalog(settings$formats, proc_compute_in(name, df, spec, settings, inputs))
+  with_fmt_catalog(settings@formats, proc_compute_in(name, df, spec, settings, inputs))
 }
 
 proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
@@ -302,7 +302,7 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     reads_reset = isTRUE(res$reads_reset),
     freq_lines = isTRUE(res$freq_lines)
   )
-  reqs <- settings$ods_output
+  reqs <- settings@ods_output
   # PROC PRINT: the engine writes the WARNING of a pending request (run.R)
   if (length(reqs) > 0 && !tolower(name) %in% "print") {
     # ODS OUTPUT data sets (ods_output.R): PROC MEANS, PROC TABULATE, PROC FREQ
@@ -343,7 +343,7 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     diag = diag,
     # the ODS OUTPUT data sets of the tables, built when asked (`res@ods`)
     ods = if (!is.null(e$ods_output)) {
-      list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
+      list(proc = proc_registry_key(name), spec = spec, formats = settings@formats)
     }
   ))
   # (its own frame: the input data of the step is not kept)
@@ -371,7 +371,7 @@ proc_render_listing <- function(name, e, res, settings, line) {
     render_listing_tables(
       res$tables,
       paste0("The ", toupper(name), " Procedure"),
-      settings$linesize,
+      settings@linesize,
       between = e[["table_gap"]] %||% character()
     )
   } else {
@@ -382,7 +382,7 @@ proc_render_listing <- function(name, e, res, settings, line) {
   # a procedure form: the TITLE lines of the settings head its listing (the
   # step passes the session's, spec 12 section 14 question 2)
   if (!is.null(e$form)) {
-    listing <- proc_listing_titles(name, settings$titles, listing, res$tables, pages, groups)
+    listing <- proc_listing_titles(name, settings@titles, listing, res$tables, pages, groups)
   }
   # the listing as pages under the settings (a step's own listing file)
   marked <- proc_result_pages(listing, settings, line)
@@ -416,7 +416,7 @@ proc_result_listing <- function(x) {
     a <- cache$args
     # the user formats of the settings, as for the computation (proc_compute())
     cache$parts <- with_fmt_catalog(
-      a$settings$formats,
+      a$settings@formats,
       proc_render_listing(a$name, a$e, a$res, a$settings, a$line)
     )
     cache$args <- NULL
@@ -427,12 +427,12 @@ proc_result_listing <- function(x) {
 # The pages of the listing `lst` of a procedure result under its settings
 # (FORMDLIM=, LINESIZE, CENTER), as the first output of a listing.
 proc_result_pages <- function(lst, settings, line = NULL) {
-  if (isTRUE(settings$center) && length(lst) && !lst_marked(lst)) {
+  if (isTRUE(settings@center) && length(lst) && !lst_marked(lst)) {
     abort_unsupported("this procedure output under CENTER (its centring is not implemented)", line)
   }
   lst_paginate(
     lst,
-    list(formdlim = settings$formdlim, linesize = settings$linesize, center = settings$center),
+    list(formdlim = settings@formdlim, linesize = settings@linesize, center = settings@center),
     TRUE,
     line
   )

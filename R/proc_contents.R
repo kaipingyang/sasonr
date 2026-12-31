@@ -554,7 +554,7 @@ contents_form_outputs <- function(spec) {
 # listing and the OUT= data set; the step reads no observations, so the
 # step layer writes no read NOTE (`reads_reset`).
 contents_compute <- function(df, spec, settings) {
-  r <- contents_output(spec$name, nrow(df), spec$member, spec$opts, spec$out, settings$linesize)
+  r <- contents_output(spec$name, nrow(df), spec$member, spec$opts, spec$out, settings@linesize)
   list(
     tables = list(),
     data = r$out,
@@ -1207,20 +1207,20 @@ engine_datasets <- function(eng, step) {
           o[c("noprint", "varnum", "short", "position", "order")]
         )
         # the procedure form's computation, with the settings of the session
-        settings <- settings_of_session(eng$session)
+        settings <- session_settings(eng$session)
         r <- contents_output(
           ref$name,
           nrow(d),
           contents_member(m),
           sp,
           o$out,
-          settings$linesize,
+          settings@linesize,
           proc = "DATASETS"
         )
         if (length(r$listing) > 0) {
           # the TITLE lines head the listing of the step once
           lst <- if (length(lst) == 0) {
-            proc_listing_titles("contents", settings$titles, r$listing)
+            proc_listing_titles("contents", settings@titles, r$listing)
           } else {
             lst_c(lst, r$listing)
           }

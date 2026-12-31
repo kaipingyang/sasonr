@@ -531,7 +531,7 @@ sas_sql_execute <- function(
   if (!is.list(options)) {
     rlang::abort("`options` must be a list.", class = "sasonr_error")
   }
-  if (!is.null(settings) && !inherits(settings, "sasonr_settings")) {
+  if (!is.null(settings) && !S7::S7_inherits(settings, sas_settings)) {
     rlang::abort("`settings` must be sas_settings() or NULL.", class = "sasonr_error")
   }
   if (!is.null(con) && !is.environment(con)) {
@@ -554,7 +554,7 @@ sas_sql_execute <- function(
   s$options <- list(
     yearcutoff = options$yearcutoff %||% 1940L,
     nosqlremerge = isTRUE(options$nosqlremerge),
-    linesize = settings$linesize %||% options$linesize %||% 132L
+    linesize = settings@linesize %||% options$linesize %||% 132L
   )
   temporary_con <- is.null(con)
   if (temporary_con) {

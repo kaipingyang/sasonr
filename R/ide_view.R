@@ -89,7 +89,7 @@
 #'   options.
 #' @export
 sas_view <- function(x, member = NULL, n = getOption("sasonr.view_rows", 1000), .settings = NULL) {
-  if (!is.null(.settings) && !inherits(.settings, "sasonr_settings")) {
+  if (!is.null(.settings) && !S7::S7_inherits(.settings, sas_settings)) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   if (!is.null(member) && !rlang::is_string(member)) {
@@ -116,7 +116,7 @@ sas_view <- function(x, member = NULL, n = getOption("sasonr.view_rows", 1000), 
     )
   }
   catalog <- if (!is.null(.settings)) {
-    .settings$formats
+    .settings@formats
   } else if (R6::is.R6(x)) {
     x$formats
   } else if (inherits(x, "sasonr_result")) {

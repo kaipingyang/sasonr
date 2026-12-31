@@ -513,3 +513,49 @@ work_members <- function(session) {
   m <- ls(session$work)
   sort(m[!grepl(".", m, fixed = TRUE)])
 }
+
+# Snapshot settings of a session (`s`, a SasSession): builds the
+# `sas_settings` value object from the session's current LINESIZE, PAGESIZE,
+# CENTER, FORMDLIM, a copy of its format catalog, pending ODS OUTPUT requests,
+# ODS TRACE and TITLE / FOOTNOTE lines. Session options are stored as set by
+# the session and checked by the listing step when it renders (see .check =
+# FALSE below). Replaces the session form of `sas_settings()`.
+session_settings <- function(s) {
+  if (!is.environment(s) || !inherits(s, "SasSession")) {
+    rlang::abort("`s` must be a session from `sas_session()`.", class = "sasonr_error")
+  }
+  o <- s$options
+  fmts <- s$formats
+  catalog <- if (is.environment(fmts)) {
+    as.list(fmts, all.names = TRUE, sorted = TRUE)
+  } else {
+    as.list(fmts)
+  }
+  vals <- list(
+    linesize = as.integer(o$linesize %||% 132L),
+    pagesize = as.numeric(o$pagesize %||% Inf),
+    center = isTRUE(o$center),
+    formdlim = o$formdlim %||% "",
+    formats = catalog,
+    ods_output = s$ods_output %||% list(),
+    ods_trace = isTRUE(s$ods_trace),
+    titles = s$titles %||% character(),
+    footnotes = s$footnotes %||% character()
+  )
+  # Session options are stored as set by the session; listing options are
+  # checked by the listing step when it renders (as before the S7 class), so
+  # the snapshot stores the session values without field validation.
+  S7::set_props(
+    sasonr.functions::sas_settings(),
+    linesize = vals$linesize,
+    pagesize = vals$pagesize,
+    center = vals$center,
+    formdlim = vals$formdlim,
+    formats = vals$formats,
+    ods_output = vals$ods_output,
+    ods_trace = vals$ods_trace,
+    titles = vals$titles,
+    footnotes = vals$footnotes,
+    .check = FALSE
+  )
+}
