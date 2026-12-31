@@ -110,7 +110,10 @@ test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equ
       .settings = sas_settings(s0)
     )
   work <- new.env()
-  expect_identical(sasonr:::sas_rt_store(work, res$out), list(stats = sas_meta(r$s1)$stats))
+  expect_identical(
+    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    list(stats = sas_meta(r$s1)$stats)
+  )
   expect_identical(get("stats", envir = work), get("stats", envir = r$s1$work))
   expect_identical(res$obs, list(read = 8L, used = 8L, excluded = 0L))
   st <- res@out$stats
@@ -385,7 +388,7 @@ test_that("the registry entry of PROC UNIVARIATE and its translation", {
   expect_identical(tr$reasons, "PROC UNIVARIATE")
   expect_match(sasonr:::step_lay_out(tr)$code, "\\.r <- sas_rt_proc\\(\\s*\"univariate\"")
   expect_false(grepl("sas_rt_store", sasonr:::step_lay_out(tr)$code, fixed = TRUE))
-  expect_identical(tr$meta$o$vars, "m")
+  expect_identical(tr$meta$o@names, "m")
 })
 
 test_that("the HTML view of the printed UNIVARIATE tables fails loud (no HTML view yet)", {

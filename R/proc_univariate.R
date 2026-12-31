@@ -466,14 +466,25 @@ univ_out_meta <- function(spec, x) {
   m <- proc_out_meta(cols)
   # the data set type OUT and label; the percentile definition is
   # named when a percentile is requested
-  m$typemem <- "OUT"
+  m@typemem <- "OUT"
   pct <- any(
     vapply(x$cols, `[[`, "", "stat") %in%
       c("median", "q1", "q3", "qrange", "p1", "p5", "p10", "p90", "p95", "p99", "pctlpt")
   )
-  m$memlabel <- paste0(
+  m@memlabel <- paste0(
     "Selected Summary Statistics",
     if (pct) paste0(" (Percentile Definition=", spec$pctldef, ")")
+  )
+  attr(m, "sasonr_meta_order") <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "informats",
+    "labels",
+    "disp",
+    "typemem",
+    "memlabel"
   )
   m
 }

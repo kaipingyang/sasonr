@@ -87,10 +87,10 @@ S7::method(proc_plan, means_ir) <- function(ir, input_layout, ...) {
   outs <- lapply(sp$outputs, function(o) {
     m <- means_out_layout(sp, o)$meta
     if (length(o$ds_opts) > 0) {
-      d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m$vars)), m$vars))
+      d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m@names)), m@names))
       m <- proc_out_options(d0, m, o$ds_opts, o$line, o$name, warned = TRUE)$meta
     }
-    descriptor_from_meta(m)
+    m
   })
   stats::setNames(outs, vapply(sp$outputs, `[[`, "", "name"))
 }

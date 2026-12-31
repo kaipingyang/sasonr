@@ -81,7 +81,7 @@ proc_step_merge <- function(eng, step, env) {
   m <- proc_merge_session(eng$session, env$.r, step)
   env$.lst <- sas_rt_lst_c(env$.lst, m$listing)
   env$.ods <- c(env$.ods, m$tables)
-  new <- lapply(m$meta, meta_descriptor)
+  new <- m$meta
   if (length(new)) {
     n0 <- length(env$.meta)
     env$.meta[n0 + seq_along(new)] <- new

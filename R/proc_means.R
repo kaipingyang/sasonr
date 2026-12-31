@@ -498,7 +498,7 @@ means_form_outputs <- function(spec) {
   # will have
   ir <- means_ir_of(spec)
   lay <- proc_plan(ir, layout_of_info(spec$info))
-  static_meta <- lapply(seq_along(outputs), function(k) descriptor_meta(lay[[k]]))
+  static_meta <- lay
   names(static_meta) <- outs
   # the WARNINGs of KEEP=/DROP=/RENAME= on the OUTPUT data sets
   warns <- vctrs::list_unchop(
@@ -506,7 +506,7 @@ means_form_outputs <- function(spec) {
       if (length(x$ds_opts) == 0) {
         return(character())
       }
-      ds_out_plan(means_out_layout(spec, x)$meta$vars, x$ds_opts, x$name, x$line)$warnings
+      ds_out_plan(means_out_layout(spec, x)$meta@names, x$ds_opts, x$name, x$line)$warnings
     }),
     ptype = character(),
     name_spec = rlang::zap()
@@ -1520,7 +1520,7 @@ means_out_data <- function(df, sp, o, lay, cells_by, out_types, all_stats, two_s
       }
     }
   }
-  nm <- lay$meta$vars
+  nm <- lay$meta@names
   if (length(rows) == 0) {
     cols <- lapply(c(lay$cols, lay$stat_cols), function(c) if (c$char) character() else numeric())
     names(cols) <- nm

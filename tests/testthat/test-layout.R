@@ -87,10 +87,10 @@ test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in or
 })
 
 test_that("descriptor_meta() and descriptor_from_meta() keep the session metadata", {
-  m <- proc_out_meta(list(
+  m <- descriptor_meta(proc_out_meta(list(
     list(name = "g", disp = "G", char = TRUE, len = 4L, label = "Group"),
     list(name = "x", disp = "x", char = FALSE, len = 8L, fmt = list(name = "f", w = 5L, d = 1L))
-  ))
+  )))
   expect_identical(descriptor_meta(descriptor_from_meta(m)), m)
 })
 

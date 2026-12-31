@@ -380,7 +380,7 @@ means_ods_output <- function(tables, sp, line) {
     tibble::new_tibble(x, nrow = n)
   })
   data <- ods_stack(parts)
-  names(data) <- meta$vars
+  names(data) <- meta@names
   list(data = data, meta = meta)
 }
 

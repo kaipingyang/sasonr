@@ -1,6 +1,6 @@
 # sasonr (development version)
 
-* Internal: require sasonr.functions 0.0.0.9009 (the descriptor data set
+* Internal: require sasonr.functions 0.0.0.9010 (the descriptor data set
   attributes and sort state).
 
 * Internal: the WORK and step metadata of a session are now `sas_descriptor`
@@ -10,6 +10,10 @@
 * Internal: library members, repeated libraries, SASHELP entries, the IDE
   views and the DATA-step procedure form read and return `sas_descriptor`
   metadata.
+
+* Internal: PROC output data sets (`proc_out_meta()`, `proc_out_options()`,
+  `sas_rt_store()` and the procedure result metadata) are built and stored as
+  `sas_descriptor` values. `descriptor_assert()` accepts a descriptor.
 
 * Breaking: the descriptor entry point `sas_descriptor(data)` now takes a
   data frame and returns its descriptor; the property-wise constructor is

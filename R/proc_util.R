@@ -369,19 +369,20 @@ proc_by_line <- function(df, r, by, info) {
 # informat, label, disp).
 proc_out_meta <- function(cols) {
   vars <- vapply(cols, `[[`, "", "name")
-  m <- list(
-    vars = vars,
-    type = stats::setNames(lapply(cols, function(c) if (c$char) "char" else "num"), vars),
-    len = stats::setNames(
-      lapply(cols, function(c) vctrs::vec_cast(c$len %||% 8L, integer())),
-      vars
+  new_descriptor(
+    names = vars,
+    disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
+    types = vapply(cols, function(c) if (isTRUE(c$char)) "char" else "num", "", USE.NAMES = FALSE),
+    lengths = vapply(
+      cols,
+      function(c) vctrs::vec_cast(c$len %||% 8L, integer()),
+      1L,
+      USE.NAMES = FALSE
     ),
-    formats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "fmt"), vars)),
-    informats = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "informat"), vars)),
-    labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), vars)),
-    disp = stats::setNames(lapply(cols, function(c) c$disp %||% c$name), vars)
+    formats = lapply(cols, `[[`, "fmt"),
+    informats = lapply(cols, `[[`, "informat"),
+    labels = lapply(cols, `[[`, "label")
   )
-  m
 }
 
 #' Store PROC output data sets in WORK; returns their metadata
@@ -394,8 +395,16 @@ sas_rt_store <- function(work, outs) {
   for (nm in names(outs)) {
     d <- outs[[nm]]$data
     m <- outs[[nm]]$meta
+    if (!descriptor_known(m)) {
+      rlang::abort(
+        paste0("PROC output data set ", toupper(nm), " has no descriptor"),
+        class = "sasonr_internal_error"
+      )
+    }
     for (v in names(d)) {
-      if (is.character(d[[v]])) d[[v]] <- sas_as_char(d[[v]], m$len[[v]])
+      if (is.character(d[[v]])) {
+        d[[v]] <- sas_as_char(d[[v]], m@lengths[[match(v, m@names)]])
+      }
     }
     assign(nm, tibble::as_tibble(d), envir = work)
     meta[[nm]] <- m
