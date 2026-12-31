@@ -335,15 +335,23 @@ test_that("ROUND of one number agrees with the general branch", {
     stats::runif(50, -1, 1)
   )
   units <- c(1, 0.1, 0.01, 0.001, 1e-10, 10, 100, 1e10, 0.5, 0.25, 1 / 3, 0.07, 3)
+  # every pair checked, the pairs that differ collected and reported once per
+  # unit (one expectation per value made this the slowest block of the file)
   for (u in units) {
-    for (x in xs) {
-      one <- tryCatch(rf(x, u, "round", "round"), error = function(e) class(e)[1])
-      gen <- tryCatch(rf(c(x, x), u, "round", "round")[1], error = function(e) class(e)[1])
-      expect_true(
-        identical(one, gen, num.eq = FALSE),
-        info = paste(format(x, digits = 17), u)
-      )
-    }
+    same <- vapply(
+      xs,
+      function(x) {
+        one <- tryCatch(rf(x, u, "round", "round"), error = function(e) class(e)[1])
+        gen <- tryCatch(rf(c(x, x), u, "round", "round")[1], error = function(e) class(e)[1])
+        identical(one, gen, num.eq = FALSE)
+      },
+      NA
+    )
+    expect_identical(
+      format(xs[!same], digits = 17),
+      character(),
+      info = paste("unit", u)
+    )
   }
   expect_identical(sas_fn_round(2.345, 0.01), 2.35)
 })
