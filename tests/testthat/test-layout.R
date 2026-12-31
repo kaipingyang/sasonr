@@ -27,7 +27,7 @@ proc summary data=a nway;
 run;
 '
 
-layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp")
+layout_fields <- c("names", "types", "lengths", "formats", "informats", "labels", "disp")
 
 test_that("sas_descriptor validates its variables", {
   ok <- new_descriptor(
@@ -100,20 +100,23 @@ test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
   tr <- sas_translate(layout_means_code)
   planned <- list()
   for (st in tr$steps) {
-    planned[names(st$meta)] <- lapply(st$meta, meta_list)
+    planned[names(st$meta)] <- st$meta
   }
   for (n in c("m1", "m2", "m3", "m4")) {
-    expect_identical(planned[[n]][layout_fields], r$meta[[n]][layout_fields])
+    expect_identical(S7::props(planned[[n]])[layout_fields], S7::props(r$meta[[n]])[layout_fields])
   }
   expect_identical(
-    r$meta$m1$vars,
+    r$meta$m1@names,
     c("g", "h", "_type_", "_freq_", "x_mean", "y_mean", "sx", "ny")
   )
-  expect_identical(r$meta$m1$labels, list(y_mean = "Why", ny = "Why"))
-  expect_identical(r$meta$m2$vars, c("g", "h", "nn", "mx", "y"))
-  expect_identical(r$meta$m4$vars, c("g", "h", "y", "_type_", "_freq_", "sd"))
-  expect_identical(r$meta$m4$labels[["sd"]], "x_StdDev")
-  expect_null(r$meta$m4$formats[["sd"]])
+  expect_identical(
+    Filter(Negate(is.null), stats::setNames(r$meta$m1@labels, r$meta$m1@names)),
+    list(y_mean = "Why", ny = "Why")
+  )
+  expect_identical(r$meta$m2@names, c("g", "h", "nn", "mx", "y"))
+  expect_identical(r$meta$m4@names, c("g", "h", "y", "_type_", "_freq_", "sd"))
+  expect_identical(descriptor_value(r$meta$m4, "labels", "sd"), "x_StdDev")
+  expect_null(descriptor_value(r$meta$m4, "formats", "sd"))
 })
 
 test_that("the R call and the SAS step build the same MEANS IR", {

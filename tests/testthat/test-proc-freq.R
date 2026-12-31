@@ -42,7 +42,7 @@ proc freq data=d; tables g / out=o; run;"
   )
   expect_equal(res$work$o$COUNT, c(1, 2, 1))
   expect_equal(res$work$o$PERCENT, c(NA, 200 / 3, 100 / 3))
-  expect_equal(res$meta$o$labels$count, "Frequency Count")
+  expect_equal(descriptor_value(res$meta$o, "labels", "count"), "Frequency Count")
 })
 
 test_that("crosstabulation listing and OUTPCT", {

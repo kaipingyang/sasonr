@@ -78,14 +78,14 @@ test_that("a written member reads back with its values and attributes", {
   expect_identical(nrow(r2$work$back0), 0L)
   expect_identical(names(r2$work$back0), names(orig))
   mo <- r$meta$orig
-  fmt_text <- function(l) lapply(l, function(f) toupper(f$text))
+  fmt_text <- function(l) lapply(l, function(f) if (is.null(f)) "" else toupper(f$text))
   for (mb in list(r2$meta$back, r2$meta$back0)) {
-    expect_identical(mb$vars, mo$vars)
-    expect_identical(mb$type, mo$type)
-    expect_identical(mb$len, mo$len)
-    expect_identical(mb$labels, mo$labels)
-    expect_identical(fmt_text(mb$formats), fmt_text(mo$formats))
-    expect_identical(fmt_text(mb$informats), fmt_text(mo$informats))
+    expect_identical(mb@names, mo@names)
+    expect_identical(mb@types, mo@types)
+    expect_identical(mb@lengths, mo@lengths)
+    expect_identical(mb@labels, mo@labels)
+    expect_identical(fmt_text(mb@formats), fmt_text(mo@formats))
+    expect_identical(fmt_text(mb@informats), fmt_text(mo@informats))
   }
 
   # haven reads the same file

@@ -54,27 +54,30 @@ sas_export_work <- function(res, dir, values = TRUE) {
         class = "sasonr_internal_error"
       )
     }
-    # (the result metadata still has the old shape at this boundary; a
-    # variable without a length is an internal error, as before)
-    if (is.list(m0) && length(m0$vars)) {
-      bad_len <- Filter(
-        function(v) is.null(m0$len[[v]]) || is.na(m0$len[[v]]),
-        m0$vars
+    if (!descriptor_known(m0)) {
+      rlang::abort(
+        paste0(
+          "sas_export_work(): WORK.",
+          toupper(nm),
+          " has no descriptor"
+        ),
+        class = "sasonr_internal_error"
       )
-      if (length(bad_len)) {
-        rlang::abort(
-          paste0(
-            "sas_export_work(): variable ",
-            bad_len[[1]],
-            " of WORK.",
-            toupper(nm),
-            " has no length"
-          ),
-          class = "sasonr_internal_error"
-        )
-      }
     }
-    m <- meta_descriptor(m0)
+    if (anyNA(m0@lengths)) {
+      bad <- m0@names[is.na(m0@lengths)]
+      rlang::abort(
+        paste0(
+          "sas_export_work(): variable ",
+          bad[1] %||% "",
+          " of WORK.",
+          toupper(nm),
+          " has no length"
+        ),
+        class = "sasonr_internal_error"
+      )
+    }
+    m <- m0
     # the columns are named in display case; the metadata is keyed by variable
     vars <- m@names[match(tolower(names(d)), m@names)]
     if (anyNA(vars)) {

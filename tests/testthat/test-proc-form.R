@@ -83,7 +83,7 @@ test_that("the step's products equal the procedure's result merged into the sess
   # WORK and its metadata: the OUTPUT data sets stored as the merge stores them
   work <- new.env()
   expect_identical(
-    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    sasonr:::sas_rt_store(work, res$out),
     list(stats = sas_meta(s1)$stats)
   )
   expect_identical(get("stats", envir = work), get("stats", envir = s1$work))
@@ -127,7 +127,7 @@ test_that("a PROC SUMMARY step: the same products as the program, the procedure'
     )
   work <- new.env()
   expect_identical(
-    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    sasonr:::sas_rt_store(work, res$out),
     list(s2 = sas_meta(s1)$s2)
   )
   expect_identical(get("s2", envir = work), get("s2", envir = s1$work))
@@ -307,7 +307,7 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
   m <- sasonr:::proc_merge_session(s0, res, step)
   expect_identical(get("stats", envir = s0$work), get("stats", envir = s1$work))
   expect_identical(sas_meta(s0)$stats, sas_meta(s1)$stats)
-  expect_identical(lapply(m$meta, meta_list), list(stats = sas_meta(s1)$stats))
+  expect_identical(m$meta, list(stats = s1$meta$stats))
   expect_identical(m$tables, res$tables)
   # the listing of the step: the procedure's listing with its marks (the
   # TITLE line heads its pages)
@@ -537,7 +537,7 @@ test_that("a sorted data set as a further data set argument leaves its sort info
     "data a; x = 2; output; x = 1; output; run;\nproc sort data=a out=srt; by x; run;",
     session = s
   ))
-  expect_false(is.null(sas_meta(s)$srt$sortedby))
+  expect_false(is.null(sas_meta(s)$srt@sortedby))
   member <- sasonr:::proc_form_member(s, "srt", sas_meta(s)$srt, 1L)
   expect_null(attr(member, "sasonr.sortedby", exact = TRUE))
   expect_identical(as.vector(member$x), c(1, 2))
@@ -547,7 +547,7 @@ test_that("a sorted data set as a further data set argument leaves its sort info
   # a data frame given to a procedure form with the sort information of a
   # sorted data set still fails loud: it cannot be checked
   sorted <- member
-  attr(sorted, "sasonr.sortedby") <- sas_meta(s)$srt$sortedby
+  attr(sorted, "sasonr.sortedby") <- sas_meta(s)$srt@sortedby
   expect_error(sorted |> sas_proc_means(var = x), class = "sasonr_unsupported")
 })
 

@@ -40,7 +40,7 @@ mode.}
 }
 \value{
 \code{sas_work()}: named list of tibbles. \code{sas_meta()}: named list of
-variable metadata. \code{sas_macro_vars()}: named list of character values.
+\code{sas_descriptor} objects. \code{sas_macro_vars()}: named list of character values.
 \code{sas_work_add()}, \code{sas_session_close()}:
 the session, invisibly.
 }

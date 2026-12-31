@@ -525,7 +525,7 @@ contents_step_spec <- function(step, meta, last) {
   if (length(ref$options) > 0) {
     abort_unsupported("data set options on PROC CONTENTS DATA=", step$line)
   }
-  m <- meta_descriptor(meta[[ref$name]])
+  m <- meta[[ref$name]]
   if (is.null(m)) {
     abort_runtime(ds_missing_text(ref$name), step$line)
   }

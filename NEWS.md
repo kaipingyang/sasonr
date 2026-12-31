@@ -8,12 +8,16 @@
   `sas_ods_by`; readers use `ods_table_get()`, `ods_table_data()` and
   `ods_table_is()`. Requires sasonr.ods 0.0.0.9001.
 
+* Breaking: `sas_meta()` and the `meta` field of a `sas_run()` result return
+  named `sas_descriptor` objects (the same values held in the session's
+  `meta`) instead of the old metadata lists. The internal `meta_list()`
+  bridge and the descriptor order bridge attributes are removed.
+
 * Internal: the SQL statement internals (`sql_stmt.R`, `sql_transpile.R`,
   `sql_exec.R`, `sql_dictionary.R`, `sql_layout.R` and `proc_sql_form.R`)
   build and read `sas_descriptor` metadata: created and altered tables, the
   member lookups (`sql_tables_from_store()`), the dictionary data and the
-  translation. `result$meta` and `sas_meta()` still return the meta-list
-  shape at the API boundary.
+  translation.
 
 * Breaking: `sas_analyze()` takes `sas_descriptor` values as the named input
   metadata (the class held by a session's `meta`), not the old meta lists.
@@ -22,8 +26,7 @@
   attributes and sort state).
 
 * Internal: the WORK and step metadata of a session are now `sas_descriptor`
-  values. `sas_meta()` and the `meta` field of a result still return the
-  meta-list shape until the remaining conversions.
+  values.
 
 * Internal: library members, repeated libraries, SASHELP entries, the IDE
   views and the DATA-step procedure form read and return `sas_descriptor`

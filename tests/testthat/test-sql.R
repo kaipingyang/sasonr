@@ -354,10 +354,10 @@ test_that("CREATE TABLE keeps column attributes; unnamed expressions get _TEMA n
   ))
   m <- r$meta$t
   expect_equal(names(r$work$t), c("id", "x", "g", "_TEMA001", "ug"))
-  expect_equal(m$labels$id, "Ident")
-  expect_equal(m$formats$x$text, "8.2")
-  expect_equal(m$len$g, 3L)
-  expect_equal(m$len$ug, 8L)
+  expect_equal(descriptor_value(m, "labels", "id"), "Ident")
+  expect_equal(descriptor_value(m, "formats", "x")$text, "8.2")
+  expect_equal(descriptor_value(m, "lengths", "g"), 3L)
+  expect_equal(descriptor_value(m, "lengths", "ug"), 8L)
 })
 
 test_that("INSERT, UPDATE, DELETE, ALTER, DROP and their NOTEs", {
@@ -431,7 +431,7 @@ test_that("PROC SQL sets the lengths of computed character columns", {
   r0 <- sas_run(
     "data one; x = 1; run; proc sql; create table w as select cats('x', 12.5) as c from one; quit;"
   )
-  expect_equal(r0$meta$w$len$c, 5)
+  expect_equal(descriptor_value(r0$meta$w, "lengths", "c"), 5)
   # COMPRESS / SCAN / SUBSTR of constants in PROC SQL (values as hex)
   res <- sas_run(
     "data one; x = 1; run; proc sql;
@@ -439,7 +439,14 @@ test_that("PROC SQL sets the lengths of computed character columns", {
       scan('a b c', 2) as s, substr('abcdef', 2, 3) as t from one; quit;"
   )
   m <- res$meta$w
-  expect_identical(c(m$len$p, m$len$s, m$len$t), c(3L, 1L, 3L))
+  expect_identical(
+    c(
+      descriptor_value(m, "lengths", "p"),
+      descriptor_value(m, "lengths", "s"),
+      descriptor_value(m, "lengths", "t")
+    ),
+    c(3L, 1L, 3L)
+  )
   hx <- function(v) toupper(paste(as.character(charToRaw(v)), collapse = ""))
   expect_identical(
     c(hx(res$work$w$p), hx(res$work$w$s), hx(res$work$w$t)),

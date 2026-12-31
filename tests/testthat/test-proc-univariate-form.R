@@ -111,7 +111,7 @@ test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equ
     )
   work <- new.env()
   expect_identical(
-    lapply(sasonr:::sas_rt_store(work, res$out), meta_list),
+    sasonr:::sas_rt_store(work, res$out),
     list(stats = sas_meta(r$s1)$stats)
   )
   expect_identical(get("stats", envir = work), get("stats", envir = r$s1$work))

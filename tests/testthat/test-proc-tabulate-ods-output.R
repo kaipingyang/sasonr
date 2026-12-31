@@ -31,7 +31,7 @@ to_run <- function(code) {
 }
 
 to_attrs <- function(m) {
-  list(names = unname(unlist(m$disp)), type = unname(unlist(m$type)), len = unname(unlist(m$len)))
+  list(names = m@disp, type = m@types, len = m@lengths)
 }
 
 test_that("one CLASS variable and SUM: class, _TYPE_, _PAGE_, _TABLE_, then <var>_Sum", {
@@ -48,10 +48,10 @@ test_that("one CLASS variable and SUM: class, _TYPE_, _PAGE_, _TABLE_, then <var
     )
   )
   expect_identical(
-    unname(unlist(r$meta$ta$labels)),
+    unname(unlist(r$meta$ta@labels)),
     c("Group", "Type of Observation", "Page for Observation", "Table for Observation")
   )
-  expect_length(r$meta$ta$formats, 0L)
+  expect_true(all(vapply(r$meta$ta@formats, is.null, NA)))
   expect_identical(d$grp, c("a", "b", "c"))
   expect_identical(d$`_TYPE_`, c("1", "1", "1"))
   expect_identical(d$`_PAGE_`, c(1, 1, 1))
@@ -76,8 +76,8 @@ test_that("CLASS crossed with ALL: one observation per class-level combination, 
     to_attrs(m)$names,
     c("grp", "trt", "_TYPE_", "_PAGE_", "_TABLE_", "v_N", "v_Mean")
   )
-  expect_identical(m$len$`_type_`, 2L)
-  expect_identical(m$formats$trt$text, "trtf4.")
+  expect_identical(descriptor_value(m, "lengths", "_type_"), 2L)
+  expect_identical(descriptor_value(m, "formats", "trt")$text, "trtf4.")
   expect_identical(d$`_TYPE_`, c(rep("11", 6), rep("10", 3), "01", "01", "00"))
   expect_identical(trimws(d$grp), c("a", "a", "b", "b", "c", "c", "a", "b", "c", "", "", ""))
   expect_identical(d$trt, c(1, 2, 1, 2, 1, 2, NA, NA, NA, 1, 2, NA))

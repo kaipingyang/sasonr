@@ -1777,15 +1777,6 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     informats = inf_l,
     labels = lab_l
   )
-  attr(out_m, "sasonr_meta_order") <- c(
-    "vars",
-    "type",
-    "len",
-    "formats",
-    "disp",
-    "labels",
-    "informats"
-  )
   attributes(d) <- d_attrs
   list(data = tibble::as_tibble(d), meta = out_m)
 }

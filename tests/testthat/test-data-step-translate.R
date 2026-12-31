@@ -175,12 +175,12 @@ test_that("a self-named SET step keeps formats through the declared form", {
     sep = "\n"
   )
   r <- sas_run(prog)
-  expect_identical(toupper(r$meta$a$formats$y$text), "DATETIME20.")
+  expect_identical(toupper(descriptor_value(r$meta$a, "formats", "y")$text), "DATETIME20.")
   txt <- tr_script_text(r)
   s <- tr_run_script(txt)
   expect_identical(sas_work(s), r$work)
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
-  expect_identical(toupper(sas_meta(s)$a$formats$y$text), "DATETIME20.")
+  expect_identical(toupper(descriptor_value(sas_meta(s)$a, "formats", "y")$text), "DATETIME20.")
 })
 
 test_that("sas_run() runs the declared-input form through the shell", {

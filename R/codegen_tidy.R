@@ -4859,7 +4859,7 @@ partial_step_meta <- function(step, meta) {
     l <- if (inherits(m, "sas_meta_partial")) {
       layout_partial(segments = m$segments, reason = m$reason)
     } else if (descriptor_known(m)) {
-      attr(m, "sasonr_meta_extra", exact = TRUE)$partial_layout
+      attr(m, "partial_layout", exact = TRUE)
     } else {
       m$partial_layout
     }
