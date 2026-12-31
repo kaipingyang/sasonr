@@ -718,7 +718,6 @@ sas_sql_execute <- function(
   })
   old_sink <- as.list(.fn_sink)
   old_diag <- .fn_state$diag
-  fn_sink_use()
   .fn_state$diag <- eng$diag
   on.exit(
     {

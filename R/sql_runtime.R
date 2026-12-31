@@ -232,7 +232,7 @@ sql_duck_set_memory <- function(con) {
 }
 
 sql_duck <- function(eng) {
-  sql <- eng$s$sql
+  sql <- (eng$s %||% eng$session)$sql
   if (is.null(sql$con)) {
     # (the connection a closed session left, sql_duck_close(), or a new one)
     drv <- sql_duck_driver()
@@ -289,7 +289,7 @@ sql_duck_get <- function(eng, sql, params = list(), entry = NULL) {
       return(res)
     }
   }
-  if (length(eng$s$sql$reg_wait)) {
+  if (length((eng$s %||% eng$session)$sql$reg_wait)) {
     sql_duck_reg_wait(eng)
   }
   api <- sql_duck_api()
@@ -298,7 +298,7 @@ sql_duck_get <- function(eng, sql, params = list(), entry = NULL) {
       if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
     )
   }
-  s <- eng$s$sql
+  s <- (eng$s %||% eng$session)$sql
   cache <- s$stmts
   if (is.null(cache)) {
     cache <- new.env(parent = emptyenv())
@@ -378,7 +378,7 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
     lit <- lit[idx]
   }
   text <- trimws(paste0(c(rbind(parts, c(lit, ""))), collapse = ""), "right")
-  s <- eng$s$sql
+  s <- (eng$s %||% eng$session)$sql
   if (is.null(s$rel_opts)) {
     o <- con@convert_opts
     o$experimental <- FALSE
