@@ -189,8 +189,7 @@ sql_tree_scan <- function(x) {
 # Table lookup for SQL execution and DICTIONARY: the WORK members, the
 # permanent-library members loaded into WORK under their LIB.MEMBER keys and
 # the SQL views, with their descriptors.
-sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
-  s <- eng$s
+sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TRUE) {
   data_nms <- sort(ls(s$work, sorted = FALSE), method = "shell")
   view_nms <- if (include_views) names(s$views) else character()
   nms <- unique(c(data_nms, view_nms))
@@ -219,6 +218,9 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
   for (i in seq_len(n)) {
     nm <- nms[i]
     if (nm %in% view_nms) {
+      if (is.null(eng)) {
+        rlang::abort("internal error: a view layout needs the SQL engine.", .internal = TRUE)
+      }
       res <- sql_to_duck(eng, s$views[[nm]], NA_integer_)
       tb <- sql_rel_to_table(eng, res, NA_integer_)
       m <- tb$meta
@@ -287,6 +289,9 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
     nm <- tolower(sub("^work[.]", "", name, ignore.case = TRUE))
     v <- s$views[[nm]]
     if (!is.null(v)) {
+      if (is.null(eng)) {
+        rlang::abort("internal error: a view layout needs the SQL engine.", .internal = TRUE)
+      }
       res <- sql_to_duck(eng, v, NA_integer_)
       return(sql_rel_to_table(eng, res, NA_integer_)$data)
     }
@@ -303,7 +308,7 @@ sql_tables_from_store <- function(eng, include_views = TRUE, load = TRUE) {
 # Execute one SQL statement.
 engine_sql <- function(eng, st) {
   sql_mono_gate(eng, st)
-  eng$tables_lookup <- function() sql_tables_from_store(eng)
+  eng$tables_lookup <- function() sql_tables_from_store(eng$s, eng = eng)
   switch(
     st$kind,
     select = sql_stmt_select(eng, st),
@@ -336,11 +341,13 @@ engine_sql <- function(eng, st) {
     update = sql_stmt_update(eng, st),
     delete = sql_stmt_delete(eng, st),
     drop = {
-      for (t in st$tables) {
+      removed_t <- character(length(st$tables))
+      for (k in seq_along(st$tables)) {
+        t <- st$tables[[k]]
         if (st$what == "view") {
           eng$s$views[[t]] <- NULL
           eng$views[[t]] <- NULL
-          eng$removed <- union(eng$removed, t)
+          removed_t[k] <- t
           sql_event_msg(eng, "sql.view_dropped", name = toupper(t))
           next
         }
@@ -352,14 +359,18 @@ engine_sql <- function(eng, st) {
         sql_duck_forget(eng$s, t)
         eng$s$meta[[t]] <- NULL
         eng$changed[[t]] <- NULL
-        eng$removed <- union(eng$removed, t)
+        removed_t[k] <- t
         sql_event_msg(eng, "sql.table_dropped", name = toupper(t))
       }
+      eng$removed <- union(eng$removed, removed_t[nzchar(removed_t)])
     },
     alter = sql_stmt_alter(eng, st),
     reset = {
       o <- eng$sql_opts %||% list()
       for (nm in names(st$options)) {
+        if (!nm %in% sql_option_names()) {
+          next
+        }
         pair <- c(
           print = "noprint",
           noprint = "print",
