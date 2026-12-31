@@ -129,7 +129,7 @@ sas_fmt_factor <- function(
   }
   x <- format_bridge_values(x)
   format_bridge_settings(.settings)
-  with_fmt_catalog(.settings$formats, {
+  with_fmt_catalog(.settings@formats, {
     info <- list(fmt = format_bridge_fmt(fmt, x))
     format_factor_in(x, info, order, proc, missing)
   })
@@ -257,7 +257,7 @@ sas_fmt_labelled <- function(x, fmt, .settings = sas_settings()) {
   rlang::check_installed("haven", "to make value labels")
   x <- format_bridge_values(x)
   format_bridge_settings(.settings)
-  with_fmt_catalog(.settings$formats, {
+  with_fmt_catalog(.settings@formats, {
     f <- format_bridge_fmt(fmt, x)
     uf <- user_fmt(f$name, f$char || is.character(x))
     if (is.null(uf)) {
@@ -351,7 +351,7 @@ format_bridge_values <- function(x) {
 }
 
 format_bridge_settings <- function(settings) {
-  if (!inherits(settings, "sasonr_settings")) {
+  if (!S7::S7_inherits(settings, sas_settings)) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   invisible(settings)

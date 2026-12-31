@@ -76,7 +76,7 @@ test_that("the step's products equal the program's and the procedure's result me
       tables = sas_freq_tables("arm*sev / chisq out=counts"),
       weight = wt,
       where = sas_expr("subj ne 'S07'"),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   expect_identical(res$obs, list(read = 7L, used = 6L, excluded = 1L))
   work <- new.env()

@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* Breaking: `sas_settings()` now returns the `sas_settings` S7 value class of
+  `sasonr.functions` (>= 0.0.0.9011) instead of a `sasonr_settings` S3 list.
+  Read its fields with `@` (for example `st@linesize`) and test its class with
+  `S7::S7_inherits(st, sas_settings)`; `$` on the settings value is no longer
+  supported. `sas_settings(s)` session snapshots and the validation messages
+  and `sas_settings(s)` session form are replaced by `session_settings(s)`.
+  Validation runs in the S7 validator with the same message texts. Requires `sasonr.ods` >= 0.0.0.9003
+  (listing helpers read settings fields with `@`).
+
 * Breaking: procedure `res@ods`, the `sas_run()` result `$ods` and the new
   session field `s$ods` hold a `sas_ods` value from `sasonr.ods` (stored
   `@tables` of `sas_ods_table` and computed read-only `@output`, `@names`

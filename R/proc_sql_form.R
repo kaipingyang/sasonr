@@ -401,7 +401,7 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   call <- match.call()
   sql_form_check_text(sql)
   opts <- sql_options_list(options)
-  if (!inherits(.settings, "sasonr_settings")) {
+  if (!S7::S7_inherits(.settings, sas_settings)) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   inputs <- sql_form_work(sql_form_tables(tables))
@@ -419,7 +419,7 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
     list(
       notes = TRUE,
       step_notes = isTRUE(getOption("sasonr.step_notes", TRUE)),
-      linesize = .settings$linesize,
+      linesize = .settings@linesize,
       catch_errors = FALSE
     )
   )

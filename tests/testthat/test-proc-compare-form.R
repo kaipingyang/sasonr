@@ -100,7 +100,7 @@ test_that("the step's products equal the program's and the procedure's result me
         outcomp = TRUE,
         outdif = TRUE
       ),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   expect_identical(res$macro$sysinfo$value, "4096")
   expect_identical(res$obs, list(read = 4L, used = 4L, excluded = 0L))

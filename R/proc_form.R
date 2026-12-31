@@ -527,18 +527,18 @@ proc_form_run <- function(
   trusted = FALSE,
   obs = NULL
 ) {
-  if (!inherits(settings, "sasonr_settings")) {
+  if (!S7::S7_inherits(settings, sas_settings)) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   form <- proc_form_entry(name)
   tmp <- proc_form_import(inputs, trusted)
   # the line size the checks of the step read (rt_linesize(): TABULATE's
   # WARNINGs) is that of the settings
-  tmp$options$linesize <- settings$linesize
+  tmp$options$linesize <- settings@linesize
   on.exit(tmp$close(), add = TRUE)
   old <- sas_rt_active(tmp)
   on.exit(sas_rt_active(old), add = TRUE)
-  b <- with_fmt_catalog(settings$formats, form$step_spec(step, tmp$meta, NULL))
+  b <- with_fmt_catalog(settings@formats, form$step_spec(step, tmp$meta, NULL))
   env <- new.env(parent = asNamespace("sasonr"))
   env$work <- tmp$work
   d <- eval(parse(text = proc_source_code(b$inp), keep.source = FALSE), envir = env)
@@ -1306,3 +1306,38 @@ knit_print.sasonr_proc_result <- function(x, ...) {
   }
   knitr::asis_output(paste(frame, collapse = "\n"))
 }
+
+
+# The settings value object is an S7 class in sasonr.functions (spec 29 A7);
+# core re-exports its constructor and reads the default helpers through
+# `@import sasonr.functions`.
+
+#' Settings of a procedure
+#'
+#' `sas_settings()` builds the settings value object (an S7 class of
+#' `sasonr.functions`) that a procedure form reads through its `.settings`
+#' argument: LINESIZE, PAGESIZE, CENTER, the user format catalog, the pending
+#' ODS OUTPUT requests, ODS TRACE and the TITLE lines. Read its fields with
+#' `@` (`s@linesize`). A settings value never changes once made: the format
+#' catalog it holds is a copy. To take the settings snapshot of a session, use
+#' [session_settings()].
+#'
+#' @param linesize LINESIZE: one whole number from 64 to 256 (default 132).
+#' @param pagesize PAGESIZE: `Inf` (default) or one whole number of at least 15.
+#' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`).
+#' @param formdlim FORMDLIM: `""` (default) or one character.
+#' @param formats The user format catalog: a catalog from [sas_proc_format()]
+#'   or a named list of format definitions keyed `"value:name"`,
+#'   `"value:$name"` or `"invalue:name"`.
+#' @param ods_output The pending ODS OUTPUT requests (a list).
+#' @param ods_trace ODS TRACE ON (`TRUE`) or OFF (`FALSE`, the default).
+#' @param titles The TITLE lines (a character vector).
+#' @param footnotes The FOOTNOTE lines (a character vector).
+#' @return A `sas_settings` S7 value of `sasonr.functions`.
+#' @examples
+#' s <- sas_settings(linesize = 100)
+#' s@linesize
+#' @name sas_settings
+#' @importFrom sasonr.functions sas_settings
+#' @export sas_settings
+NULL

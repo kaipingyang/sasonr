@@ -80,7 +80,7 @@ test_that("the step's products equal the program's and the procedure's result me
       var = v,
       where = sas_expr("trt = 1"),
       table = sas_tabulate_table("grp all, v*(n mean)"),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   expect_s3_class(res, "sasonr_proc_result")
   expect_identical(res$obs, list(read = 9L, used = 5L, excluded = 4L))

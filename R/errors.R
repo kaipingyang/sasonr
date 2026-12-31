@@ -31,18 +31,6 @@
 # Any other failing statement or PROC fails loud (sasonr_unsupported): what
 # WORK holds then is not supported.
 
-err_message_lines <- function(e) {
-  msg <- conditionMessage(e)
-  msg <- sub("^(Syntax error|Runtime error): ", "", msg)
-  msg <- sub(" \\(SAS line [0-9]+\\)$", "", msg)
-  code <- regmatches(msg, regexpr("\\(ERROR [0-9]+-[0-9]+\\)$", msg))
-  if (length(code) == 1L) {
-    msg <- trimws(sub("\\(ERROR [0-9]+-[0-9]+\\)$", "", msg))
-    return(paste0("ERROR ", gsub("[^0-9-]", "", code), ": ", msg))
-  }
-  paste0("ERROR: ", msg)
-}
-
 # Statement-level recovery parse of the one step in `text` that has a syntax
 # error: the statements that parse are kept as AST, a failing statement becomes
 # list(stmt = "failed", kind, vars) with the variables the parser had read when

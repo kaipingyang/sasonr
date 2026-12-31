@@ -27,7 +27,7 @@ keyed \code{"value:name"}, \code{"value:$name"} (character formats; PICTURE
 formats are numeric VALUE formats) and \code{"invalue:name"}. Printing it
 lists the formats with their type and number of ranges. Catalogs combine
 with \code{c()}, a later definition of a format replacing an earlier one;
-the formats of a session join with \code{c(sas_proc_format(), sas_settings(s)$formats, catalog)} (a catalog first).
+the formats of a session join with \code{c(sas_proc_format(), session_settings(s)@formats, catalog)} (a catalog first).
 }
 \description{
 The procedure form of PROC FORMAT: user formats and informats defined

@@ -77,7 +77,7 @@ test_that("the step's products equal the procedure's result merged into the sess
       var = aval,
       where = sas_expr("week > 0"),
       output = sas_means_output(out = "stats", mean = m_aval, n = n_aval),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   expect_identical(res$obs, list(read = 6L, used = 4L, excluded = 2L))
   # WORK and its metadata: the OUTPUT data sets stored as the merge stores them
@@ -301,7 +301,7 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
       class = arm,
       var = aval,
       output = sas_means_output(out = "stats", mean = m_aval),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   step <- sas_parse(text)$steps[[1]]
   m <- sasonr:::proc_merge_session(s0, res, step)

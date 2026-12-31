@@ -127,7 +127,7 @@ test_that("a sorted data set: the step shows its sort information, as the progra
 test_that("the procedure on a data frame: column attributes become the variable attributes", {
   s <- ct_session()
   snap <- ct_snapshot(s, "adsl")
-  res <- snap |> sas_proc_contents(out = "meta", .settings = sas_settings(s))
+  res <- snap |> sas_proc_contents(out = "meta", .settings = session_settings(s))
   expect_s3_class(res, "sasonr_proc_result")
   # the member is named after the variable: the snapshot is WORK.SNAP
   r <- sas_run("proc contents data=adsl out=meta; run;", session = s)

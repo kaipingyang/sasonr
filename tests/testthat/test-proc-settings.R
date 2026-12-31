@@ -28,7 +28,7 @@ test_that("the user formats of a procedure come from its settings", {
   df <- tibble::tibble(g = c(1, 2, 1))
   s <- sas_session(work = list(d = df))
   sas_run("proc format; value g 1 = 'One' 2 = 'Two'; run;", session = s)
-  st <- sas_settings(s)
+  st <- session_settings(s)
   step <- sas_parse("proc freq data=d; tables g; format g g.; run;")$steps[[1]]
   old <- sasonr:::sas_rt_active(s)
   b <- sasonr:::freq_step_spec(step, s$meta, s$last)

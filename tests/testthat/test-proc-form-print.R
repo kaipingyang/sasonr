@@ -121,7 +121,7 @@ test_that("the procedure on a data frame: the listing, the table, titles from th
   s <- pr_session()
   snap <- pr_snapshot(s, "vitals")
   res <- snap |>
-    sas_proc_print(var = c(subj, sbp), .settings = sas_settings(s))
+    sas_proc_print(var = c(subj, sbp), .settings = session_settings(s))
   expect_s3_class(res, "sasonr_proc_result")
   r <- sas_run("proc print data=vitals; var subj sbp; run;", session = s)
   expect_identical(as.character(sas_ods_listing(res)), r$listing)

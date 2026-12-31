@@ -77,7 +77,7 @@ test_that("BY, ID and VAR: the step's products equal the program's, and the proc
       by = c(subj, visit),
       id = param,
       var = aval,
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   work <- new.env()
   expect_identical(

@@ -72,7 +72,7 @@ test_that("the step's products equal the program's: printed output, several vari
   s0 <- uf_session()
   invisible(sas_run("title 'Vital signs';", session = s0))
   res <- uf_snapshot(s0, "vit") |>
-    sas_proc_univariate(var = c(sbp, dbp), .settings = sas_settings(s0))
+    sas_proc_univariate(var = c(sbp, dbp), .settings = session_settings(s0))
   expect_length(res$tables, 2L)
   lst <- sas_ods_listing(res)
   heads <- which(lst == "Vital signs")
@@ -107,7 +107,7 @@ test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equ
         n = nsbp,
         median = medsbp
       ),
-      .settings = sas_settings(s0)
+      .settings = session_settings(s0)
     )
   work <- new.env()
   expect_identical(
