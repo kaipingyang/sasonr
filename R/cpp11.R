@@ -28,6 +28,10 @@ sas7bdat_read_cpp <- function(path, ncol, sel, miss) {
   .Call(`_sasonr_sas7bdat_read_cpp`, path, ncol, sel, miss)
 }
 
+sas7bdat_write_cpp <- function(cols, names, widths, formats, informats, labels, path, created, utf8_session) {
+  invisible(.Call(`_sasonr_sas7bdat_write_cpp`, cols, names, widths, formats, informats, labels, path, created, utf8_session))
+}
+
 list_field_values_cpp <- function(x, field) {
   .Call(`_sasonr_list_field_values_cpp`, x, field)
 }

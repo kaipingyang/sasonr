@@ -163,10 +163,34 @@ lib_haven_missing <- function(x, code) {
   x[!is.na(code) & code == 1L] <- NA_real_
   sp <- which(!is.na(code) & code != 1L)
   if (length(sp)) {
-    x[sp] <- haven::tagged_na(c("_", ".", LETTERS)[code[sp] + 1L])
+    x[sp] <- lib_tagged_na()[code[sp] + 1L]
   }
   x
 }
+
+# haven's tagged NA of ._, . and .A-.Z (codes 0-27; haven::tagged_na()
+# without haven): R's NA with the lower-case tag in byte 4 of the
+# little-endian form (byte 3 big-endian). Built once.
+lib_tagged_na <- local({
+  tab <- NULL
+  function() {
+    if (is.null(tab)) {
+      tags <- c("_", ".", letters)
+      at <- if (.Platform$endian == "little") 5L else 4L
+      tab <<- vapply(
+        tags,
+        function(t) {
+          b <- writeBin(NA_real_, raw(), endian = .Platform$endian)
+          b[at] <- charToRaw(t)
+          readBin(b, "double", endian = .Platform$endian)
+        },
+        0,
+        USE.NAMES = FALSE
+      )
+    }
+    tab
+  }
+})
 
 # The XPORT checks of the output data sets of a finished DATA step before its
 # log: the truncation NOTEs go before the step's data set NOTEs. The members
