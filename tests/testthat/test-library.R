@@ -504,7 +504,7 @@ test_that("a DATA step with KEEP= reads only the variables it keeps", {
   expect_identical(r$status, "ok")
   st <- s2$lib_files[["out.w"]]
   expect_identical(st$cols, c("c", "dt"))
-  expect_identical(st$meta$vars, c("c", "x", "dt", "y"))
+  expect_identical(st$meta@names, c("c", "x", "dt", "y"))
   expect_identical(names(r$work$a), c("c", "d"))
   expect_identical(r$work$a$c, c("ab", "", "ab", ""))
   expect_identical(r$work$a$d, c(22354, NA, NA, NA))

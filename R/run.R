@@ -19,7 +19,7 @@ session_add_work <- function(session, work, attrs = "error") {
     old <- if (!is.null(old_df)) session$meta[[nm]]
     df <- work_replace(df, old, old_df, attrs, nm)
     m <- meta_from_columns(df)
-    if (!is.null(m$sortedby)) {
+    if (!is.null(m@sortedby)) {
       abort_unsupported(paste0(
         "the sasonr.sortedby attribute of `",
         nm,
@@ -274,12 +274,13 @@ work_replace <- function(df, old, old_df, mode, member) {
   lost <- character()
   for (j in seq_along(df)) {
     v <- low[j]
-    if (!v %in% old$vars || !col_attrs_none(df[[j]])) {
+    k <- match(v, old@names)
+    if (is.na(k) || !col_attrs_none(df[[j]])) {
       next
     }
-    olen <- old$len[[v]]
+    olen <- old@lengths[[k]]
     if (identical(mode, "keep")) {
-      if (!identical(old$type[[v]], col_storage_type(df[[j]]))) {
+      if (!identical(old@types[[k]], col_storage_type(df[[j]]))) {
         sasonr_abort(
           paste0(
             "column ",
@@ -298,24 +299,24 @@ work_replace <- function(df, old, old_df, mode, member) {
       df[[j]] <- col_attrs_set(
         df[[j]],
         list(
-          label = old$labels[[v]],
-          format = old$formats[[v]],
-          informat = old$informats[[v]],
+          label = old@labels[[k]],
+          format = old@formats[[k]],
+          informat = old@informats[[k]],
           length = if (!is.null(olen) && !is.na(olen)) olen,
           var = v
         )
       )
       next
     }
-    deflen <- if (identical(old$type[[v]], "char")) {
+    deflen <- if (identical(old@types[[k]], "char")) {
       descriptor_default(chr_rtrim(old_df[[v]]))
     } else {
       8L
     }
     if (
-      !is.null(old$formats[[v]]) ||
-        !is.null(old$informats[[v]]) ||
-        !is.null(old$labels[[v]]) ||
+      !is.null(old@formats[[k]]) ||
+        !is.null(old@informats[[k]]) ||
+        !is.null(old@labels[[k]]) ||
         (!is.null(olen) && !is.na(olen) && olen != deflen)
     ) {
       lost <- c(lost, names(df)[j])
@@ -359,14 +360,14 @@ work_store_values <- function(df, m, member) {
     ))
   }
   cols <- lapply(seq_along(df), function(j) {
-    v <- m$vars[j]
+    v <- m@names[j]
     x <- df[[j]]
     attributes(x) <- NULL
-    len <- m$len[[v]]
+    len <- m@lengths[[j]]
     # plain ASCII values without NA: one pass over the distinct values checks
     # them, pads them and tells whether any has trailing blanks (as
     # sas_as_char() would, which finds the same distinct values)
-    d <- if (identical(m$type[[v]], "char") && !anyNA(x)) chr_distinct(x)
+    d <- if (identical(m@types[[j]], "char") && !anyNA(x)) chr_distinct(x)
     if (!is.null(d)) {
       if (any(nchar(d$u) > len)) {
         too_long(j, len)
@@ -377,7 +378,7 @@ work_store_values <- function(df, m, member) {
       p <- char_pad_ascii(d$u, len)
       return(if (is.null(p)) x else chr_distinct_map(d, p))
     }
-    if (identical(m$type[[v]], "char")) {
+    if (identical(m@types[[j]], "char")) {
       if (any(chr_bytes_set(x) > len, na.rm = TRUE)) {
         too_long(j, len)
       }
@@ -396,7 +397,7 @@ work_store_values <- function(df, m, member) {
     }
     x
   })
-  list(df = tibble::new_tibble(stats::setNames(cols, m$vars), nrow = nrow(df)), out = out)
+  list(df = tibble::new_tibble(stats::setNames(cols, m@names), nrow = nrow(df)), out = out)
 }
 
 work_input_abort <- function(msg) sasonr_abort(msg, "sasonr_input_error")
@@ -821,6 +822,22 @@ engine_exec_steps_guarded <- function(eng, text, line) {
       }
     }
   )
+}
+
+# The metadata a PROC translation takes (the analysis still expects the old
+# meta-list shape). PROC SORT reads only its input (and its library header
+# check); converting one member instead of all of WORK keeps a long program
+# of sorts linear in the number of steps.
+proc_translate_meta_old <- function(eng, step) {
+  if (identical(step$name, "sort")) {
+    ref <- step$options[[proc_input_role("sort")]]
+    nm <- if (!is.null(ref)) ref$name else eng$session$last
+    if (is.null(nm)) {
+      return(list())
+    }
+    return(stats::setNames(list(meta_list(eng$session$meta[[nm]])), nm))
+  }
+  lapply(eng$session$meta, meta_list)
 }
 
 engine_exec_steps <- function(eng, text, line) {
@@ -1290,11 +1307,14 @@ engine_exec_steps <- function(eng, text, line) {
         engine_global(eng, t)
       }
       engine_check_last_view(eng, step)
-      tr <- translate_proc(step, eng$session$meta, eng$session$last)
+      # (the translation still takes the old meta-list shape; the engine
+      # boundary converts the session's descriptors, run.R)
+      meta_old <- proc_translate_meta_old(eng, step)
+      tr <- translate_proc(step, meta_old, eng$session$last)
       # the step of sas_proc_step(): its inputs as translated, before the
       # outputs replace the metadata and _LAST_ (proc_form_input())
       if (!is.null(eng$session$rt$proc_form) && proc_has_form(step$name)) {
-        eng$session$rt$proc_form$input <- proc_form_input(step, eng$session$meta, eng$session$last)
+        eng$session$rt$proc_form$input <- proc_form_input(step, meta_old, eng$session$last)
       }
     } else {
       if (isTRUE(eng$session$options$notes)) {
@@ -1355,6 +1375,11 @@ engine_exec_steps <- function(eng, text, line) {
     }
     # the metadata the step replaces, restored for an output data set that a
     # stopped step leaves as it was (meta_restore_kept())
+    # (the step's output metadata is stored as descriptors: DATA steps
+    # already are (out_meta()), PROC steps still return meta lists)
+    tr$meta <- lapply(tr$meta, function(m) {
+      if (inherits(m, "sas_meta_partial")) m else meta_descriptor(m)
+    })
     eng$meta_before <- lapply(
       stats::setNames(names(tr$meta), names(tr$meta)),
       function(nm) eng$session$meta[[nm]]
@@ -1956,7 +1981,7 @@ engine_check_step <- function(eng, step) {
       engine_empty_dataset(
         eng,
         nm,
-        list(vars = character(), type = list(), len = list(), formats = list(), disp = list())
+        descriptor_empty()
       )
       session_set_last(eng$session, nm)
     }
@@ -2011,7 +2036,10 @@ engine_check_step <- function(eng, step) {
       }
       syserr <- 1012
     } else {
-      tr <- translate_proc(step, eng$session$meta, eng$session$last)
+      tr <- translate_proc(step, proc_translate_meta_old(eng, step), eng$session$last)
+      tr$meta <- lapply(tr$meta, function(m) {
+        if (inherits(m, "sas_meta_partial")) m else meta_descriptor(m)
+      })
       log_boundary(eng)
       eng$check_tr <- tr
       outs <- tr$outputs
@@ -2073,7 +2101,7 @@ engine_check_step <- function(eng, step) {
   }
   for (nm in tr$outputs) {
     m <- tr$meta[[nm]]
-    vars <- m$vars %||% character()
+    vars <- m@names
     if (isTRUE(eng$session$options$notes) && eng$step_notes) {
       log_emit(eng, id = "ds.created", name = toupper(nm), nobs = 0L, nvar = length(vars))
     }
@@ -2112,7 +2140,7 @@ engine_check_transpose <- function(eng, step) {
     return(NULL)
   }
   d <- get(din, envir = eng$session$work, inherits = FALSE)
-  have <- tolower(eng$session$meta[[din]]$vars %||% names(d))
+  have <- tolower(eng$session$meta[[din]]@names %||% names(d))
   errs <- list()
   for (s in step$stmts) {
     if (!isTRUE(s$stmt %in% c("by", "id", "var"))) {
@@ -2149,22 +2177,13 @@ engine_store_numlen <- function(eng, outputs) {
     if (is.null(m) || is.null(d)) {
       next
     }
-    # types and lengths looked up by name once (`m$type[[v]]` per variable
-    # scanned the list: time n^2 in the number of variables)
-    lv <- names(m$len)
-    ty <- m$type[lv]
-    ln <- m$len[lv]
-    short <- lv[vapply(
-      seq_along(lv),
-      function(i) identical(ty[[i]], "num") && isTRUE(ln[[i]] < 8L),
-      logical(1)
-    )]
+    short <- m@names[which(m@types == "num" & m@lengths < 8L)]
     short <- intersect(short, names(d))
     if (length(short) == 0) {
       next
     }
     for (v in short) {
-      d[[v]] <- sas_num_store(d[[v]], m$len[[v]])
+      d[[v]] <- sas_num_store(d[[v]], m@lengths[[match(v, m@names)]])
     }
     assign(nm, d, envir = eng$session$work)
   }
@@ -3288,14 +3307,14 @@ work_disp_names <- function(vars, m, member) {
       class = "sasonr_internal_error"
     )
   }
-  # looked up by name once (`m$disp[[v]]` per variable scanned the list)
-  disp <- if (length(vars)) m$disp[vars] else list()
+  # looked up by position once (`m@disp[k]` per variable was a scan)
+  disp <- if (length(vars)) m@disp[match(vars, m@names)] else character()
   vapply(
     seq_along(vars),
     function(i) {
       v <- vars[[i]]
       d <- disp[[i]]
-      if (is.null(d) || !identical(tolower(d), v)) {
+      if (is.na(d) || is.null(d) || !identical(tolower(d), v)) {
         rlang::abort(
           paste0("variable ", v, " of WORK.", toupper(member), " has no display name"),
           class = "sasonr_internal_error"
@@ -3350,7 +3369,10 @@ engine_result <- function(eng) {
       listing = lst_text(eng$listing),
       ods = freq_ods_strict(eng$ods),
       work = out[dsn],
-      meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
+      meta = lapply(
+        eng$session$meta[intersect(dsn, names(eng$session$meta))],
+        meta_list
+      ),
       unordered = intersect(eng$session$unordered, dsn),
       translation = structure(
         list(

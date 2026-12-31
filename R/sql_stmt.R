@@ -247,14 +247,27 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
       entry <- get0(nm, envir = cache, inherits = FALSE)
       if (is.null(entry) || !identical(entry$addr, addr)) {
         desc <- sql_dict_descriptor(m, libname[i], memname[i])
+        if (descriptor_known(m)) {
+          old_meta <- meta_list(m)
+          entry_memlabel <- m@memlabel
+          entry_typemem <- m@typemem
+          entry_sort_trust <- isTRUE(m@sort_validated)
+          entry_sortedby_unknown <- !isTRUE(m@sort_known)
+        } else {
+          old_meta <- m
+          entry_memlabel <- m$memlabel %||% ""
+          entry_typemem <- m$typemem %||% ""
+          entry_sort_trust <- isTRUE(m$sort_trust)
+          entry_sortedby_unknown <- isTRUE(m$sortedby_unknown)
+        }
         entry <- list(
           addr = addr,
           desc = desc,
-          meta = m,
-          memlabel = m$memlabel %||% "",
-          typemem = m$typemem %||% "",
-          sort_trust = isTRUE(m$sort_trust),
-          sortedby_unknown = isTRUE(m$sortedby_unknown)
+          meta = old_meta,
+          memlabel = entry_memlabel,
+          typemem = entry_typemem,
+          sort_trust = entry_sort_trust,
+          sortedby_unknown = entry_sortedby_unknown
         )
         assign(nm, entry, envir = cache)
       }
@@ -330,7 +343,7 @@ engine_sql <- function(eng, st) {
         eng,
         st$table,
         src[0, , drop = FALSE],
-        eng$s$meta[[st$source]] %||% descriptor_from_df(src)
+        eng$s$meta[[st$source]] %||% descriptor_meta(sas_descriptor(src))
       )
       sql_event_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
@@ -760,7 +773,7 @@ sql_target <- function(eng, name, line) {
   if (is.null(d)) {
     abort_runtime(sql_ds_missing_text(name), line)
   }
-  list(data = d, meta = eng$s$meta[[name]] %||% descriptor_from_df(d))
+  list(data = d, meta = eng$s$meta[[name]] %||% descriptor_meta(sas_descriptor(d)))
 }
 
 # Coerce new values to a target column.
@@ -815,6 +828,7 @@ sql_values_type_msg <- function(k, ri) {
 # when the statement is only "not executed".
 sql_noexec_check <- function(eng, st, tables) {
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   exists_tbl <- function(nm) {
     nm %in% names(views) || nm %in% names(meta)
@@ -927,6 +941,7 @@ sql_noexec_check <- function(eng, st, tables) {
 sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
   meta <- attr(tables, "meta", exact = TRUE) %||% list()
+  meta <- lapply(meta, meta_list)
   views <- attr(tables, "views", exact = TRUE) %||% list()
   m <- meta[[tbl$name]]
   if (is.null(m) || tbl$name %in% names(views)) {

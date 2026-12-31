@@ -529,17 +529,17 @@ test_that("a sorted data set as a further data set argument leaves its sort info
     "data a; x = 2; output; x = 1; output; run;\nproc sort data=a out=srt; by x; run;",
     session = s
   ))
-  expect_false(is.null(s$meta$srt$sortedby))
-  member <- sasonr:::proc_form_member(s, "srt", s$meta$srt, 1L)
+  expect_false(is.null(sas_meta(s)$srt$sortedby))
+  member <- sasonr:::proc_form_member(s, "srt", sas_meta(s)$srt, 1L)
   expect_null(attr(member, "sasonr.sortedby", exact = TRUE))
   expect_identical(as.vector(member$x), c(1, 2))
   tmp <- sasonr:::proc_form_import(list(srt = member))
-  expect_null(tmp$meta$srt$sortedby)
+  expect_null(tmp$meta$srt@sortedby)
   tmp$close()
   # a data frame given to a procedure form with the sort information of a
   # sorted data set still fails loud: it cannot be checked
   sorted <- member
-  attr(sorted, "sasonr.sortedby") <- s$meta$srt$sortedby
+  attr(sorted, "sasonr.sortedby") <- sas_meta(s)$srt$sortedby
   expect_error(sorted |> sas_proc_means(var = x), class = "sasonr_unsupported")
 })
 

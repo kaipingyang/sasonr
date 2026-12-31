@@ -149,28 +149,31 @@ sql_adapter_apply <- function(eng, res, st) {
         if (!inherits(d, "tbl_df")) {
           d <- tibble::as_tibble(d)
         }
-        m <- descriptor_meta(res@descriptors[[nm]])
+        m <- res@descriptors[[nm]]
         if (isTRUE(attr(d, "sasonr.sortedby_unknown", exact = TRUE))) {
-          m$sortedby_unknown <- TRUE
+          m@sort_validated <- FALSE
+          m@sortedby <- NULL
+          m@sort_known <- FALSE
         }
-        if (isTRUE(attr(d, "sasonr.sort_trust", exact = TRUE))) {
-          m$sort_trust <- TRUE
+        if (isTRUE(attr(d, "sasonr.sort_trust", exact = TRUE)) && !is.null(m@sortedby)) {
+          m@sort_validated <- TRUE
         }
         old <- s$meta[[nm]]
         if (!is.null(old)) {
-          if (!is.null(old$memlabel)) {
-            m$memlabel <- old$memlabel
+          if (nzchar(old@memlabel)) {
+            m@memlabel <- old@memlabel
           }
-          if (!is.null(old$typemem)) m$typemem <- old$typemem
+          if (nzchar(old@typemem)) m@typemem <- old@typemem
         }
         lab <- attr(d, "label", exact = TRUE)
         if (!is.null(lab) && is.character(lab) && length(lab) == 1L && nzchar(lab)) {
-          m$memlabel <- lab
+          m@memlabel <- lab
         }
         tp <- attr(d, "sasonr.typemem", exact = TRUE)
         if (!is.null(tp) && is.character(tp) && length(tp) == 1L && nzchar(tp)) {
-          m$typemem <- tp
+          m@typemem <- tp
         }
+        attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
         s$meta[[nm]] <- m
         out <- attr(d, "sql.work_out", exact = TRUE)
         attr(d, "label") <- NULL
@@ -375,7 +378,7 @@ sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
     if (is.null(m)) {
       next
     }
-    lay <- tryCatch(descriptor_from_meta(m), error = function(e) NULL)
+    lay <- tryCatch(meta_descriptor(m), error = function(e) NULL)
     if (is.null(lay)) {
       next
     }
@@ -387,8 +390,9 @@ sql_session_layout_inputs <- function(eng, refs, header = FALSE) {
       memname[i] <- toupper(nm)
     }
     memtype[i] <- "DATA"
-    memlabel[i] <- m$memlabel %||% ""
-    typemem[i] <- m$typemem %||% ""
+    mm <- meta_descriptor(m)
+    memlabel[i] <- mm@memlabel %||% ""
+    typemem[i] <- mm@typemem %||% ""
     descs[i] <- list(lay)
     keep[i] <- TRUE
   }
@@ -446,13 +450,16 @@ sql_layout_adapter <- function(
   if (identical(plan@kind, "create_like")) {
     s$meta[[plan@table]] <- m_like
   } else if (length(plan@table) == 1L && descriptor_known(plan@descriptor)) {
-    m <- descriptor_meta(plan@descriptor)
-    if (!is.null(m[["sortedby", exact = TRUE]])) {
-      m$sort_trust <- TRUE
+    m <- plan@descriptor
+    if (!is.null(m@sortedby)) {
+      m@sort_validated <- TRUE
     }
     if (isTRUE(plan@sort_unknown)) {
-      m$sortedby_unknown <- TRUE
+      m@sort_validated <- FALSE
+      m@sortedby <- NULL
+      m@sort_known <- FALSE
     }
+    attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
     s$meta[[plan@table]] <- m
     if (identical(plan@kind, "create_table")) {
       made <- stats::setNames(list(m), plan@table)

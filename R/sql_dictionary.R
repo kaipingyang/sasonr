@@ -151,13 +151,13 @@ sql_dict_members <- function(tables) {
       function(p) if (length(p) > 1L) paste(p[-1], collapse = ".") else p[1],
       ""
     )
-    metas <- lapply(tables, function(df) {
+    descs <- lapply(tables, function(df) {
       if (!is.data.frame(df)) {
         rlang::abort("`tables` must hold data frames.", class = "sasonr_internal_error")
       }
       meta_from_columns(df)
     })
-    descs <- lapply(metas, descriptor_from_meta)
+    metas <- lapply(descs, meta_list)
     members <- tibble::tibble(
       libname = toupper(lib),
       memname = toupper(mem),

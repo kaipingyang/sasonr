@@ -485,11 +485,18 @@ proc_form_import <- function(inputs, trusted = FALSE) {
   session_add_work(tmp, inputs)
   for (nm in names(sorted)) {
     sb <- sorted[[nm]]
+    m <- tmp$meta[[tolower(nm)]]
     if (identical(sb, list(unknown = TRUE))) {
-      tmp$meta[[tolower(nm)]]$sortedby_unknown <- TRUE
+      m@sort_validated <- FALSE
+      m@sortedby <- NULL
+      m@sort_known <- FALSE
     } else if (!is.null(sb)) {
-      tmp$meta[[tolower(nm)]]$sortedby <- sb
+      m@sortedby <- sb
+      m@sort_known <- TRUE
+      m@sort_validated <- FALSE
     }
+    attr(m, "sasonr_meta_order") <- names(descriptor_meta(m))
+    tmp$meta[[tolower(nm)]] <- m
   }
   tmp
 }
@@ -686,6 +693,7 @@ translate_proc_form <- function(step, meta, last) {
 # Without compile-time messages: the engine writes them when it translates
 # the step.
 proc_form_input <- function(step, meta, last) {
+  meta <- lapply(meta, meta_list)
   old <- sas_rt_active(NULL)
   on.exit(sas_rt_active(old), add = TRUE)
   inp <- proc_input(step, meta, last)
@@ -739,7 +747,10 @@ proc_form_of_step <- function(pf, name, df, spec, settings, inputs_read = NULL) 
   # the observation numbers of the engine's reading (PROC PRINT's Obs column)
   obs <- df[[".obs"]]
   df[[".obs"]] <- NULL
-  inputs <- stats::setNames(list(meta_to_columns(tibble::as_tibble(df), inp$meta)), main)
+  inputs <- stats::setNames(
+    list(meta_to_columns(tibble::as_tibble(df), meta_descriptor(inp$meta))),
+    main
+  )
   twice <- FALSE
   for (arg in roles$input[-1]) {
     ref <- step$options[[arg]]
@@ -818,9 +829,11 @@ proc_form_member <- function(s, member, meta, line) {
   if (is.null(d) || is.null(meta)) {
     abort_unsupported(paste0("data set WORK.", toupper(member), " does not exist"), line)
   }
-  meta$sortedby <- NULL
-  meta$sortedby_unknown <- NULL
-  meta_to_columns(tibble::as_tibble(d), meta)
+  m <- meta_descriptor(meta)
+  m@sort_validated <- FALSE
+  m@sortedby <- NULL
+  m@sort_known <- TRUE
+  meta_to_columns(tibble::as_tibble(d), m)
 }
 
 #' PROC MEANS and PROC SUMMARY
@@ -1094,9 +1107,11 @@ NULL
 # trailing blanks, the metadata as column attributes (`res@out`, `res@ods`).
 out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
-  m <- o$meta
+  m <- meta_descriptor(o$meta)
   for (v in names(d)) {
-    if (is.character(d[[v]])) d[[v]] <- chr_rtrim(sas_as_char(d[[v]], m$len[[v]]))
+    if (is.character(d[[v]])) {
+      d[[v]] <- chr_rtrim(sas_as_char(d[[v]], m@lengths[[match(v, m@names)]]))
+    }
   }
   meta_to_columns(d, m)
 }

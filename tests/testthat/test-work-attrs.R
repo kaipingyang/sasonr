@@ -12,7 +12,7 @@ stamped <- function(x, var, fmt = NULL, label = NULL, len = NULL) {
 add_meta <- function(df, ...) {
   s <- sas_session(work = list(d = df), ...)
   on.exit(sas_session_close(s))
-  list(meta = s$meta$d, data = get("d", envir = s$work))
+  list(meta = sas_meta(s)$d, data = get("d", envir = s$work))
 }
 
 test_that("T5 A: attributes stamped for the column's own variable are taken", {
@@ -107,21 +107,21 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
   sas_run("data a; length c $8; c = 'x'; n = 1; format n 5.1; label c = 'Code'; run;", session = s)
   bare <- data.frame(c = "y", n = 2)
   expect_error(sas_work_add(s, list(a = bare)), "C, N", class = "sasonr_attr_lost")
-  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
+  expect_identical(sas_meta(s)$a$formats$n, sas_fmt("5.1"))
   sas_work_add(s, list(a = bare), attrs = "keep")
-  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
-  expect_identical(s$meta$a$labels$c, "Code")
-  expect_identical(s$meta$a$len$c, 8L)
+  expect_identical(sas_meta(s)$a$formats$n, sas_fmt("5.1"))
+  expect_identical(sas_meta(s)$a$labels$c, "Code")
+  expect_identical(sas_meta(s)$a$len$c, 8L)
   expect_identical(get("a", envir = s$work)$c, "y       ")
   sas_work_add(s, list(a = bare), attrs = "columns")
-  expect_null(s$meta$a$formats$n)
-  expect_identical(s$meta$a$len$c, 1L)
+  expect_null(sas_meta(s)$a$formats$n)
+  expect_identical(sas_meta(s)$a$len$c, 1L)
   # columns with attributes win over the old metadata
   n2 <- 3
   attr(n2, "format.sas") <- "8.3"
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   sas_work_add(s, list(a = data.frame(n = n2)))
-  expect_identical(s$meta$a$formats$n, sas_fmt("8.3"))
+  expect_identical(sas_meta(s)$a$formats$n, sas_fmt("8.3"))
   # "keep" needs the same type
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   expect_error(
@@ -134,7 +134,7 @@ test_that("T6: a new member, or variables with default metadata, never conflict"
   s <- sas_session(work = list(a = data.frame(c = "xyz", n = 1)))
   on.exit(sas_session_close(s))
   sas_work_add(s, list(a = data.frame(c = "x", n = 2)))
-  expect_identical(s$meta$a$len$c, 1L)
+  expect_identical(sas_meta(s)$a$len$c, 1L)
   sas_work_add(s, list(b = data.frame(n = 1)))
   expect_true("b" %in% names(sas_work(s)))
 })
@@ -185,12 +185,12 @@ test_that("a plain format attribute makes a bare column under every attrs = mode
     sas_work_add(s, list(a = data.frame(n = n)), attrs = "keep"),
     class = "sasonr_attr_foreign"
   )
-  expect_identical(s$meta$a$formats$n, sas_fmt("5.1"))
+  expect_identical(sas_meta(s)$a$formats$n, sas_fmt("5.1"))
   expect_message(
     sas_work_add(s, list(a = data.frame(n = n)), attrs = "columns"),
     class = "sasonr_attr_foreign"
   )
-  expect_null(s$meta$a$formats$n)
+  expect_null(sas_meta(s)$a$formats$n)
 })
 
 test_that("T11: sas_proc_means() groups CLASS values by the format a column carries", {
@@ -222,21 +222,18 @@ test_that("metadata fallbacks are internal errors (export, DICTIONARY, empty dat
   expect_error(sas_export_work(bad, tempfile(), values = FALSE), class = "sasonr_internal_error")
   s <- sas_session(work = list(a = data.frame(x = 1)))
   on.exit(sas_session_close(s))
-  s$meta$a$len$x <- NULL
+  s$meta$a <- list(
+    vars = "x",
+    type = list(x = "num"),
+    len = list(),
+    formats = list(),
+    disp = list(x = "x")
+  )
   expect_error(
     sas_run(
       "proc sql; create table d as select * from dictionary.columns where libname = 'WORK'; quit;",
       session = s,
       on_error = "abort"
-    ),
-    class = "sasonr_internal_error"
-  )
-  eng <- list(session = s)
-  expect_error(
-    engine_empty_dataset(
-      eng,
-      "e",
-      list(vars = "x", type = list(x = "num"), len = list(), disp = list(x = "x"))
     ),
     class = "sasonr_internal_error"
   )

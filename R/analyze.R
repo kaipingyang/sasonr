@@ -583,9 +583,7 @@ an_compare_done <- function(e, st) {
 
 # The checks and conversions of a binary operator after its operands.
 an_binary_done <- function(e, st) {
-  # a WHERE concatenation longer than 32767 characters selects no row
-  # where the DATA step value (truncated to 32767) is compared; not
-  # implemented
+  # a WHERE concatenation longer than 32767 characters is not supported
   # WHERE and PROC SQL do not convert numbers for a concatenation
   if (
     e$op == "||" &&
@@ -1126,7 +1124,18 @@ assign_target_type <- function(st, name, value, line) {
   vt <- expr_type(value, st)
   inf <- st$info[[name]]
   if (is.na(inf$type)) {
-    reg_var(st, name, vt$type, if (vt$type == "char") vt$len else NA_integer_)
+    if (vt$type == "char" && vt$len > 32767L) {
+      abort_unsupported(
+        "a character expression result longer than 32767 bytes",
+        line
+      )
+    }
+    reg_var(
+      st,
+      name,
+      vt$type,
+      if (vt$type == "char") as.integer(vt$len) else NA_integer_
+    )
   } else if (inf$type != vt$type) {
     value <- an_convert(value, inf$type, st, len = if (inf$type == "char") inf$len)
   }
@@ -2476,6 +2485,7 @@ resolve_ds_items <- function(items, vars, line) {
 #' a$level
 #' @export
 sas_analyze <- function(step, meta = list(), level = "auto") {
+  meta <- lapply(meta, meta_list)
   st <- new_state(meta)
   st$info <- info_store()
   st$extra_args <- isTRUE(step$extra_args)
@@ -3007,7 +3017,12 @@ out_meta <- function(an) {
   first <- match(nms, nms)
   out <- res[keep]
   names(out) <- nms[keep]
-  out[order(first[keep])]
+  out <- out[order(first[keep])]
+  lapply(out, function(m) {
+    d <- descriptor_from_meta(m)
+    attr(d, "sasonr_meta_order") <- names(m)
+    d
+  })
 }
 
 # Names of the variables an (unanalysed) expression refers to.

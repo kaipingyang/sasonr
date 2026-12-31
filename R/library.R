@@ -113,7 +113,40 @@ lib_step_refs <- function(x) {
 
 # The metadata a step is analysed with (its library members were loaded by
 # lib_prepare()).
-lib_step_meta <- function(session, step) session$meta
+lib_step_meta <- function(session, step) {
+  if (identical(step$type, "data") && !step_reads_dataset(step)) {
+    return(list())
+  }
+  lapply(session$meta, meta_list)
+}
+
+# Whether a DATA step reads a data set (SET, MERGE, UPDATE or a hash
+# DECLARE DATASET=); a step with no reader needs no input metadata.
+step_reads_dataset <- function(step) {
+  stmt_reads <- function(s) {
+    if (!is.list(s)) {
+      return(FALSE)
+    }
+    if (identical(s$stmt, "declare") || !is.null(s$datasets)) {
+      return(TRUE)
+    }
+    for (nm in c("body", "then", "else")) {
+      v <- s[[nm]]
+      if (!is.list(v)) {
+        next
+      }
+      if (!is.null(v$stmt)) {
+        if (stmt_reads(v)) {
+          return(TRUE)
+        }
+      } else if (any(vapply(v, stmt_reads, NA))) {
+        return(TRUE)
+      }
+    }
+    FALSE
+  }
+  any(vapply(step$stmts, stmt_reads, NA))
+}
 
 # Load the library members a step reads and check those it writes; the CEDA
 # NOTE for each member read from a file that is not native to the session.
@@ -318,18 +351,33 @@ lib_load <- function(session, key, line = NULL, need = NULL) {
   }
   # the sort information of the file, as far as it is decoded
   if (identical(got$sort$status, "sorted")) {
-    got$meta$sortedby <- got$sort$sortedby
+    gm <- meta_descriptor(got$meta)
+    gm@sortedby <- got$sort$sortedby
+    gm@sort_known <- TRUE
+    gm@sort_validated <- TRUE
   } else if (!identical(got$sort$status, "unsorted")) {
-    got$meta$sortedby_unknown <- TRUE
+    gm <- meta_descriptor(got$meta)
+    gm@sort_validated <- FALSE
+    gm@sortedby <- NULL
+    gm@sort_known <- FALSE
+  } else {
+    gm <- meta_descriptor(got$meta)
   }
+  attr(gm, "sasonr_meta_order") <- c(
+    names(got$meta),
+    if (identical(got$sort$status, "sorted")) "sortedby",
+    if (!identical(got$sort$status, "sorted") && !identical(got$sort$status, "unsorted")) {
+      "sortedby_unknown"
+    }
+  )
   assign(key, got$data, envir = session$work)
-  session$meta[[key]] <- got$meta
+  session$meta[[key]] <- gm
   st <- list(
     path = f,
     sig = sig,
     ceda = isTRUE(got$ceda),
     data = got$data,
-    meta = got$meta,
+    meta = gm,
     cols = got$cols
   )
   session$lib_files[[key]] <- st
@@ -788,11 +836,26 @@ lib_header_meta <- function(session, key, line = NULL) {
     return(NULL)
   }
   if (identical(got$sort$status, "sorted")) {
-    got$meta$sortedby <- got$sort$sortedby
+    gm <- meta_descriptor(got$meta)
+    gm@sortedby <- got$sort$sortedby
+    gm@sort_known <- TRUE
+    gm@sort_validated <- TRUE
   } else if (!identical(got$sort$status, "unsorted")) {
-    got$meta$sortedby_unknown <- TRUE
+    gm <- meta_descriptor(got$meta)
+    gm@sort_validated <- FALSE
+    gm@sortedby <- NULL
+    gm@sort_known <- FALSE
+  } else {
+    gm <- meta_descriptor(got$meta)
   }
-  got$meta
+  attr(gm, "sasonr_meta_order") <- c(
+    names(got$meta),
+    if (identical(got$sort$status, "sorted")) "sortedby",
+    if (!identical(got$sort$status, "sorted") && !identical(got$sort$status, "unsorted")) {
+      "sortedby_unknown"
+    }
+  )
+  gm
 }
 
 # The metadata (variable names and observation count) of a library member
@@ -811,14 +874,14 @@ lib_member_info <- function(session, key, line = NULL) {
   }
   f <- lib_member_file(lib, mem)
   h <- sas7bdat_header(f)
-  sc <- sas7bdat_scan(f, length(meta$vars))
+  sc <- sas7bdat_scan(f, length(meta@names))
   rs <- sc$rowsize
   if (is.null(rs)) {
     return(NULL)
   }
   le <- function(o, n) sum(as.numeric(rs[o + seq_len(n)]) * 256^(seq_len(n) - 1L))
   isz <- if (isTRUE(h$u64)) 8L else 4L
-  list(vars = meta$vars, nobs = le(if (isTRUE(h$u64)) 48L else 24L, isz))
+  list(vars = meta@names, nobs = le(if (isTRUE(h$u64)) 48L else 24L, isz))
 }
 
 # A character column read from a file (no value longer than `len`) as WORK
@@ -1059,6 +1122,7 @@ haven_writes_sas <- function() {
 # Write a member (WORK form: lower-case names, padded values; its metadata)
 # to `f` through a temporary file in the same directory.
 lib_write_sas7bdat <- function(d, m, f, key) {
+  m <- meta_list(m)
   what <- toupper(key)
   if (!haven_writes_sas()) {
     abort_unsupported(paste0("writing ", what, " (needs haven 2.6.0.9000 or later)"))

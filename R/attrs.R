@@ -293,60 +293,57 @@ df_attrs_set <- function(df, a) {
 
 #' Write a member's metadata onto its columns and the data frame
 #'
-#' @param df The member as stored in WORK (lower-case names, `m$vars`).
-#' @param m Its metadata (`s$meta[[member]]`).
+#' @param df The member as stored in WORK (lower-case names, `m@names`).
+#' @param m Its metadata (`s$meta[[member]]`, a `sas_descriptor`).
 #' @param unordered Whether the member's rows have no defined order.
 #' @return `df` with display-case names and the attributes of every `m` field.
 #' @noRd
 meta_to_columns <- function(df, m, unordered = FALSE) {
-  vars <- m$vars %||% character()
+  vars <- m@names
   if (!identical(names(df), vars)) {
     rlang::abort(
       "meta_to_columns(): the columns do not match the metadata variables",
       class = "sasonr_internal_error"
     )
   }
-  for (v in vars) {
+  for (j in seq_along(vars)) {
+    v <- vars[[j]]
     x <- df[[v]]
-    type <- m$type[[v]]
+    type <- m@types[[j]]
     if (!identical(col_storage_type(x), type)) {
       rlang::abort(
         paste0("meta_to_columns(): column ", v, " is not stored as its type ", type),
         class = "sasonr_internal_error"
       )
     }
-    len <- m$len[[v]]
-    if (is.null(len) || is.na(len)) {
-      if (type == "char") {
-        rlang::abort(
-          paste0("meta_to_columns(): character column ", v, " has no length"),
-          class = "sasonr_internal_error"
-        )
-      }
-      len <- 8L
-    }
+    len <- m@lengths[[j]]
     df[[v]] <- col_attrs_set(
       x,
       list(
-        label = m$labels[[v]],
-        format = m$formats[[v]],
-        informat = m$informats[[v]],
+        label = m@labels[[j]],
+        format = m@formats[[j]],
+        informat = m@informats[[j]],
         length = len,
         var = v
       )
     )
   }
-  names(df) <- vapply(vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE)
-  sb <- if (isTRUE(m$sortedby_unknown)) list(unknown = TRUE) else m$sortedby
+  names(df) <- m@disp
+  sb <- if (!isTRUE(m@sort_known)) list(unknown = TRUE) else m@sortedby
   df_attrs_set(
     df,
-    list(label = m$memlabel, sortedby = sb, typemem = m$typemem, unordered = unordered)
+    list(
+      label = if (nzchar(m@memlabel)) m@memlabel,
+      sortedby = sb,
+      typemem = if (nzchar(m@typemem)) m@typemem,
+      unordered = unordered
+    )
   )
 }
 
 #' Read a member's metadata from its columns and the data frame
 #'
-#' The inverse of meta_to_columns(): `vars` = lower-case names, `disp` = the
+#' The inverse of meta_to_columns(): `names` = lower-case names, `disp` = the
 #' names, the column attributes per column (defaults from descriptor_default() for
 #' what a column does not carry), the data-frame attributes. Values are not
 #' changed or checked here (the type table of prepare_work() runs first);
@@ -373,44 +370,124 @@ meta_from_columns <- function(df) {
     informats[j] <- list(a$informat)
     labels[j] <- list(a$label)
   }
-  by_name <- function(x) {
-    if (!length(x)) {
-      return(list())
-    }
-    names(x) <- vars
-    if (anyDuplicated(vars)) {
-      # as assignments by name: the place of the first, the value of the last
-      u <- vars[!duplicated(vars)]
-      x <- stats::setNames(rev(x)[match(u, rev(vars))], u)
-    }
-    x
-  }
-  # a NULL assigned with `[[<-` leaves the name out
-  type <- Filter(Negate(is.null), by_name(type))
-  len <- Filter(Negate(is.null), by_name(len))
-  formats <- by_name(formats)
-  informats <- by_name(informats)
-  labels <- by_name(labels)
-  m <- list(
-    vars = vars,
-    type = type,
-    len = len,
-    formats = Filter(Negate(is.null), formats),
-    disp = stats::setNames(as.list(disp), vars),
-    labels = Filter(Negate(is.null), labels),
-    informats = Filter(Negate(is.null), informats)
-  )
+  names(type) <- names(len) <- names(formats) <- names(informats) <- names(labels) <- vars
   da <- df_attrs_get(df)
-  if (!is.null(da$label)) {
-    m$memlabel <- da$label
-  }
-  if (identical(da$sortedby, list(unknown = TRUE))) {
-    m$sortedby_unknown <- TRUE
-  } else if (!is.null(da$sortedby)) {
-    m$sortedby <- da$sortedby
-  }
-  if (!is.null(da$typemem)) {
-    m$typemem <- da$typemem
-  }
+  unknown <- identical(da$sortedby, list(unknown = TRUE))
+  m <- new_descriptor(
+    names = vars,
+    disp = disp,
+    types = unname(vapply(type, function(x) as.character(x), "")),
+    lengths = unname(vapply(len, function(x) vctrs::vec_cast(x, integer()), 1L)),
+    formats = unname(formats),
+    informats = unname(informats),
+    labels = unname(labels),
+    memlabel = da$label %||% "",
+    typemem = da$typemem %||% "",
+    sortedby = if (unknown) NULL else da$sortedby,
+    sort_known = !unknown,
+    sort_validated = FALSE
+  )
+  ord <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "disp",
+    "labels",
+    "informats",
+    if (nzchar(m@memlabel)) "memlabel",
+    if (!isTRUE(m@sort_known)) {
+      "sortedby_unknown"
+    } else if (!is.null(m@sortedby)) {
+      "sortedby"
+    },
+    if (nzchar(m@typemem)) "typemem"
+  )
+  attr(m, "sasonr_meta_order") <- ord
   m
+}
+
+#' @noRd
+descriptor_empty <- function() {
+  m <- new_descriptor(
+    names = character(),
+    disp = character(),
+    types = character(),
+    lengths = integer(),
+    formats = list(),
+    informats = list(),
+    labels = list()
+  )
+  attr(m, "sasonr_meta_order") <- c("vars", "type", "len", "formats", "disp")
+  m
+}
+
+#' The descriptor `m` with the variables at `keep` (logical or positions).
+#' @noRd
+descriptor_subset <- function(m, keep) {
+  d <- new_descriptor(
+    names = m@names[keep],
+    disp = m@disp[keep],
+    types = m@types[keep],
+    lengths = m@lengths[keep],
+    formats = m@formats[keep],
+    informats = m@informats[keep],
+    labels = m@labels[keep],
+    memlabel = m@memlabel,
+    typemem = m@typemem,
+    sortedby = m@sortedby,
+    sort_known = m@sort_known,
+    sort_validated = m@sort_validated
+  )
+  for (a in c("sasonr_meta_order", "sasonr_meta_extra")) {
+    v <- attr(m, a, exact = TRUE)
+    if (!is.null(v)) attr(d, a) <- v
+  }
+  d
+}
+
+# Transitional bridges for the files not converted yet (removed in step 6).
+#' @noRd
+meta_descriptor <- function(m) {
+  if (descriptor_known(m)) {
+    return(m)
+  }
+  d <- descriptor_from_meta(m)
+  attr(d, "sasonr_meta_order") <- names(m)
+  known <- c(
+    "vars",
+    "type",
+    "len",
+    "formats",
+    "informats",
+    "labels",
+    "disp",
+    "memlabel",
+    "typemem",
+    "sortedby",
+    "sortedby_unknown",
+    "sort_trust"
+  )
+  extra <- m[setdiff(names(m), known)]
+  if (length(extra)) {
+    attr(d, "sasonr_meta_extra") <- extra
+  }
+  d
+}
+
+#' @noRd
+meta_list <- function(m) {
+  if (!descriptor_known(m)) {
+    return(m)
+  }
+  out <- descriptor_meta(m)
+  extra <- attr(m, "sasonr_meta_extra", exact = TRUE)
+  if (length(extra)) {
+    out[names(extra)] <- extra
+  }
+  ord <- attr(m, "sasonr_meta_order", exact = TRUE)
+  if (!is.null(ord)) {
+    out <- out[intersect(ord, names(out))]
+  }
+  out
 }

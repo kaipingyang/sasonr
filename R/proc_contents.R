@@ -515,6 +515,7 @@ contents_output <- function(name, nobs, cm, sp, out = NULL, ls = 132L, proc = "C
 # (contents_member()), the options and the OUT= reference.  `inp` reads the
 # member (the step layer drops the read NOTE: `reads_reset`).
 contents_step_spec <- function(step, meta, last) {
+  meta <- lapply(meta, meta_list)
   o <- step$options
   ref <- o$data
   if (is.null(ref)) {
@@ -968,6 +969,15 @@ dd_named_fmt <- function(f) {
 # PROC DATASETS runs on the engine directly (it manages WORK members and their
 # descriptors).
 engine_datasets <- function(eng, step) {
+  # (the procedure still works on the old meta-list shape; the session's
+  # descriptors are converted at this boundary and back on exit)
+  eng$session$meta <- lapply(eng$session$meta, meta_list)
+  on.exit(
+    {
+      eng$session$meta <- lapply(eng$session$meta, meta_descriptor)
+    },
+    add = TRUE
+  )
   notes <- character()
   # a DELETE of a member that does not exist (a NOTE)
   missing <- FALSE

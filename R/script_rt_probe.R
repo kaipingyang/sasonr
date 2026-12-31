@@ -250,7 +250,7 @@ script_rt_probe_node <- function(eng, n_script, probes, pc) {
   # a string's length taken from a marker (4000 blanks and more): a length
   # that depends on the value
   if (any(pc$kinds == "str")) {
-    lens <- unlist(lapply(nd$tr$outputs, function(o) eng$session$meta[[o]]$len))
+    lens <- unlist(lapply(nd$tr$outputs, function(o) meta_list(eng$session$meta[[o]])$len))
     big <- suppressWarnings(as.numeric(regmatches(txt, gregexpr("[0-9]{4,}", txt))[[1]]))
     if (any(lens >= 4000, na.rm = TRUE) || any(big >= 4000, na.rm = TRUE)) {
       return(FALSE)

@@ -35,7 +35,7 @@ freq_layout_fields <- c("vars", "type", "len", "formats", "informats", "labels",
 freq_planned <- function(code) {
   planned <- list()
   for (st in sas_translate(code)$steps) {
-    planned[names(st$meta)] <- st$meta
+    planned[names(st$meta)] <- lapply(st$meta, meta_list)
   }
   planned
 }

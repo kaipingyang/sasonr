@@ -1064,7 +1064,7 @@ ds_form_spec <- function(
     # the attributes the step's statements give (sas_attrs() lists them)
     stmt_attrs = if (src && !pending) ds_form_stmt_attrs(step$stmts),
     # what the declarations assume about the inputs (their metadata now)
-    in_meta = session$meta[names_in],
+    in_meta = lapply(session$meta[names_in], meta_list),
     pending = pending,
     args = if (pending) list(data = data, set = set, merge = merge, by = by, end = end, dow = dow)
   )
@@ -1204,7 +1204,7 @@ ds_form_exec <- function(work, symtab, spec) {
   ses <- sas_rt_active()
   outs <- list()
   for (nm in spec$data) {
-    outs[[nm]] <- ds_form_output(res$outputs[[nm]], ses$meta[[nm]], rd, spec, nm)
+    outs[[nm]] <- ds_form_output(res$outputs[[nm]], meta_list(ses$meta[[nm]]), rd, spec, nm)
   }
   rt <- rt_diag()
   if (spec$translated) {
@@ -1226,7 +1226,7 @@ ds_form_exec <- function(work, symtab, spec) {
   for (nm in names(outs)) {
     work[[nm]] <- outs[[nm]]$data
     if (!spec$src) {
-      ses$meta[[nm]] <- outs[[nm]]$meta
+      ses$meta[[nm]] <- meta_descriptor(outs[[nm]]$meta)
     }
   }
   for (r in res$symput) {
@@ -1274,7 +1274,7 @@ ds_form_check_rerun <- function(session) {
   for (nm in names(st$data)) {
     want <- st$data[[nm]]
     got <- get0(nm, envir = session$work, inherits = FALSE)
-    m <- session$meta[[nm]]
+    m <- meta_list(session$meta[[nm]])
     fail <- function(what) {
       ds_form_fail(
         "WORK.",
@@ -1382,7 +1382,7 @@ ds_form_read <- function(work, spec, symtab = NULL) {
   ses <- sas_rt_active()
   if (!is.null(ses)) {
     for (i in spec$inputs) {
-      m <- ses$meta[[i$name]]
+      m <- meta_list(ses$meta[[i$name]])
       # a library member can be loaded when the step runs: fill metadata the
       # declaration did not have; a declaration's own metadata is kept, so
       # that an input that changed after it was declared is caught

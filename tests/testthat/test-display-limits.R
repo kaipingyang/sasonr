@@ -117,7 +117,13 @@ test_that("WHERE note: an omitted argument is written as an empty string", {
 
 test_that("WHERE: a concatenation beyond 32767 characters fails loud", {
   withr::local_options(list(sasonr.strict = FALSE))
-  src <- "data a; length s $32767; s = repeat('x', 32766); r = s || '|'; run; data b; set a; where s || '|' = r; run;"
+  src <- "data a; length s $32767; s = repeat('x', 32766); run; data b; set a; where s || '|' = 'x'; run;"
+  expect_error(sas_run(src), class = "sasonr_unsupported")
+})
+
+test_that("a DATA step character expression result beyond 32767 fails loud", {
+  withr::local_options(list(sasonr.strict = FALSE))
+  src <- "data a; length s $32767; s = repeat('x', 32767); r = s || '|'; run;"
   expect_error(sas_run(src), class = "sasonr_unsupported")
 })
 
