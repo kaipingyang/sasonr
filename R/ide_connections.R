@@ -238,7 +238,7 @@ ide_conn_type_text <- function(type, len, format, label) {
 # in display case.
 ide_conn_vars <- function(session, key, mem) {
   if (key == "work") {
-    m <- meta_list(session$meta[[mem]])
+    m <- session$meta[[mem]]
     if (!exists(mem, envir = session$work, inherits = FALSE) || is.null(m)) {
       rlang::abort(paste0("WORK.", toupper(mem), " does not exist."), class = "sasonr_error")
     }
@@ -293,7 +293,7 @@ ide_conn_sashelp_vars <- function(mem) {
   }
   if (!is.null(f$rds)) {
     d <- readRDS(f$rds)
-    cv <- contents_vars(meta_list(sas_descriptor(d)))
+    cv <- contents_vars(sas_descriptor(d))
     return(list(name = names(d), type = cv$type, len = cv$len, format = cv$fmt, label = cv$label))
   }
   m <- utils::read.csv(f$meta, stringsAsFactors = FALSE, colClasses = "character")
@@ -357,12 +357,12 @@ ide_conn_preview <- function(session, lib, member, n) {
 ide_conn_member <- function(session, key, mem, n) {
   if (key == "work") {
     d <- get0(mem, envir = session$work, inherits = FALSE)
-    m <- meta_list(session$meta[[mem]])
+    m <- session$meta[[mem]]
     if (is.null(d) || is.null(m)) {
       rlang::abort(paste0("WORK.", toupper(mem), " does not exist."), class = "sasonr_error")
     }
     d <- utils::head(d, n)
-    return(list(cols = unname(as.list(d)[m$vars]), vars = ide_view_meta_vars(m), nobs = nrow(d)))
+    return(list(cols = unname(as.list(d)[m@names]), vars = ide_view_meta_vars(m), nobs = nrow(d)))
   }
   df <- if (key == "sashelp") {
     ide_conn_sashelp_rows(mem, n)

@@ -281,12 +281,6 @@ sqt_table <- function(src, eng, line) {
   } else if (identical(src$libref, "sashelp")) {
     d <- sashelp_member(name, line)
     m <- descriptor_meta(sas_descriptor(d))
-    sm <- attr(d, "sashelp_meta")
-    if (!is.null(sm)) {
-      for (i in seq_len(nrow(sm))) {
-        m$len[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
-      }
-    }
     key <- paste0(".sashelp.", name)
     df <- d
   } else {

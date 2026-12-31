@@ -140,6 +140,11 @@ sashelp_read_sas7bdat <- function(path, meta_path, name = basename(path), line =
     pad <- pmax(0L, m$length[i] - nchar(x))
     d[[v]] <- ifelse(is.na(x), NA_character_, paste0(x, strrep(" ", pad)))
   }
+  # the declared lengths are the columns' SAS lengths (sas_descriptor() reads
+  # them, like the attributes of a WORK member)
+  for (i in seq_len(nrow(m))) {
+    attr(d[[tolower(m$name[i])]], "sasonr.length") <- as.integer(m$length[i])
+  }
   attr(d, "sashelp_meta") <- m
   d
 }

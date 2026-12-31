@@ -47,15 +47,36 @@ sas_export_work <- function(res, dir, values = TRUE) {
   attr_rows <- list()
   for (nm in names(res$work)) {
     d <- res$work[[nm]]
-    m <- res$meta[[nm]]
-    if (is.null(m)) {
+    m0 <- res$meta[[nm]]
+    if (is.null(m0)) {
       rlang::abort(
         paste0("sas_export_work(): WORK.", toupper(nm), " has no metadata"),
         class = "sasonr_internal_error"
       )
     }
+    # (the result metadata still has the old shape at this boundary; a
+    # variable without a length is an internal error, as before)
+    if (is.list(m0) && length(m0$vars)) {
+      bad_len <- Filter(
+        function(v) is.null(m0$len[[v]]) || is.na(m0$len[[v]]),
+        m0$vars
+      )
+      if (length(bad_len)) {
+        rlang::abort(
+          paste0(
+            "sas_export_work(): variable ",
+            bad_len[[1]],
+            " of WORK.",
+            toupper(nm),
+            " has no length"
+          ),
+          class = "sasonr_internal_error"
+        )
+      }
+    }
+    m <- meta_descriptor(m0)
     # the columns are named in display case; the metadata is keyed by variable
-    vars <- m$vars[match(tolower(names(d)), tolower(m$vars))]
+    vars <- m@names[match(tolower(names(d)), m@names)]
     if (anyNA(vars)) {
       rlang::abort(
         paste0(
@@ -67,9 +88,12 @@ sas_export_work <- function(res, dir, values = TRUE) {
       )
     }
     names(d) <- vars
-    disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
+    disp <- m@disp[match(vars, m@names)]
     if (values) {
-      cols <- lapply(vars, function(v) csv_field(export_values(d[[v]], m$formats[[v]])))
+      cols <- lapply(
+        vars,
+        function(v) csv_field(export_values(d[[v]], m@formats[[match(v, m@names)]]))
+      )
       lines <- csv_field(disp)
       lines <- paste(lines, collapse = ",")
       if (nrow(d) > 0 && length(vars) > 0) {
@@ -85,22 +109,16 @@ sas_export_work <- function(res, dir, values = TRUE) {
     for (k in seq_along(vars)) {
       v <- vars[k]
       char <- is.character(d[[v]])
-      len <- m$len[[v]]
-      if (is.null(len) || is.na(len)) {
-        rlang::abort(
-          paste0("sas_export_work(): variable ", v, " of WORK.", toupper(nm), " has no length"),
-          class = "sasonr_internal_error"
-        )
-      }
+      len <- m@lengths[[match(v, m@names)]]
       attr_rows[[length(attr_rows) + 1L]] <- c(
         toupper(nm),
         k,
         disp[[k]],
         if (char) "char" else "num",
         len,
-        fmt_attr_text(m$formats[[v]]),
-        fmt_attr_text(m$informats[[v]]),
-        m$labels[[v]] %||% ""
+        fmt_attr_text(m@formats[[match(v, m@names)]]),
+        fmt_attr_text(m@informats[[match(v, m@names)]]),
+        m@labels[[match(v, m@names)]] %||% ""
       )
     }
   }
