@@ -258,7 +258,9 @@ macro_session_local_options <- function(session, .env = parent.frame()) {
   )
   vals <- lapply(nms, function(nm) o[[nm]])
   vals <- stats::setNames(vals, paste0("sasonr.", nms))
-  withr::local_options(vals, .local_envir = .env)
+  old <- options(vals)
+  expr <- substitute(options(OLD), list(OLD = old))
+  do.call(on.exit, list(expr, add = TRUE), envir = .env)
   invisible()
 }
 

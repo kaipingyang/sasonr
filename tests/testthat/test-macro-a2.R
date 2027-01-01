@@ -263,3 +263,57 @@ test_that("macro catalog and globals persist while rt translation state stays of
   expect_s3_class(tr, "sasonr_translation")
   expect_true(length(tr$steps) + length(tr$script) > 0)
 })
+
+test_that("macro option helpers restore R options in base R without withr", {
+  expect_false(grepl(
+    "withr",
+    paste(deparse(body(macro_session_local_options)), collapse = "\n"),
+    fixed = TRUE
+  ))
+  expect_false(grepl(
+    "withr",
+    paste(deparse(body(sas_src_resolved)), collapse = "\n"),
+    fixed = TRUE
+  ))
+
+  old <- options(list(sasonr.symbolgen = FALSE, sasonr.mlogicnest = NULL))
+  on.exit(options(old), add = TRUE)
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  s$options$symbolgen <- TRUE
+  s$options$mlogicnest <- TRUE
+
+  f_ok <- function() {
+    macro_session_local_options(s)
+    c(sym = getOption("sasonr.symbolgen"), nest = getOption("sasonr.mlogicnest"))
+  }
+  inside <- f_ok()
+  expect_true(inside[["sym"]])
+  expect_true(inside[["nest"]])
+  expect_identical(getOption("sasonr.symbolgen"), FALSE)
+  expect_null(getOption("sasonr.mlogicnest"))
+
+  f_err <- function() {
+    macro_session_local_options(s)
+    stop("macro option scope error")
+  }
+  expect_error(f_err(), "macro option scope error")
+  expect_identical(getOption("sasonr.symbolgen"), FALSE)
+  expect_null(getOption("sasonr.mlogicnest"))
+
+  old2 <- options(sasonr.sasautos = "custom_dir")
+  on.exit(options(old2), add = TRUE)
+  s$options$sasautos <- NULL
+  f_null <- function() {
+    macro_session_local_options(s)
+    is.null(getOption("sasonr.sasautos"))
+  }
+  expect_true(f_null())
+  expect_identical(getOption("sasonr.sasautos"), "custom_dir")
+
+  sas_macro_let(s, v_a2r = "42")
+  options(sasonr.symbolgen = TRUE)
+  src_out <- sas_src_resolved(s, sas_src(1L, "&v_a2r", macro = TRUE))
+  expect_true(grepl("42", src_out$text, fixed = TRUE))
+  expect_true(isTRUE(getOption("sasonr.symbolgen")))
+})
