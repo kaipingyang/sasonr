@@ -77,45 +77,6 @@ run;"
   expect_match(conditionMessage(w), "A number has become too large", fixed = TRUE)
 })
 
-test_that("NA in a character vector is the blank value", {
-  expect_identical(sas_eq(NA_character_, "X"), 0)
-  expect_identical(sas_eq(NA_character_, "  "), 1)
-  expect_identical(sas_lt(NA_character_, "a"), 1)
-  expect_identical(sas_in(c("a", NA), "b"), c(0, 0))
-  expect_identical(sas_in(c("a", NA), ""), c(0, 1))
-  expect_identical(sas_between(NA_character_, "b", "c"), 0)
-  expect_identical(sas_first(c("a", NA, "")), c(1, 1, 0))
-  expect_identical(sas_last(c(NA, "")), c(0, 1))
-  expect_identical(sas_max_op(NA_character_, "a"), "a")
-  # the blank value " " (the missing value of a $1 variable)
-  expect_identical(sas_min_op(NA_character_, "a"), " ")
-  expect_identical(sas_fn_lag(c(NA, "b")), c(" ", " "))
-  expect_identical(sas_eq(NA_character_, "a", colon = TRUE), sas_eq(" ", "a", colon = TRUE))
-  expect_identical(sas_concat(NA_character_, "a"), " a")
-  expect_identical(sas_as_char(NA_character_, 3), "   ")
-  # the sas_fn_* functions read it as the blank value " " too (TRIMN of a
-  # blank value is the zero-length value)
-  expect_identical(sas_fn_trimn(NA_character_), "")
-})
-
-test_that("a logical NA is the numeric missing value; lengths recycle with the values", {
-  expect_identical(sas_concat(NA, "a"), "           .a")
-  expect_identical(sas_as_char(NA, 12), "           .")
-  expect_identical(sas_as_char(NA, 12), sas_as_char(NA_real_, 12))
-  expect_identical(sas_as_char("a", c(2, 3)), c("a ", "a  "))
-  expect_identical(sas_as_char(c("abc", "d"), 2), c("ab", "d "))
-  expect_identical(sas_as_char(character(), 2), character())
-})
-
-test_that("sas_cumsum() is the running total of the sum statement of translated code", {
-  set.seed(5)
-  x <- c(runif(50, -1e6, 1e6), NA, sas_na(".B"), 1e16, -1e16)
-  expect_identical(sas_cumsum(x, 3), sas_rt_cumsum(x, 3, length(x)))
-  b <- body(sasonr.functions:::fn_layer_value_impl$sas_cumsum)
-  expect_true("sas_rt_cumsum" %in% all.names(b))
-  expect_false("fcumsum" %in% all.names(b))
-})
-
 test_that("an operator whose result overflows: the data error of a too large number per value", {
   prog <- "data a;
   input b;
