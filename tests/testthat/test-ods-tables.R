@@ -233,7 +233,7 @@ test_that("ODS OUTPUT table names match in any case", {
   expect_true("x_Mean" %in% names(sas_work(s)$m))
 })
 
-test_that("res@ods is a sas_ods value and s$ods accumulates the session tables", {
+test_that("res@ods and each run's $ods are per-result sas_ods values, not a session store", {
   res <- ot_sorted |> sas_proc_means(stats = c(mean), by = grp, var = x)
   expect_true(S7::S7_inherits(res@ods, sasonr.ods::sas_ods))
   expect_length(res@ods@tables, 2L)
@@ -241,14 +241,37 @@ test_that("res@ods is a sas_ods value and s$ods accumulates the session tables",
   expect_identical(res@ods@paths, c("Means.ByGroup1.Summary", "Means.ByGroup2.Summary"))
   expect_identical(res@ods@output, sasonr:::proc_ods_data(res))
   expect_error(res@ods@names <- "x", "read-only")
-  # the session accumulates ODS tables from successive submissions
+
+  # Session has only its two ODS value fields and no cumulative ODS table store
   s <- sas_session(work = list(have = ot_have))
   on.exit(sas_session_close(s))
-  expect_true(S7::S7_inherits(s$ods, sasonr.ods::sas_ods))
-  expect_length(s$ods@tables, 0L)
-  sas_run("proc means data=have mean; by grp; var x; run;", session = s)
-  expect_length(s$ods@tables, 2L)
-  sas_run("proc freq data=have; tables grp; run;", session = s)
-  expect_identical(s$ods@tables[[length(s$ods@tables)]]@name, "OneWayFreqs")
-  expect_true(length(s$ods@tables) >= 3L)
+  expect_true(S7::S7_inherits(s$ods_settings, sas_ods_settings))
+  expect_true(S7::S7_inherits(s$ods_dest, sas_ods_dest))
+  expect_false("ods" %in% names(s))
+  expect_false("ods_append" %in% names(s))
+  expect_null(s$ods)
+
+  # Each submission returns its own sas_ods value on $ods of the run result
+  r1 <- sas_run("proc means data=have mean; by grp; var x; run;", session = s)
+  expect_true(S7::S7_inherits(r1$ods, sasonr.ods::sas_ods))
+  expect_length(r1$ods@tables, 2L)
+  expect_identical(r1$ods@names, c("Summary", "Summary"))
+  expect_identical(r1$ods@paths, c("Means.ByGroup1.Summary", "Means.ByGroup2.Summary"))
+  expect_true("Summary" %in% names(r1$ods@output))
+  expect_true(is.data.frame(r1$ods@output$Summary))
+  expect_error(r1$ods@names <- "x", "read-only")
+  tabs1 <- r1$ods@tables
+
+  r2 <- sas_run("proc freq data=have; tables grp; run;", session = s)
+  expect_true(S7::S7_inherits(r2$ods, sasonr.ods::sas_ods))
+  expect_true(length(r2$ods@tables) >= 1L)
+  expect_true("OneWayFreqs" %in% r2$ods@names)
+  expect_identical(r2$ods@tables[[length(r2$ods@tables)]]@name, "OneWayFreqs")
+
+  # Successive submissions neither accumulate into a session store nor mutate r1
+  expect_identical(r1$ods@tables, tabs1)
+  expect_length(r1$ods@tables, 2L)
+  expect_false("OneWayFreqs" %in% r1$ods@names)
+  expect_false("Summary" %in% r2$ods@names)
+  expect_true(length(sas_ods_listing(s)) > 0L)
 })
