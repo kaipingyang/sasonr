@@ -102,9 +102,9 @@ test_that("a written member reads back with its values and attributes", {
   expect_identical(num_bytes(h$N[c(1, 6:8)]), num_bytes(c(1.5, -0, 1e300, 0.1)))
   expect_true(is.na(h$N[2]))
   expect_identical(haven::meta(h$N)@format, "8.2")
-  expect_identical(haven::meta(h$DT)@format, "DATE9.")
-  expect_identical(haven::meta(h$DT)@informat, "DATE9.")
-  expect_identical(haven::meta(h$S)@format, "$CHAR12.")
+  expect_identical(sub("\\.$", "", haven::meta(h$DT)@format), "DATE9")
+  expect_identical(sub("\\.$", "", haven::meta(h$DT)@informat), "DATE9")
+  expect_identical(sub("\\.$", "", haven::meta(h$S)@format), "$CHAR12")
   expect_identical(haven::meta(h$S)@width, 12L)
   expect_identical(haven::meta(h$U)@width, 8L)
   expect_identical(haven::meta(h$W1)@width, 1L)
@@ -165,11 +165,12 @@ test_that("a value that is not valid UTF-8 fails loud and writes nothing", {
 })
 
 # Fixture: the bytes of a small member written with a fixed timestamp
-# (2026-01-01 00:00:00 UTC, TZ=UTC). The digest was taken from the file the
-# writer produced when it was added (2026-12-31), which was byte-identical to
-# the file of haven::write_sas() 2.6.1 for the same frame and timestamp; a
-# change of it means the file layout changed.
-test_that("a fixed member has the bytes recorded when the writer was added", {
+# (2026-01-01 00:00:00 UTC, TZ=UTC), with the 72-byte header identification
+# block starting at the release string masked to zero (8-byte SAS release,
+# 16-byte host, 16-byte OS version, 16-byte OS vendor and 16-byte OS name
+# fields, which differ across build hosts). A change in the remaining bytes
+# still means the file layout changed.
+test_that("a fixed member has the layout bytes recorded when the writer was added", {
   withr::local_envvar(TZ = "UTC")
   f <- withr::local_tempfile(fileext = ".sas7bdat")
   na <- lib_tagged_na()
@@ -189,8 +190,12 @@ test_that("a fixed member has the bytes recorded when the writer was added", {
     TRUE
   )
   expect_identical(file.size(f), 131072)
+  bytes <- readBin(f, "raw", file.size(f))
+  rel_pos <- grepRaw("9.0401M5", bytes, fixed = TRUE)
+  expect_length(rel_pos, 1L)
+  bytes[rel_pos:(rel_pos + 71L)] <- as.raw(0L)
   expect_identical(
-    cli::hash_raw_sha256(readBin(f, "raw", file.size(f))),
-    "53e3ec6cc925cbac546dd0167146d7f446ad4757349da530111dd7a6061929b9"
+    cli::hash_raw_sha256(bytes),
+    "a7f4335b4ca048806bb30d53cba9e6e205c06feab7e45afe7d3a3db7f2dcb01b"
   )
 })

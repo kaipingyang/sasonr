@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Tests: the fixed sas7bdat byte-layout fixture digest masks the 72-byte
+  release/host/OS identification header block and accepts haven format and
+  informat strings with or without a trailing dot.
+
 * Breaking: `sas_settings()` now returns the `sas_settings` S7 value class of
   `sasonr.functions` (>= 0.0.0.9011) instead of a `sasonr_settings` S3 list.
   Read its fields with `@` (for example `st@linesize`) and test its class with
