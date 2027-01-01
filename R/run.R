@@ -3311,8 +3311,6 @@ engine_flush <- function(eng) {
   env_append_vec(s, "listing", as.character(eng$listing))
   s$ods_settings <- eng$ods_settings
   session_ods_dest_sync(s)
-  # ODS tables of the submission, appended to the session's ODS store
-  s$ods_append(eng$ods)
   # the subscribers of the session events (the results page, ide_hooks.R)
   session_emit("program_finished", s)
   invisible()

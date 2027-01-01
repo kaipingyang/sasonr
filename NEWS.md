@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Breaking: the session's cumulative ODS table store is removed — the read-only
+  `s$ods` active binding and `$ods_append()` method on `SasSession` are gone.
+  Read per-step or per-submission ODS tables from results instead:
+  `sas_run(...)$ods` (a `sas_ods` value with `@tables`, `@names`, `@paths` and
+  `@output`) or a procedure result's `@ods`. `session$ods_settings` and
+  `session$ods_dest` remain the session's two ODS value fields.
+
 * Breaking: the ten ODS statement settings fields on a session (`titles`,
   `footnotes`, `titles_styled`, `footnotes_styled`, `title_segs`,
   `footnote_segs`, `ods_escapechar`, `ods_proclabel`, `ods_trace` and
