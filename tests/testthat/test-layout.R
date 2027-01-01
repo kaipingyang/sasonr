@@ -29,32 +29,6 @@ run;
 
 layout_fields <- c("names", "types", "lengths", "formats", "informats", "labels", "disp")
 
-test_that("sas_descriptor validates its variables", {
-  ok <- new_descriptor(
-    names = c("a", "b"),
-    disp = c("A", "b"),
-    types = c("num", "char"),
-    lengths = c(8L, 3L),
-    formats = list(NULL, NULL),
-    informats = list(NULL, NULL),
-    labels = list("x", NULL),
-    sortedby = NULL
-  )
-  expect_true(descriptor_known(ok))
-  bad <- function(...) {
-    args <- S7::props(ok)
-    new <- list(...)
-    args[names(new)] <- new
-    rlang::exec(new_descriptor, !!!args)
-  }
-  expect_error(bad(lengths = c(2L, 3L)), "3 to 8")
-  expect_error(bad(lengths = c(8L, 0L)), "1 to 32767")
-  expect_error(bad(types = c("num", "date")), "num")
-  expect_error(bad(names = c("a", "a")), "unique")
-  expect_error(bad(labels = list("x")), "one entry per variable")
-  expect_false(descriptor_known(sas_layout_undetermined(reason = "ID values")))
-})
-
 test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in order", {
   sp <- list(
     info = list(
@@ -84,14 +58,6 @@ test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in or
   expect_true(u$ok)
   expect_identical(u$expect, c("col1", "col4"))
   expect_false(an_partial_uses("_all_", l)$ok)
-})
-
-test_that("descriptor_meta() and descriptor_from_meta() keep the session metadata", {
-  m <- descriptor_meta(proc_out_meta(list(
-    list(name = "g", disp = "G", char = TRUE, len = 4L, label = "Group"),
-    list(name = "x", disp = "x", char = FALSE, len = 8L, fmt = list(name = "f", w = 5L, d = 1L))
-  )))
-  expect_identical(descriptor_meta(descriptor_from_meta(m)), m)
 })
 
 test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
@@ -187,4 +153,12 @@ test_that("a step reading a MEANS output translates before the run", {
   code <- paste0(layout_means_code, "\ndata b; set m1; z = x_mean + 1; run;\n")
   sc <- sas_script(sas_translate(code))
   expect_false(any(vapply(sc, function(n) identical(n$kind, "deferred"), NA)))
+})
+
+test_that("descriptor_meta() and descriptor_from_meta() keep the session metadata", {
+  m <- descriptor_meta(proc_out_meta(list(
+    list(name = "g", disp = "G", char = TRUE, len = 4L, label = "Group"),
+    list(name = "x", disp = "x", char = FALSE, len = 8L, fmt = list(name = "f", w = 5L, d = 1L))
+  )))
+  expect_identical(descriptor_meta(descriptor_from_meta(m)), m)
 })

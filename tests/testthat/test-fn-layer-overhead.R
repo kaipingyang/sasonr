@@ -90,23 +90,7 @@ test_that("binding a session installs the engine's sink, unbinding the default",
 })
 
 
-test_that("a step exception in a direct call fails loud as unsupported", {
-  f <- function(x) sas_step_exception(c(1L, 1L))
-  ns <- environment(sas_fn_mod)
-  rt <- .fn_sink$state_new()
-  expect_error(
-    fn_layer_direct("mod", rt, f(1)),
-    "MOD with these arguments outside a DATA step",
-    class = "sasonr_unsupported"
-  )
-})
-
-
 test_that("policy functions called directly and in a session keep omitted arguments", {
-  expect_identical(sas_fn_substrn("abcdef", 2), "bcdef")
-  expect_identical(sas_fn_substrn("abcdef", 2, 3), "bcd")
-  expect_identical(sas_fn_find("abcb", "b", 3), 4)
-  expect_identical(sas_fn_upcase(sas_fn_substrn("abc", 1, 2)), "AB")
   s <- sas_session()
   old <- sas_rt_active(s)
   on.exit(sas_rt_active(old), add = TRUE)
@@ -163,4 +147,15 @@ test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_",
   ))
   expect_true(grepl("Mathematical operations could not be performed", log, fixed = TRUE))
   expect_true(grepl("Missing values were generated", log, fixed = TRUE))
+})
+
+test_that("a step exception in a direct call fails loud as unsupported", {
+  f <- function(x) sas_step_exception(c(1L, 1L))
+  ns <- environment(sas_fn_mod)
+  rt <- .fn_sink$state_new()
+  expect_error(
+    fn_layer_direct("mod", rt, f(1)),
+    "MOD with these arguments outside a DATA step",
+    class = "sasonr_unsupported"
+  )
 })

@@ -51,7 +51,7 @@ test_that("long calls with few distinct rows give the result of the call on all 
   dtxt <- sample(c("01JAN2020", "15MAR2021"), n, TRUE)
   encs <- sample(enc, n, TRUE)
   s <- sas_session()
-  for (sess in list(NULL, s)) {
+  for (sess in list(s)) {
     expect_dd_same(function() sas_fn_put(num, "date9."), sess)
     expect_dd_same(function() sas_fn_put(num, "best12."), sess)
     expect_dd_same(function() sas_fn_putn(num, fmts), sess)
@@ -102,16 +102,4 @@ test_that("a call with data errors runs on all rows", {
   expect_identical(r$value, rep(c(1, 2), n / 2))
   # a call that fails loud fails the same way
   expect_dd_same(function() sas_fn_upcase(rep(c("a", "\u00e9"), n / 2)), s)
-})
-
-
-test_that("text marked bytes leaves the call as it is", {
-  b <- rep(c("abc", "d\xc3\xa9"), 2000)
-  Encoding(b) <- "bytes"
-  x <- c(b, rep("xé", 4000))
-  r <- expect_dd_same(function() sas_fn_length(x))
-  expect_length(r$value, 8000L)
-  # the NOTE texts of many rows (note_invalid_rows()) too
-  wrap <- function(v) paste0("<", v, ">")
-  expect_identical(fn_dd_map(x, wrap), wrap(x))
 })

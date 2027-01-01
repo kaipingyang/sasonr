@@ -47,6 +47,73 @@ nif_standalone <- function(txt, work) {
   sas_work(env$s)
 }
 
+test_that("deep nested IF-THEN DO blocks give a standalone script with the rows of sas_run()", {
+  a <- data.frame(id = 1:8, x = c(70, 1, NA, 30, 80, 0, 55, 61))
+  code <- nif_prog(60, "y = 1 / (x - 30);")
+  r <- sas_run(code, work = list(a = a))
+  expect_identical(r$work$b$y, ifelse(!is.na(a$x) & a$x > 59, 1 / (a$x - 30), NA_real_))
+  # the value runs only on the rows of the innermost block (no NOTE for x = 30)
+  expect_false(any(grepl("Division by zero", r$log)))
+  txt <- nif_script(code, list(a = a))
+  # the guard chain, the value under it and the innermost IF around the value
+  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 3L)
+  expect_identical(nif_standalone(txt, list(a = a))$b, r$work$b)
+})
+
+test_that("an ELSE IF chain of DO blocks is one sas_if_else() with data frame branches", {
+  a <- data.frame(id = 1:8, x = c(70, 1, NA, 30, 8, 0, 5, 61))
+  code <- nif_chain(3)
+  r <- sas_run(code, work = list(a = a))
+  expect_identical(r$work$b$y, c(1, 0, 0, 1, 2, 0, 3, 1))
+  expect_identical(r$work$b$z, 2 * r$work$b$y)
+  txt <- nif_script(code, list(a = a))
+  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 1L)
+  expect_identical(length(grep("tibble::tibble(", txt, fixed = TRUE)), 4L)
+  expect_identical(nif_standalone(txt, list(a = a))$b, r$work$b)
+  deep <- nif_chain(80)
+  txt <- nif_script(deep, list(a = a))
+  expect_identical(nif_standalone(txt, list(a = a))$b, sas_run(deep, work = list(a = a))$work$b)
+})
+
+nif_time <- function(f, n) {
+  f(max(2L, n %/% 10L))
+  min(replicate(2, system.time(f(n))[["elapsed"]]))
+}
+
+test_that("nested IF-THEN DO blocks translate, lay out and run in linear time", {
+  skip_if_not_perf()
+  a <- data.frame(id = 1:20, x = 1)
+  tr <- function(n) sas_translate(nif_prog(n), work = list(a = a))
+  lay <- function(n) format(sas_script(tr(n)))
+  run <- function(n) sas_run(nif_prog(n), work = list(a = a))
+  for (f in list(tr, lay, run)) {
+    expect_lt(nif_time(f, 800) / max(nif_time(f, 200), 0.02), 6)
+  }
+})
+
+test_that("ELSE IF chains of DO blocks translate and run in linear time", {
+  skip_if_not_perf()
+  a <- data.frame(id = 1:20, x = seq(1, 400, length.out = 20))
+  tr <- function(n) format(sas_script(sas_translate(nif_chain(n), work = list(a = a))))
+  run <- function(n) sas_run(nif_chain(n), work = list(a = a))
+  for (f in list(tr, run)) {
+    expect_lt(nif_time(f, 400) / max(nif_time(f, 100), 0.02), 6)
+  }
+})
+
+test_that("a deep .else nesting of sas_if_else() runs in linear time", {
+  skip_if_not_perf()
+  df <- data.frame(id = seq_len(1e4), x = round(stats::runif(1e4) * 100, 2))
+  nest <- function(n) {
+    e <- 0
+    for (k in seq_len(n)) {
+      e <- rlang::expr(sas_if_else(sas_gt(x, !!(k / n * 100)) ~ !!k, .else = !!e))
+    }
+    dplyr::mutate(df, y = !!e)
+  }
+  expect_lt(nif_time(nest, 800) / max(nif_time(nest, 200), 0.02), 6)
+})
+
 test_that("nested guards are one flat AND-THEN chain; two levels keep their form", {
   e3 <- quote(sas_if_else(
     sas_if_else(sas_true(a) ~ sas_true(b), .else = FALSE) ~ sas_true(c),
@@ -130,71 +197,4 @@ test_that("an .else that is a sas_if_else() call joins the chain", {
     )
   )
   expect_identical(out$y, c(1, 0, 0, 2, 1, 0))
-})
-
-test_that("deep nested IF-THEN DO blocks give a standalone script with the rows of sas_run()", {
-  a <- data.frame(id = 1:8, x = c(70, 1, NA, 30, 80, 0, 55, 61))
-  code <- nif_prog(60, "y = 1 / (x - 30);")
-  r <- sas_run(code, work = list(a = a))
-  expect_identical(r$work$b$y, ifelse(!is.na(a$x) & a$x > 59, 1 / (a$x - 30), NA_real_))
-  # the value runs only on the rows of the innermost block (no NOTE for x = 30)
-  expect_false(any(grepl("Division by zero", r$log)))
-  txt <- nif_script(code, list(a = a))
-  # the guard chain, the value under it and the innermost IF around the value
-  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 3L)
-  expect_identical(nif_standalone(txt, list(a = a))$b, r$work$b)
-})
-
-test_that("an ELSE IF chain of DO blocks is one sas_if_else() with data frame branches", {
-  a <- data.frame(id = 1:8, x = c(70, 1, NA, 30, 8, 0, 5, 61))
-  code <- nif_chain(3)
-  r <- sas_run(code, work = list(a = a))
-  expect_identical(r$work$b$y, c(1, 0, 0, 1, 2, 0, 3, 1))
-  expect_identical(r$work$b$z, 2 * r$work$b$y)
-  txt <- nif_script(code, list(a = a))
-  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 1L)
-  expect_identical(length(grep("tibble::tibble(", txt, fixed = TRUE)), 4L)
-  expect_identical(nif_standalone(txt, list(a = a))$b, r$work$b)
-  deep <- nif_chain(80)
-  txt <- nif_script(deep, list(a = a))
-  expect_identical(nif_standalone(txt, list(a = a))$b, sas_run(deep, work = list(a = a))$work$b)
-})
-
-nif_time <- function(f, n) {
-  f(max(2L, n %/% 10L))
-  min(replicate(2, system.time(f(n))[["elapsed"]]))
-}
-
-test_that("nested IF-THEN DO blocks translate, lay out and run in linear time", {
-  skip_if_not_perf()
-  a <- data.frame(id = 1:20, x = 1)
-  tr <- function(n) sas_translate(nif_prog(n), work = list(a = a))
-  lay <- function(n) format(sas_script(tr(n)))
-  run <- function(n) sas_run(nif_prog(n), work = list(a = a))
-  for (f in list(tr, lay, run)) {
-    expect_lt(nif_time(f, 800) / max(nif_time(f, 200), 0.02), 6)
-  }
-})
-
-test_that("ELSE IF chains of DO blocks translate and run in linear time", {
-  skip_if_not_perf()
-  a <- data.frame(id = 1:20, x = seq(1, 400, length.out = 20))
-  tr <- function(n) format(sas_script(sas_translate(nif_chain(n), work = list(a = a))))
-  run <- function(n) sas_run(nif_chain(n), work = list(a = a))
-  for (f in list(tr, run)) {
-    expect_lt(nif_time(f, 400) / max(nif_time(f, 100), 0.02), 6)
-  }
-})
-
-test_that("a deep .else nesting of sas_if_else() runs in linear time", {
-  skip_if_not_perf()
-  df <- data.frame(id = seq_len(1e4), x = round(stats::runif(1e4) * 100, 2))
-  nest <- function(n) {
-    e <- 0
-    for (k in seq_len(n)) {
-      e <- rlang::expr(sas_if_else(sas_gt(x, !!(k / n * 100)) ~ !!k, .else = !!e))
-    }
-    dplyr::mutate(df, y = !!e)
-  }
-  expect_lt(nif_time(nest, 800) / max(nif_time(nest, 200), 0.02), 6)
 })
