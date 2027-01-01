@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9005
+
 * Breaking: the five legacy destination fields on `SasSession` (`ods_listing`,
   `ods_html`, `ods_html_file`, `ods_rtf` and `lst_page_count`) are removed.
   Open destinations, open HTML and RTF file buffers and the listing page count
