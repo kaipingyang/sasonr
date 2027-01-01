@@ -40,6 +40,7 @@ lex.R,lex
 cpp11.R,lex
 source_map.R,lex
 macro.R,macro
+macro_symtab.R,macro
 macro_eval.R,macro
 macro_funcs.R,macro
 macro_quote.R,macro

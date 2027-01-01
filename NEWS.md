@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Internal: add the internal S7 `sas_symtab` boundary value and pure symbol-table
+  helpers, plus boundary snapshot and in-place restore helpers, while live macro
+  variables stay environment-backed and mutated in place during expansion.
+
 * Breaking: the session's cumulative ODS table store is removed — the read-only
   `s$ods` active binding and `$ods_append()` method on `SasSession` are gone.
   Read per-step or per-submission ODS tables from results instead:

@@ -235,7 +235,7 @@ mp_function <- function(nm, src, ses, mode) {
     symglobl = {
       v <- tolower(trimws(mq_unmask(mp_paren_text(src, ses, nm))))
       mac_auto_read(ses, v)
-      if (exists(v, envir = ses$globals, inherits = FALSE)) "1" else "0"
+      if (mv_global_exists(ses, v)) "1" else "0"
     },
     symlocal = {
       v <- tolower(trimws(mq_unmask(mp_paren_text(src, ses, nm))))

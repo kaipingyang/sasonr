@@ -77,11 +77,11 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       mp_expect_semi(src, "%SYMDEL")
       for (v in strsplit(trimws(mq_unmask(r$text)), "[[:space:]]+")[[1]]) {
         if (nzchar(v)) {
-          mac_auto_write(ses, tolower(v), "%SYMDEL")
-        }
-        if (nzchar(v) && exists(tolower(v), envir = ses$globals, inherits = FALSE)) {
-          rm(list = tolower(v), envir = ses$globals)
-          mac_global_touch(ses, tolower(v))
+          v <- tolower(v)
+          mac_auto_write(ses, v, "%SYMDEL")
+          if (mv_global_del(ses, v)) {
+            mac_global_touch(ses, v)
+          }
         }
       }
     },
@@ -422,13 +422,17 @@ mp_scope_stmt <- function(nm, src, ses) {
       abort_syntax("%LOCAL is not valid in open code", line)
     }
     tab <- mv_current(ses)
+    for (v in names) {
+      if (!exists(v, envir = tab, inherits = FALSE)) {
+        assign(v, "", envir = tab)
+      }
+    }
   } else {
-    tab <- ses$globals
-  }
-  for (v in names) {
-    if (!exists(v, envir = tab, inherits = FALSE)) {
-      assign(v, "", envir = tab)
-      if (nm == "global") mac_global_touch(ses, v)
+    for (v in names) {
+      if (!mv_global_exists(ses, v)) {
+        mv_global_set(ses, v, "")
+        mac_global_touch(ses, v)
+      }
     }
   }
 }

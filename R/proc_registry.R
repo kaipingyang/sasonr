@@ -542,12 +542,12 @@ proc_merge_diag <- function(s, res) {
   if (length(res$macro)) {
     for (nm in names(res$macro)) {
       m <- res$macro[[nm]]
-      assign(nm, m$value, envir = s$macro$globals)
+      mv_global_set(s$macro, nm, m$value)
       # an unknown value fails loud when it is read, not silently wrong
       if (!is.null(m$unknown)) {
         mac_auto_unknown(s$macro, nm, m$unknown)
       } else {
-        s$macro$auto_unknown[[nm]] <- NULL
+        mv_auto_unknown_del(s$macro, nm)
       }
     }
   }

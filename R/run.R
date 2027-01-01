@@ -643,7 +643,7 @@ new_engine <- function(session, level, execute) {
   ses$rt_probe_n <- 0L
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
   ses$line <- 1L
-  ses$frames <- list()
+  mv_frames_reset(ses)
   # the macro-place pieces of the submission: program
   # text is piece 0, the first call's text starts at 1
   ses$mp_piece <- 1L
@@ -2386,7 +2386,7 @@ engine_global <- function(eng, g) {
       )
       lib_drop_members(eng$session, g$ref)
       log_emit(eng, id = "lib.not_exist", ref = toupper(g$ref))
-      assign("syslibrc", "-70008", envir = eng$session$macro$globals)
+      mv_global_set(eng$session$macro, "syslibrc", "-70008")
       return(invisible())
     }
     if (!ok) {
@@ -2407,7 +2407,7 @@ engine_global <- function(eng, g) {
       readonly = isTRUE(g$readonly)
     )
     lib_drop_members(eng$session, g$ref)
-    assign("syslibrc", "0", envir = eng$session$macro$globals)
+    mv_global_set(eng$session$macro, "syslibrc", "0")
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
     phys <- lib_physical_lines(g$path)
@@ -2433,23 +2433,21 @@ engine_global <- function(eng, g) {
     eng$session$libs[[g$ref]] <- NULL
     lib_drop_members(eng$session, g$ref)
     # (SYSLIBRC after CLEAR is not known: a later reference fails loud)
-    if (exists("syslibrc", envir = eng$session$macro$globals, inherits = FALSE)) {
-      rm("syslibrc", envir = eng$session$macro$globals)
-    }
+    mv_global_del(eng$session$macro, "syslibrc")
     log_emit(eng, id = "lib.deassigned", ref = toupper(g$ref))
   }
   if (g$kind == "filename") {
     eng$session$filerefs[[g$ref]] <- g$path
     # SYSFILRC: 0 when the file or directory exists, 1 when it does not, also
     # when its directory does not
-    assign("sysfilrc", if (file.exists(g$path)) "0" else "1", envir = eng$session$macro$globals)
+    mv_global_set(eng$session$macro, "sysfilrc", if (file.exists(g$path)) "0" else "1")
   }
   if (g$kind == "filename_noref") {
     q <- g$quote %||% abort_unsupported("FILENAME with a quoted name and no physical path", g$line)
     if (eng$step_notes) {
       log_emit(eng, id = "filename.no_assign", quote = q, name = g$text)
     }
-    assign("sysfilrc", "-20004", envir = eng$session$macro$globals)
+    mv_global_set(eng$session$macro, "sysfilrc", "-20004")
   }
   if (g$kind == "options") {
     o <- eng$session$options
@@ -2878,7 +2876,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
     engine_program(eng, code),
     sasonr_macro_interleave_defer = function(e) {
       ses <- eng$session$macro
-      ses$frames <- list()
+      mv_frames_reset(ses)
       ses$rt_touch_other <- TRUE
       ses$rt_touch_line <- max(1L, as.integer(e$sas_line %||% 1L))
       eng$script_inv <- max(1L, as.integer(e$sas_line %||% 1L))

@@ -855,13 +855,15 @@ err_recover_step <- function(eng, text, e = NULL) {
 }
 
 err_set_macro <- function(eng, syserr = NULL, syscc = NULL) {
-  g <- eng$session$macro$globals
+  ms <- eng$session$macro
   if (!is.null(syserr)) {
-    assign("syserr", as.character(syserr), envir = g)
+    mv_global_set(ms, "syserr", as.character(syserr))
   }
   if (!is.null(syscc)) {
-    old <- suppressWarnings(as.numeric(get0("syscc", envir = g, inherits = FALSE) %||% "0"))
-    assign("syscc", as.character(max(old, syscc, na.rm = TRUE)), envir = g)
+    old <- suppressWarnings(as.numeric(
+      get0("syscc", envir = ms$globals, inherits = FALSE) %||% "0"
+    ))
+    mv_global_set(ms, "syscc", as.character(max(old, syscc, na.rm = TRUE)))
   }
 }
 
