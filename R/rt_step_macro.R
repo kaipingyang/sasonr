@@ -99,8 +99,7 @@ sas_rt_symdel <- function(symtab, name, option = NULL, .line = NULL) {
     }
     if (inherits(symtab, "sasonr_macro_session")) {
       mac_auto_write(symtab, n, "CALL SYMDEL")
-      if (exists(n, envir = symtab$globals, inherits = FALSE)) {
-        rm(list = n, envir = symtab$globals)
+      if (mv_global_del(symtab, n)) {
         mac_global_touch(symtab, n)
       } else if (!nowarn) {
         mac_warn(paste0(

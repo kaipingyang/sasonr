@@ -4690,13 +4690,13 @@ sas_macro_let <- function(session, ...) {
       class = "sasonr_error"
     )
   }
-  g <- session$macro$globals
+  ms <- session$macro
   for (k in seq_along(vals)) {
     v <- tolower(nm[[k]])
     if (is.null(vals[[k]])) {
-      if (exists(v, envir = g, inherits = FALSE)) rm(list = v, envir = g)
+      mv_global_del(ms, v)
     } else {
-      assign(v, vals[[k]], envir = g)
+      mv_global_set(ms, v, vals[[k]])
     }
   }
   invisible(session)
@@ -4888,11 +4888,9 @@ sas_macro_symdel <- function(session, name, nowarn = FALSE) {
   if (!is.logical(nowarn) || length(nowarn) != 1L || is.na(nowarn)) {
     rlang::abort("`nowarn` must be TRUE or FALSE.", class = "sasonr_error")
   }
-  g <- session$macro$globals
+  ms <- session$macro
   for (n in tolower(name)) {
-    if (exists(n, envir = g, inherits = FALSE)) {
-      rm(list = n, envir = g)
-    } else if (!nowarn) {
+    if (!mv_global_del(ms, n) && !nowarn) {
       mac_warn(paste0(
         "Attempt to delete macro variable ",
         toupper(n),

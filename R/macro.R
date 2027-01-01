@@ -165,7 +165,7 @@ mac_auto_read <- function(ses, name, e = NULL) {
       ses$line
     )
   }
-  why <- ses$auto_unknown[[name]]
+  why <- mv_auto_unknown_get(ses, name)
   if (!is.null(why) && (is.null(e) || identical(e, ses$globals))) {
     abort_unsupported(
       paste0("&", toupper(name), " after ", why, " (its value there is not supported)"),
@@ -198,17 +198,17 @@ mac_set_last <- function(ses, name) {
     syslast <- sprintf("WORK.%-32s", m)
     sysdsn <- sprintf("%-8s%-32s", "WORK", m)
   }
-  assign("syslast", syslast, envir = ses$globals)
-  assign("sysdsn", sysdsn, envir = ses$globals)
-  ses$auto_unknown[c("syslast", "sysdsn")] <- NULL
+  mv_global_set(ses, "syslast", syslast)
+  mv_global_set(ses, "sysdsn", sysdsn)
+  mv_auto_unknown_del(ses, c("syslast", "sysdsn"))
   invisible()
 }
 
 # SYSINFO after a step that sets it (a PROC DATASETS RUN group without
 # ERRORs and without a member it did not find: 0).
 mac_set_sysinfo <- function(ses, value) {
-  assign("sysinfo", value, envir = ses$globals)
-  ses$auto_unknown$sysinfo <- NULL
+  mv_global_set(ses, "sysinfo", value)
+  mv_auto_unknown_del(ses, "sysinfo")
   invisible()
 }
 
@@ -320,6 +320,47 @@ rt_probe_str <- function(k) paste0("\001Mv", k, "\002", strrep(" ", 4000L))
 mv_current <- function(ses) {
   k <- length(ses$frames)
   if (k == 0) ses$globals else ses$frames[[k]]$vars
+}
+
+# Live in-place global helpers: mutate ses$globals without hooks or automatic
+# variable write checks. Callers that change a global from macro text invoke
+# mac_global_touch themselves where the original code did so.
+#' @noRd
+mv_global_set <- function(ses, name, value) {
+  assign(tolower(name), value, envir = ses$globals)
+  invisible()
+}
+
+#' @noRd
+mv_global_del <- function(ses, name) {
+  name <- tolower(name)
+  if (exists(name, envir = ses$globals, inherits = FALSE)) {
+    rm(list = name, envir = ses$globals)
+    return(TRUE)
+  }
+  FALSE
+}
+
+#' @noRd
+mv_global_exists <- function(ses, name) {
+  exists(tolower(name), envir = ses$globals, inherits = FALSE)
+}
+
+#' @noRd
+mv_auto_unknown_get <- function(ses, name) {
+  ses$auto_unknown[[tolower(name)]]
+}
+
+#' @noRd
+mv_auto_unknown_del <- function(ses, names) {
+  ses$auto_unknown[names] <- NULL
+  invisible()
+}
+
+#' @noRd
+mv_frames_reset <- function(ses) {
+  ses$frames <- list()
+  invisible()
 }
 
 mv_let <- function(ses, name, value, how = "%LET") {

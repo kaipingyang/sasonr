@@ -26,7 +26,7 @@ sql_adapter_undo <- function(eng, res) {
   )
   auto_unknown <- lapply(
     stats::setNames(macro_names, macro_names),
-    function(nm) s$macro$auto_unknown[[nm]]
+    function(nm) mv_auto_unknown_get(s$macro, nm)
   )
   work_out <- lapply(
     stats::setNames(names_touched, names_touched),
@@ -66,9 +66,9 @@ sql_session_tables <- function(eng) {
 # values of a direct result instead).
 sql_session_status <- function(eng, sqlobs, sqlrc = 0) {
   s <- eng$session
-  assign("sqlobs", as.character(sqlobs), envir = s$macro$globals)
-  assign("sqlrc", as.character(sqlrc), envir = s$macro$globals)
-  s$macro$auto_unknown$sqlrc <- NULL
+  mv_global_set(s$macro, "sqlobs", as.character(sqlobs))
+  mv_global_set(s$macro, "sqlrc", as.character(sqlrc))
+  mv_auto_unknown_del(s$macro, "sqlrc")
   invisible()
 }
 
@@ -116,9 +116,9 @@ sql_adapter_restore <- function(eng, undo) {
     }
     a <- undo$auto_unknown[[nm]]
     if (is.null(a)) {
-      s$macro$auto_unknown[[nm]] <- NULL
+      mv_auto_unknown_del(s$macro, nm)
     } else {
-      s$macro$auto_unknown[[nm]] <- a
+      mac_auto_unknown(s$macro, nm, a)
     }
   }
   eng$sql_opts <- undo$opts
@@ -219,11 +219,11 @@ sql_adapter_apply <- function(eng, res, st) {
       }
       if (length(auto)) {
         if ("sqlobs" %in% auto) {
-          assign("sqlobs", res@into[["sqlobs"]], envir = s$macro$globals)
+          mv_global_set(s$macro, "sqlobs", res@into[["sqlobs"]])
         }
         if ("sqlrc" %in% auto) {
-          assign("sqlrc", res@into[["sqlrc"]], envir = s$macro$globals)
-          s$macro$auto_unknown$sqlrc <- NULL
+          mv_global_set(s$macro, "sqlrc", res@into[["sqlrc"]])
+          mv_auto_unknown_del(s$macro, "sqlrc")
         }
       }
       ev <- res@events
