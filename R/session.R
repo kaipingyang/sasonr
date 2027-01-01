@@ -514,12 +514,12 @@ work_members <- function(session) {
   sort(m[!grepl(".", m, fixed = TRUE)])
 }
 
-# Snapshot settings of a session (`s`, a SasSession): builds the
+# Snapshot settings of a session (`s`, a SasSession): builds a validated
 # `sas_settings` value object from the session's current LINESIZE, PAGESIZE,
 # CENTER, FORMDLIM, a copy of its format catalog, pending ODS OUTPUT requests,
-# ODS TRACE and TITLE / FOOTNOTE lines. Session options are stored as set by
-# the session and checked by the listing step when it renders (see .check =
-# FALSE below). Replaces the session form of `sas_settings()`.
+# ODS TRACE and TITLE / FOOTNOTE lines. Renderer layout limits (FORMDLIM
+# width) are checked by the listing step when it renders. Replaces the
+# session form of `sas_settings()`.
 session_settings <- function(s) {
   if (!is.environment(s) || !inherits(s, "SasSession")) {
     rlang::abort("`s` must be a session from `sas_session()`.", class = "sasonr_error")
@@ -531,7 +531,7 @@ session_settings <- function(s) {
   } else {
     as.list(fmts)
   }
-  vals <- list(
+  sasonr.functions::sas_settings(
     linesize = as.integer(o$linesize %||% 132L),
     pagesize = as.numeric(o$pagesize %||% Inf),
     center = isTRUE(o$center),
@@ -541,21 +541,5 @@ session_settings <- function(s) {
     ods_trace = isTRUE(s$ods_trace),
     titles = s$titles %||% character(),
     footnotes = s$footnotes %||% character()
-  )
-  # Session options are stored as set by the session; listing options are
-  # checked by the listing step when it renders (as before the S7 class), so
-  # the snapshot stores the session values without field validation.
-  S7::set_props(
-    sasonr.functions::sas_settings(),
-    linesize = vals$linesize,
-    pagesize = vals$pagesize,
-    center = vals$center,
-    formdlim = vals$formdlim,
-    formats = vals$formats,
-    ods_output = vals$ods_output,
-    ods_trace = vals$ods_trace,
-    titles = vals$titles,
-    footnotes = vals$footnotes,
-    .check = FALSE
   )
 }
