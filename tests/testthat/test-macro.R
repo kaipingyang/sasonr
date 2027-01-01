@@ -638,9 +638,9 @@ test_that("open-code %EVAL and %SYSEVALF in %LET are exported script calls", {
     sep = "\n"
   )
   txt <- as.character(sas_script(sas_translate(prog)))
-  expect_true(any(grepl("sas_macro_eval(s, \"1 + 2\")", txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_macro_evalf(s, \"5 / 2\")", txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_macro_evalf(s, \"5 / 2\", \"ceil\")", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_macro_eval(\"1 + 2\")", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_macro_evalf(\"5 / 2\")", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_macro_evalf(\"5 / 2\", \"ceil\")", txt, fixed = TRUE)))
   r <- sas_run(prog)
   env <- new.env(parent = globalenv())
   suppressMessages(eval(parse(text = txt), env))
@@ -651,6 +651,24 @@ test_that("open-code %EVAL and %SYSEVALF in %LET are exported script calls", {
   expect_identical(r$macro_vars$x, "3")
   expect_identical(r$macro_vars$y, "2.5")
   expect_identical(r$macro_vars$z, "3")
+})
+
+test_that("sas_macro_eval and sas_macro_evalf are pure without a session", {
+  expect_identical(sas_macro_eval("1 + 2 * 3"), "7")
+  expect_identical(sas_macro_evalf("5 / 2"), "2.5")
+  expect_identical(sas_macro_evalf("5 / 2", "ceil"), "3")
+  expect_error(sas_macro_eval(1), class = "sasonr_error")
+  expect_error(sas_macro_eval("a + 1"), class = "sasonr_macro_eval_error")
+
+  # %EVAL reading a macro variable expands at run time (script falls back)
+  prog <- paste(
+    "%let n = 5;",
+    "%let x = %eval(&n + 2);",
+    "data a; v = 1; run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  expect_identical(r$macro_vars$x, "7")
 })
 
 test_that("unmasked results that would be rescanned fail loud", {
