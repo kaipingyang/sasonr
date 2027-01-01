@@ -49,6 +49,8 @@ new_macro_session <- function(exec = NULL) {
   ses$frames <- list()
   ses$macros <- new.env(parent = emptyenv())
   ses$exec <- exec
+  # EXIST() member lookup function(member, type), set by the engine
+  ses$exist_members <- NULL
   ses$line <- 1L
   # the session start time: options(sasonr.start_time = <POSIXct>) pins it
   # (SYSDATE, SYSDATE9, SYSDAY, SYSTIME), e.g. for a program that branches

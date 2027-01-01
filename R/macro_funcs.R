@@ -497,7 +497,7 @@ mac_parse_format <- function(text, line = NULL) {
   if (!at_eof(p)) {
     abort_syntax(paste0("invalid format ", text), line)
   }
-  check_format(f, line)
+  fmt_check(f, line)
   f
 }
 
@@ -641,7 +641,10 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
       if (!isTRUE(ses$executes)) {
         abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
       }
-      sas_rt_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], work = sas_rt_active()$work)
+      if (is.null(ses$exist_members)) {
+        abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
+      }
+      sas_fn_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], members = ses$exist_members)
     },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs

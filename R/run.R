@@ -631,6 +631,7 @@ new_engine <- function(session, level, execute) {
   }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
+  ses$exist_members <- fn_exist_work_members(eng$session$work)
   # metadata for %SYSFUNC(OPEN/ATTRN/VARNUM) on a libref member (no rows)
   ses$on_ds_meta <- function(key, line = NULL) lib_member_info(eng$session, key, line)
   # sas_translate(): the macro variables known only at run time (mv_rt_read())

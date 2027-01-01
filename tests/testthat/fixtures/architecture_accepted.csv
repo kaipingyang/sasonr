@@ -24,7 +24,6 @@ run.R,sas_run,session_api.R,check_session,engine,api
 run.R,sas_translate,script.R,script_dynamic,engine,api
 run.R,sas_translate,script.R,script_defer_rest,engine,api
 run.R,sas_translate,script.R,script_raw,engine,api
-macro_funcs.R,mac_parse_format,analyze.R,check_format,macro,analyze
 parse_datastep.R,parse_program,proc.R,parse_proc_step,parse,engine
 parse_datastep.R,parse_program,proc.R,parse_global_stmt,parse,engine
 diag.R,sas_rt_iter_dump,input.R,input_buffer_lines,state,values

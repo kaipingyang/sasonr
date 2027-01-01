@@ -17,6 +17,10 @@
   context (`tbl@context@titles`, `@footnotes`, `@title_segs`, `@footnote_segs`,
   `@proclabel`, `@escapechar` and `@step`). `sas_title()`, `sas_footnote()`,
   `sas_ods_output()` and the other global statement verbs are unchanged.
+* Internal: format name, width and registry checks delegate to `fmt_check()`
+  of `sasonr.functions` (>= 0.0.0.9015), and `%SYSFUNC(EXIST())` calls
+  `sas_fn_exist()` with the WORK member lookup passed on the macro session
+  instead of the DATA step run-time adapter.
 
 * Breaking: `sas_macro_eval(text)` and `sas_macro_evalf(text, conversion = NULL)`
   drop their `session` first argument and evaluate macro text purely without a

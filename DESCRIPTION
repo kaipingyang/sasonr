@@ -18,7 +18,7 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
     R (>= 4.3.0),
-    sasonr.functions (>= 0.0.0.9013)
+    sasonr.functions (>= 0.0.0.9015)
 Imports:
     cli,
     collapse (>= 2.1.0),
