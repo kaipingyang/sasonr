@@ -615,6 +615,17 @@ new_engine <- function(session, level, execute) {
   # the script (script.R): every change of a global macro variable that the
   # macro processor makes (script_macro_write())
   ses$on_global_write <- function(name) script_macro_write(eng, ses, name)
+  # Narrow Gate 0 translation bookkeeping lives on engine eng, never on the macro session table;
+  # installed only while translating (NULL when executing for run).
+  ses$on_gate0_skip <- if (!execute) {
+    function(w_use, a_l, b_l, mname) {
+      eng$rt_gate0_lines <- union(eng$rt_gate0_lines %||% integer(), seq.int(a_l, b_l))
+      eng$rt_gate0_macros <- union(eng$rt_gate0_macros %||% character(0L), mname)
+      invisible()
+    }
+  } else {
+    NULL
+  }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
   # metadata for %SYSFUNC(OPEN/ATTRN/VARNUM) on a libref member (no rows)
@@ -2190,6 +2201,9 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   # the settings of the step (settings.R): the snapshot a PROC step passes to
   # its procedure (sas_rt_proc())
   env$.settings <- session_settings(eng$session)
+  if (!is.null(eng$override_vars) && length(eng$override_vars)) {
+    list2env(eng$override_vars, envir = env)
+  }
   # a DATA step runs its language objects (its text is for display only);
   # PROC code is still built as text
   run <- if (!is.null(tr$exprs)) {
