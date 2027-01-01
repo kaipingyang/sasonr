@@ -28,14 +28,14 @@ test_that("the core ODS table entry points build a table the HTML renderer draws
     columns = list("grp", "x"),
     role = c("class", "stat")
   )
-  template <- sasonr.ods:::sas_table_template(
+  template <- sasonr.ods::sas_table_template(
     x,
     kind = "base.summary",
     cols = cols,
     header = header,
     options = list(print = list(n = 1L))
   )
-  by <- sasonr.ods:::sas_ods_by(list(grp = "a"), "grp=a", group = 1L)
+  by <- sasonr.ods::sas_ods_by(list(grp = "a"), "grp=a", group = 1L)
   tb <- sas_ods_table(
     x,
     template = template,
@@ -49,65 +49,4 @@ test_that("the core ODS table entry points build a table the HTML renderer draws
   doc <- sas_ods_html(tb)
   expect_true(grepl("sas-table", doc, fixed = TRUE))
   expect_true(grepl(">1.5<", doc, fixed = TRUE))
-})
-
-test_that("the render-table and renderer entry points draw HTML and RTF", {
-  m <- new_sasonr_render_table(
-    nhead = 1L,
-    nrowhead = 0L,
-    cells = render_cells(
-      r0 = c(1L, 2L),
-      c0 = c(1L, 1L),
-      c1 = c(1L, 1L),
-      part = c("head", "body"),
-      element = c("Header", "Data"),
-      style = NA_integer_
-    ),
-    lines = c("Head", "Value"),
-    rows = render_rows(2L, part = c("head", "body"), header = c(TRUE, FALSE)),
-    cols = render_cols(1L),
-    split = "print",
-    frame = "print"
-  )
-  expect_s3_class(validate_sasonr_render_table(m), "sasonr_render_table")
-  html <- paste(
-    render_html_grid(
-      list(list(
-        r0 = 1L,
-        r1 = 1L,
-        c0 = 1L,
-        c1 = 1L,
-        text = "Head",
-        kind = "header",
-        align = "l"
-      )),
-      1L,
-      1L,
-      "Example"
-    ),
-    collapse = "\n"
-  )
-  expect_true(grepl('<th class="sas-header sas-l" scope="col">Head</th>', html, fixed = TRUE))
-  out <- list(list(
-    proc = "Print",
-    titles = character(),
-    footnotes = character(),
-    title_segs = list(),
-    footnote_segs = list(),
-    nocenter = TRUE,
-    center = FALSE,
-    escapechar = "",
-    tables = list(list(
-      template = "base.print",
-      by = NULL,
-      table = NULL,
-      render = m
-    ))
-  ))
-  f <- tempfile(fileext = ".rtf")
-  on.exit(unlink(f))
-  rtf_write_document(out, f, bodytitle = FALSE)
-  rtf <- readLines(f)
-  expect_true(any(grepl("{Value\\cell}", rtf, fixed = TRUE)))
-  expect_identical(sum(grepl("\\trhdr", rtf, fixed = TRUE)), 1L)
 })

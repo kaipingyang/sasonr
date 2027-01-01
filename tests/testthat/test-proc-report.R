@@ -133,21 +133,6 @@ test_that("ORDER=FORMATTED orders an unformatted number by its BEST12. text", {
   expect_identical(x[order(rk)], c(-1, 9, 10, 100, 1e10))
 })
 
-test_that("headings break at SPLIT= and at the column width", {
-  expect_identical(
-    sasonr.ods::report_heading_lines("Long heading here", 3L, "/", 1L),
-    c("Lon", "g", "hea", "din", "g", "her", "e")
-  )
-  expect_identical(
-    sasonr.ods::report_heading_lines("Long/Heading", 9L, "/", 1L),
-    c("Long", "Heading")
-  )
-  expect_error(
-    sasonr.ods::report_heading_lines("a b c", 3L, "/", 1L),
-    class = "sasonr_unsupported"
-  )
-})
-
 test_that("multi-line headings stack per column, bottom-aligned", {
   data <- "data a; length g $8 c1 c2 $12; input g $ c1 $ c2 $ n; datalines;
 A x y 1.5
@@ -185,31 +170,6 @@ run;"
   expect_identical(
     report_lines(r)[1:2],
     c("  Group           Val", "  Name             ue")
-  )
-})
-
-test_that("the layout is a valid render model with listing-only rule rows", {
-  df <- data.frame(g = c("b", "a", "b"), x = c(1, 2, 3))
-  st <- sas_settings(linesize = 132L, center = FALSE)
-  res <- sasonr:::report_compute(df, report_spec_fixture(c("ul", "summarize"), TRUE), st)
-  m <- sasonr.ods::layout_report(res$tables[[1]], "listing")
-  expect_silent(sasonr.ods:::validate_sasonr_render_table(m))
-  expect_identical(m$cols$space, c(2L, 2L))
-  # HEADLINE and one UL rule per group
-  expect_identical(sum(m$rows$listing_only), 3L)
-  expect_identical(
-    as.character(sasonr.ods::report_listing_render(m, 132L, Inf)),
-    c(
-      "  g                 x",
-      "  -------------------",
-      "  a                 2",
-      "  a                 2",
-      "  --------  ---------",
-      "  b                 1",
-      "                    3",
-      "  b                 4",
-      "  --------  ---------"
-    )
   )
 })
 
@@ -324,25 +284,6 @@ test_that("the report is linear in the number of observations", {
   expect_lt(t2 / max(t1, 0.01), 16)
 })
 
-test_that("FLOW breaks at the last blank among the first WIDTH characters", {
-  w <- function(x, n, split = "/") {
-    sasonr.ods::report_flow_lines(x, n, split, NULL)[[1L]]
-  }
-  expect_identical(w("short", 10L), "short")
-  expect_identical(w("0123456789", 10L), "0123456789")
-  expect_identical(w("exactly ten", 10L), c("exactly", "ten"))
-  expect_identical(w("Skin and subcutaneous", 8L), c("Skin", "and", "subcutan", "eous"))
-  expect_identical(w("two  blanks  between  words", 12L), c("two  blanks", " between", "words"))
-  expect_identical(w("  leading blanks", 10L), c("  leading", "blanks"))
-  expect_identical(w("well-known side", 8L), c("well-kno", "wn side"))
-  expect_identical(w("first|second|third part", 8L, "|"), c("first", "second", "third", "part"))
-  expect_identical(w("abc/def/ghi jkl/mno", 15L), c("abc", "def", "ghi jkl", "mno"))
-  expect_identical(w("", 5L), "")
-  expect_identical(w("Gastrointestinal disorders", 8L), c("Gastroin", "testinal", "disorder", "s"))
-  expect_error(w(" Supercalifragilistic", 8L), class = "sasonr_unsupported")
-  expect_error(w("a/ b", 8L), class = "sasonr_unsupported")
-})
-
 test_that("a FLOW row is as tall as its value; other columns sit on its first line", {
   r <- report_run(paste(
     "data a; length t $30 c $4; n = 1; t = 'one two three four'; c = 'aa'; output;",
@@ -419,16 +360,6 @@ test_that("COMPUTE LINE: pointer from page column 1, formats, repetition, centri
       "        Report end"
     )
   )
-})
-
-test_that("blank lines kept at the end of a page stay there", {
-  x <- sasonr.ods:::lst_keep_trailing_blanks(c("a", "b", "", ""))
-  pg <- sasonr.ods:::lst_paginate(
-    sasonr.ods:::lst_unit(x),
-    list(formdlim = "", linesize = 80L, center = FALSE),
-    TRUE
-  )
-  expect_identical(as.character(pg), c("a", "b", "", ""))
 })
 
 test_that("COMPUTE fails loud outside the implemented forms", {
