@@ -564,8 +564,7 @@ new_engine <- function(session, level, execute) {
   eng <- new.env(parent = emptyenv())
   eng$session <- session
   eng$ods_settings <- session$ods_settings %||% sas_ods_settings()
-  eng$ods_dest <- session_ods_dest_value(session)
-  session_ods_dest_sync(session)
+  eng$ods_dest <- session$ods_dest %||% sas_ods_dest()
   eng$level <- level
   eng$execute <- execute
   eng$steps <- list()
@@ -581,7 +580,8 @@ new_engine <- function(session, level, execute) {
   eng$listing <- character()
   eng$ods <- list()
   # the procedure outputs sent to the HTML destination (sas_ods_html())
-  eng$html <- list()
+  eng$html_env <- new.env(hash = TRUE, parent = emptyenv())
+  eng$html_n <- 0L
   eng$sql_open <- FALSE
   eng$sql_opts <- list()
   ses <- session$macro
@@ -2367,6 +2367,15 @@ eng_set_ods_settings <- function(eng, ...) {
   invisible(value)
 }
 
+# Update the submission's ODS destination value and mirror it on the session
+# so destination changes made before an error carry over across submissions.
+eng_set_ods_dest <- function(eng, value) {
+  eng$ods_dest <- value
+  s <- eng$session
+  s$ods_dest <- value
+  invisible(value)
+}
+
 engine_global <- function(eng, g) {
   if (g$kind == "libname") {
     ok <- if (g$engine == "XPORT") {
@@ -2515,49 +2524,33 @@ engine_global <- function(eng, g) {
     # a file of the HTML destination is written when it closes; checking or
     # translating a program (no execution) keeps the destination virtual and
     # writes no file
-    if (!g$open && !is.null(eng$session$ods_html_file)) {
-      f <- eng$session$ods_html_file
-      if (isTRUE(eng$execute)) {
-        html_document(unlist(lapply(f$outputs, render_html_output)), NULL, f$file)
-      }
-      eng$session$ods_html_file <- NULL
-    }
-    if (g$open && !is.null(g$file)) {
-      if (!is.null(eng$session$ods_html_file)) {
-        abort_unsupported("ODS HTML FILE= while an HTML file is open", g$line)
-      }
-      if (!dir.exists(dirname(g$file))) {
-        abort_unsupported(
-          paste0("ODS HTML FILE= in a directory that does not exist (", dirname(g$file), ")"),
-          g$line
-        )
-      }
-      eng$session$ods_html_file <- list(file = g$file, outputs = list())
+    d <- eng$ods_dest
+    if (!isTRUE(g$open)) {
+      d <- ods_dest_close_file(d, "html", execute = isTRUE(eng$execute))
+    } else if (!is.null(g$file)) {
+      d <- ods_dest_open_file(d, "html", file = g$file, line = g$line)
+      eng_set_ods_dest(eng, d)
       log_emit(eng, id = "ods.html_body", file = g$file)
     }
-    eng$session$ods_html <- g$open
+    eng_set_ods_dest(eng, ods_dest_set_open(d, "html", isTRUE(g$open)))
   }
   if (g$kind == "ods_rtf") {
     if (isTRUE(g$open)) {
-      if (!is.null(eng$session$ods_rtf)) {
-        abort_unsupported("ODS RTF FILE= while the RTF destination is open", g$line)
-      }
-      eng$session$ods_rtf <- list(
+      d <- ods_dest_open_file(
+        eng$ods_dest,
+        "rtf",
         file = g$file,
-        outputs = list(),
-        bodytitle = isTRUE(g$bodytitle)
+        bodytitle = isTRUE(g$bodytitle),
+        line = g$line
       )
+      eng_set_ods_dest(eng, d)
       log_emit(eng, id = "ods.rtf_body", file = g$file)
-    } else if (!is.null(eng$session$ods_rtf)) {
+    } else {
       # (no file when the program is only checked or translated)
-      if (isTRUE(eng$execute)) {
-        rtf_write_document(
-          eng$session$ods_rtf$outputs,
-          eng$session$ods_rtf$file,
-          bodytitle = eng$session$ods_rtf$bodytitle
-        )
-      }
-      eng$session$ods_rtf <- NULL
+      eng_set_ods_dest(
+        eng,
+        ods_dest_close_file(eng$ods_dest, "rtf", execute = isTRUE(eng$execute))
+      )
     }
   }
   if (g$kind == "ods_output_close") {
@@ -2588,12 +2581,36 @@ engine_global <- function(eng, g) {
     eng_set_ods_settings(eng, escapechar = esc)
   }
   if (g$kind == "ods_listing") {
-    eng$session$ods_listing <- g$open
+    eng_set_ods_dest(eng, ods_dest_set_open(eng$ods_dest, "listing", isTRUE(g$open)))
   }
   if (g$kind == "ods_all_close") {
     ods_close_all(eng, g$line)
   }
   invisible()
+}
+
+# Accumulate HTML output pieces of steps in an environment keyed by sequence
+# number so appending never copies earlier pieces (linear total work). Readers
+# materialize the flat list once from keys 1..html_n.
+eng_html_append <- function(eng, values) {
+  nv <- length(values)
+  if (nv == 0L) {
+    return(invisible(NULL))
+  }
+  n0 <- eng$html_n %||% 0L
+  chunk <- values
+  names(chunk) <- as.character(seq.int(n0 + 1L, length.out = nv))
+  list2env(chunk, envir = eng$html_env)
+  eng$html_n <- n0 + nv
+  invisible(NULL)
+}
+
+eng_html_values <- function(eng) {
+  n <- eng$html_n %||% 0L
+  if (n == 0L) {
+    return(list())
+  }
+  unname(mget(as.character(seq_len(n)), envir = eng$html_env, inherits = FALSE))
 }
 
 # TITLE<n> / FOOTNOTE<n> `g` on the lines `cur`: lines 1..n-1 are kept
@@ -2636,17 +2653,15 @@ title_styled_set <- function(cur, g) {
 # ODS _ALL_ CLOSE: the LISTING and HTML destinations close, an open ODS HTML
 # FILE= or ODS RTF document is written.
 ods_close_all <- function(eng, line) {
-  s <- eng$session
   # the OUTPUT destination closes too: pending ODS OUTPUT requests end
   eng_set_ods_settings(eng, ods_output = list())
-  if (!is.null(s$ods_html_file)) {
+  if (!is.null(eng$ods_dest@html_file)) {
     engine_global(eng, list(type = "global", kind = "ods_html", open = FALSE, line = line))
   }
-  if (!is.null(s$ods_rtf)) {
+  if (!is.null(eng$ods_dest@rtf_file)) {
     engine_global(eng, list(type = "global", kind = "ods_rtf", open = FALSE, line = line))
   }
-  s$ods_html <- FALSE
-  s$ods_listing <- FALSE
+  eng_set_ods_dest(eng, ods_dest_set_open(eng$ods_dest, c("listing", "html"), FALSE))
   invisible()
 }
 
@@ -2654,10 +2669,11 @@ ods_close_all <- function(eng, line) {
 # CLOSE with ODS HTML CLOSE), no ODS HTML FILE= or RTF document open and no
 # ODS OUTPUT request pending (the OUTPUT destination is open then).
 ods_no_destination <- function(s) {
-  !isTRUE(s$ods_listing) &&
-    !isTRUE(s$ods_html) &&
-    is.null(s$ods_html_file) &&
-    is.null(s$ods_rtf) &&
+  d <- s$ods_dest
+  !isTRUE(d@listing_open) &&
+    !isTRUE(d@html_open) &&
+    is.null(d@html_file) &&
+    is.null(d@rtf_file) &&
     !length(s$ods_settings@ods_output)
 }
 
@@ -2799,10 +2815,10 @@ engine_program <- function(eng, code) {
   partial <- isTRUE(eng$deferred) || isTRUE(eng$deferred_chunks)
   # the RTF file is written when the destination closes; a program that
   # leaves it open would write no file here
-  if (!partial && !is.null(eng$session$ods_rtf)) {
+  if (!partial && !is.null(eng$ods_dest@rtf_file)) {
     abort_unsupported("an ODS RTF destination that the program does not close (ODS RTF CLOSE;)")
   }
-  if (!partial && !is.null(eng$session$ods_html_file)) {
+  if (!partial && !is.null(eng$ods_dest@html_file)) {
     abort_unsupported(
       "an ODS HTML FILE= destination that the program does not close (ODS HTML CLOSE;)"
     )
@@ -3185,7 +3201,7 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
   }
   # a closed LISTING destination: no pages; with no destination open at all
   # the WARNING (the step layer writes it before the step's NOTEs)
-  if (!isTRUE(eng$session$ods_listing)) {
+  if (!isTRUE(eng$ods_dest@listing_open)) {
     if (warn && ods_no_destination(eng$session)) {
       # (where PROC DATASETS writes it among its NOTEs is not implemented)
       if (identical(proc, "datasets")) {
@@ -3256,8 +3272,8 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
   # the NOTE "The PROCEDURE ... printed page N.")
   n_new <- sum(startsWith(pages, "\f")) +
     (length(pages) > 0L && first && !startsWith(pages[1L], "\f"))
-  done <- eng$session$lst_page_count %||% 0L
-  eng$session$lst_page_count <- done + n_new
+  done <- eng$ods_dest@lst_page_count
+  eng_set_ods_dest(eng, ods_dest_with_pages(eng$ods_dest, n_new))
   if (n_new) {
     log_printed_add(eng, proc %||% "data", done + 1L, done + n_new)
   }
@@ -3309,7 +3325,7 @@ engine_flush <- function(eng) {
   # appended in place (c() copied the whole listing per submission)
   env_append_vec(s, "listing", as.character(eng$listing))
   s$ods_settings <- eng$ods_settings
-  session_ods_dest_sync(s)
+  s$ods_dest <- eng$ods_dest
   # the subscribers of the session events (the results page, ide_hooks.R)
   session_emit("program_finished", s)
   invisible()
@@ -3414,7 +3430,7 @@ engine_result <- function(eng) {
       error_line = eng$error_line %||% NA_integer_
     ),
     # the procedure outputs of the HTML destination (sas_ods_html())
-    html_output = eng$html,
+    html_output = eng_html_values(eng),
     # the listing with its page marks (printed by lst_console())
     listing_pages = eng$listing,
     # the user formats of the session (sas_view() of the result)

@@ -1,5 +1,20 @@
 # sasonr (development version)
 
+* Breaking: the five legacy destination fields on `SasSession` (`ods_listing`,
+  `ods_html`, `ods_html_file`, `ods_rtf` and `lst_page_count`) are removed.
+  Open destinations, open HTML and RTF file buffers and the listing page count
+  now live in the authoritative `sas_ods_dest` value on `session$ods_dest`
+  (and `eng$ods_dest` during submissions), read through its `listing_open`,
+  `html_open`, `html_file`, `rtf_file` and `lst_page_count` properties. The
+  session method of `sas_ods_html()` now lives in this package and reads
+  `session$ods_dest`.
+* Breaking: the session's cumulative ODS table store is removed — the read-only
+  `s$ods` active binding and `$ods_append()` method on `SasSession` are gone.
+  Read per-step or per-submission ODS tables from results instead:
+  `sas_run(...)$ods` (a `sas_ods` value with `@tables`, `@names`, `@paths` and
+  `@output`) or a procedure result's `@ods`. `session$ods_settings` and
+  `session$ods_dest` remain the session's two ODS value fields.
+
 * Internal: add the internal S7 `sas_symtab` boundary value and pure symbol-table
   helpers, plus boundary snapshot and in-place restore helpers, while live macro
   variables stay environment-backed and mutated in place during expansion.

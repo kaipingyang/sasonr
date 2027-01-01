@@ -507,7 +507,7 @@ proc_merge_session <- function(s, res, step) {
 # engine_add_listing()).  Otherwise the listing is not rendered.
 proc_listing_needed <- function(s, step) {
   o <- s$options
-  isTRUE(s$ods_listing) ||
+  isTRUE(s$ods_dest@listing_open) ||
     ods_no_destination(s) ||
     !identical(o$missing %||% ".", ".") ||
     (identical(o$byline, FALSE) &&

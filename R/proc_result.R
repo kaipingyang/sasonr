@@ -190,8 +190,8 @@ sas_proc_ods <- S7::new_class(
 )
 
 # Stamp one procedure result's ODS tables with the step's ODS settings
-# context (titles, footnotes, segments, proclabel, escapechar and step number)
-# via sasonr.ods stamping helpers; returns a new result value.
+# context (titles, footnotes, segments, proclabel, escapechar, styled flag and
+# step number) via sasonr.ods stamping helpers; returns a new result value.
 proc_result_stamp_context <- function(res, ods_settings, step_no = 0L) {
   if (!inherits(res, "sasonr_proc_result")) {
     return(res)
@@ -207,6 +207,7 @@ proc_result_stamp_context <- function(res, ods_settings, step_no = 0L) {
     footnote_segs = ods_settings@footnote_segs,
     proclabel = ods_settings@proclabel,
     escapechar = ods_settings@escapechar,
+    styled = any(ods_settings@titles_styled) || any(ods_settings@footnotes_styled),
     step = st
   )
   tabs <- do.call(ods_stamp_tables, c(list(res$tables), props))
