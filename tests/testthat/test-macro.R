@@ -128,6 +128,30 @@ test_that("%SYSFUNC supports a small function set and formats", {
   expect_error(sas_run("%put %sysfunc(rand(uniform));"), class = "sasonr_unsupported")
 })
 
+test_that("%SYSFUNC EXIST reads session WORK through the supplied member lookup", {
+  expect_identical(
+    mlog(
+      "data a; x = 1; run; %put %sysfunc(exist(a)) %sysfunc(exist(work.a)) %sysfunc(exist(work.zzz));"
+    ),
+    "1 1 0"
+  )
+  expect_s3_class(
+    sas_translate("%put %sysfunc(exist(a));"),
+    "sasonr_translation"
+  )
+  ses <- new_macro_session()
+  ses$executes <- FALSE
+  expect_error(mac_sysfunc("exist(a)", 1L, ses), class = "sasonr_runtime_error")
+  ses$executes <- TRUE
+  expect_error(mac_sysfunc("exist(a)", 1L, ses), class = "sasonr_runtime_error")
+})
+
+test_that("macro format checks keep format name and width error classes", {
+  expect_error(mac_parse_format("nosuchfmt8."), class = "sasonr_unsupported")
+  expect_error(mac_parse_format("percent2."), class = "sasonr_syntax_error")
+  expect_identical(mac_parse_format("date9.")$name, "date")
+})
+
 test_that("%SYSFUNC OPEN on a libref reads only the header, not rows", {
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)

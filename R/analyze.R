@@ -1011,14 +1011,7 @@ an_cond_check <- function(e, st, line) {
 # Statement annotation ----------------------------------------------------
 
 check_format <- function(fmt, line) {
-  if (is.null(fmt)) {
-    return(invisible())
-  }
-  if (!fmt_known(fmt) || (fmt$name == "" && is.na(fmt$w) && !fmt$char)) {
-    abort_unsupported(paste0("format ", fmt$text), line)
-  }
-  check_format_width(fmt, line)
-  if (is.null(user_fmt(fmt$name, fmt$char))) feature_check("format", fmt_registry_name(fmt), line)
+  fmt_check(fmt, line)
 }
 
 # The type of an assignment's target (from the value when the target is
