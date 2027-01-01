@@ -415,3 +415,5 @@ ods_escapechar_check <- function(eng, step, env) {
   }
   invisible()
 }
+
+html_center <- function(o) if (isTRUE(o$center_set)) isTRUE(o$center) else TRUE
