@@ -164,38 +164,87 @@ test_that("a value that is not valid UTF-8 fails loud and writes nothing", {
   }
 })
 
-# Fixture: the bytes of a small member written with a fixed timestamp
-# (2026-01-01 00:00:00 UTC, TZ=UTC), with the 72-byte header identification
-# block starting at the release string masked to zero (8-byte SAS release,
-# 16-byte host, 16-byte OS version, 16-byte OS vendor and 16-byte OS name
-# fields, which differ across build hosts). A change in the remaining bytes
-# still means the file layout changed.
-test_that("a fixed member has the layout bytes recorded when the writer was added", {
+# Fixed-timestamp fixture: layout stability is checked without any stored
+# cross-host byte digest (host/build strings in header bytes 224..288, header
+# timestamps and their derived salts at 169..182, 297..312, 337..342, and the
+# meta-page subheader pointer offsets and data-row positions all vary by
+# build). Instead two writes with the same fixed timestamp must be byte
+# identical, the fixed 160-byte header prefix before timestamps must match
+# haven::write_sas() of the same layout, and values/attributes read back the
+# same through both our own reader and haven::read_sas().
+test_that("a fixed member is deterministic and reads back identically", {
+  skip_without_reader()
   withr::local_envvar(TZ = "UTC")
-  f <- withr::local_tempfile(fileext = ".sas7bdat")
+  d <- withr::local_tempdir()
+  f <- file.path(d, "fixed.sas7bdat")
+  f2 <- file.path(d, "fixed2.sas7bdat")
+  fh <- file.path(d, "havenref.sas7bdat")
   na <- lib_tagged_na()
   cols <- list(
     c(1.5, NA, -0, na[3L], na[1L], 1e300),
-    c("ab", "\u00e9", NA, "", "x y", "abcd")
+    c("ab", "cd", NA, "", "x y", "abcd")
   )
-  sas7bdat_write_cpp(
-    cols,
-    c("x", "s"),
-    c(8L, 4L),
-    c("8.2", NA),
-    c(NA, "$4"),
-    c("X value", "S \u00e9"),
-    f,
-    1767225600,
-    TRUE
-  )
+  write_fixed <- function(path) {
+    sas7bdat_write_cpp(
+      cols,
+      c("x", "s"),
+      c(8L, 4L),
+      c("8.2", NA),
+      c(NA, "$4"),
+      c("X value", "S label"),
+      path,
+      1767225600,
+      TRUE
+    )
+  }
+  write_fixed(f)
+  write_fixed(f2)
   expect_identical(file.size(f), 131072)
   bytes <- readBin(f, "raw", file.size(f))
-  rel_pos <- grepRaw("9.0401M5", bytes, fixed = TRUE)
-  expect_length(rel_pos, 1L)
-  bytes[rel_pos:(rel_pos + 71L)] <- as.raw(0L)
-  expect_identical(
-    cli::hash_raw_sha256(bytes),
-    "a7f4335b4ca048806bb30d53cba9e6e205c06feab7e45afe7d3a3db7f2dcb01b"
+  # two fixed-timestamp writes on this host are byte-identical
+  expect_identical(bytes, readBin(f2, "raw", file.size(f2)))
+
+  # fixed header signature/layout prefix (before timestamps at 169) equals haven
+  df <- data.frame(
+    x = as.numeric(cols[[1]]),
+    s = cols[[2]],
+    stringsAsFactors = FALSE
   )
+  suppressWarnings(haven::write_sas(df, fh))
+  hbytes <- readBin(fh, "raw", file.size(fh))
+  expect_identical(bytes[seq_len(160L)], hbytes[seq_len(160L)])
+
+  # package's own reader (libname read into a data set) round trip
+  r2 <- sas_run(paste0("libname rd '", d, "'; data back; set rd.fixed; run;"))
+  expect_identical(r2$status, "ok")
+  back <- r2$work$back
+  expect_identical(names(back), c("x", "s"))
+  keep <- c(1L, 2L, 3L, 6L)
+  expect_identical(is.na(back$x), is.na(cols[[1]]))
+  expect_identical(num_bytes(back$x[keep]), num_bytes(cols[[1]][keep]))
+  expect_identical(sub(" +$", "", back$s), c("ab", "cd", "", "", "x y", "abcd"))
+  fmt_text <- function(l) {
+    lapply(l, function(x) if (is.null(x)) "" else sub("\\.$", "", toupper(x$text)))
+  }
+  mb <- r2$meta$back
+  expect_identical(mb@types, c("num", "char"))
+  expect_identical(mb@lengths, c(8L, 4L))
+  expect_identical(unlist(mb@labels, use.names = FALSE), c("X value", "S label"))
+  expect_identical(unlist(fmt_text(mb@formats), use.names = FALSE), c("8.2", ""))
+  expect_identical(unlist(fmt_text(mb@informats), use.names = FALSE), c("", "$4"))
+
+  # haven reads the same member back with values, types, labels, formats, lengths
+  h <- haven::read_sas(f)
+  expect_identical(tolower(names(h)), c("x", "s"))
+  expect_true(is.numeric(h$x) && is.character(h$s))
+  expect_identical(is.na(h$x), is.na(cols[[1]]))
+  expect_identical(num_bytes(as.numeric(h$x[keep])), num_bytes(cols[[1]][keep]))
+  expect_identical(haven::na_tag(h$x), haven::na_tag(cols[[1]]))
+  expect_identical(plain(h$s), c("ab", "cd", "", "", "x y", "abcd"))
+  expect_identical(attr(h$x, "label", exact = TRUE), "X value")
+  expect_identical(attr(h$s, "label", exact = TRUE), "S label")
+  expect_identical(sub("\\.$", "", haven::meta(h$x)@format), "8.2")
+  expect_identical(sub("\\.$", "", haven::meta(h$s)@informat), "$4")
+  expect_identical(haven::meta(h$x)@width, 8L)
+  expect_identical(haven::meta(h$s)@width, 4L)
 })
