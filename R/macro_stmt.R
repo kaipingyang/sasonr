@@ -45,23 +45,24 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   ) {
     abort_unsupported(paste0("OPTIONS MLOGIC with the macro statement %", toupper(nm)), line)
   }
-  if (isTRUE(ses$mlogic) && length(ses$frames) == 0L && nm == "if") {
+  if (isTRUE(mac_opt_get("mlogic")) && length(ses$frames) == 0L && nm == "if") {
     abort_unsupported("OPTIONS MLOGIC with an open-code %IF", line)
   }
+  ad <- mac_ctx()
   switch(
     nm,
     let = {
-      if (!is.null(ses$rt_vars)) {
-        ses$rt_ctx <- "let"
-        ses$rt_let_hit <- FALSE
-        on.exit(ses$rt_ctx <- NULL, add = TRUE)
+      if (!is.null(ad$rt_vars)) {
+        ad$rt_ctx <- "let"
+        ad$rt_let_hit <- FALSE
+        on.exit(ad$rt_ctx <- NULL, add = TRUE)
       }
       mp_let(src, ses)
     },
     put = {
-      if (!is.null(ses$rt_vars)) {
-        ses$rt_ctx <- "put"
-        on.exit(ses$rt_ctx <- NULL, add = TRUE)
+      if (!is.null(ad$rt_vars)) {
+        ad$rt_ctx <- "put"
+        on.exit(ad$rt_ctx <- NULL, add = TRUE)
       }
       # an open-code %PUT that follows RUN or QUIT (only blanks and comments
       # in between): the WARNINGs of its unresolved references come before
@@ -189,10 +190,11 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
           !isTRUE(sink$step) &&
           isTRUE(sink$at_stmt_start())
       ) {
-        has_user_autocall <- !is.null(ses$sasautos) &&
-          length(setdiff(ses$sasautos, "sasautos")) > 0L
+        sa <- mac_opt_get("sasautos")
+        has_user_autocall <- !is.null(sa) &&
+          length(setdiff(sa, "sasautos")) > 0L
         if (
-          !isTRUE(ses$mautosource) &&
+          !isTRUE(mac_opt_get("mautosource")) &&
             has_user_autocall &&
             grepl("[^[:space:]]", src_text(src, src$i, src$n))
         ) {
@@ -275,12 +277,13 @@ mp_let <- function(src, ses) {
   mac_mlogic_stmt(ses, seq0, paste0("%LET (variable name is ", toupper(name), ")"), line)
   mv_let(ses, name, mq_strip(v$text))
   # sas_translate(): a value made from a run-time value is one too (mv_rt_read())
-  if (!is.null(ses$rt_vars)) {
+  ad <- mac_ctx()
+  if (!is.null(ad$rt_vars)) {
     lname <- tolower(name)
-    ses$rt_vars <- if (isTRUE(ses$rt_let_hit)) {
-      union(ses$rt_vars, lname)
+    ad$rt_vars <- if (isTRUE(ad$rt_let_hit)) {
+      union(ad$rt_vars, lname)
     } else {
-      setdiff(ses$rt_vars, lname)
+      setdiff(ad$rt_vars, lname)
     }
   }
 }
@@ -1051,8 +1054,9 @@ mp_define <- function(src, ses) {
     if (!is.null(ses$macros[[name]])) {
       ses$macros[[name]] <- NULL
     }
-    if (!is.null(ses$mp_tab)) {
-      ses$mp_tab[[name]] <- NULL
+    ad <- mac_ctx()
+    if (!is.null(ad$mp_tab)) {
+      ad$mp_tab[[name]] <- NULL
     }
     return(invisible())
   }
@@ -1064,7 +1068,7 @@ mp_define <- function(src, ses) {
     # macro runs); the IN delimiter: its own MINDELIMITER= or the system
     # option when the macro is compiled
     minop = minop,
-    mindelim = mindelim %||% ses$mindelimiter %||% " ",
+    mindelim = mindelim %||% mac_opt_get("mindelimiter") %||% " ",
     body = body_text,
     # the definition text as written and the place data derived from it
     raw_body = raw_body,
@@ -1086,8 +1090,9 @@ mp_define <- function(src, ses) {
     }
   )
   # a redefined macro invalidates the place tables cached for its text
-  if (!is.null(ses$mp_tab)) {
-    ses$mp_tab[[name]] <- NULL
+  ad <- mac_ctx()
+  if (!is.null(ad$mp_tab)) {
+    ad$mp_tab[[name]] <- NULL
   }
   invisible()
 }
@@ -1192,7 +1197,8 @@ mp_call <- function(def, src, ses, sink) {
   narrow_g0 <- FALSE
   narrow_w <- character(0L)
   narrow_loc <- character(0L)
-  if (!is.null(ses$rt_vars)) {
+  ad <- mac_ctx()
+  if (!is.null(ad$rt_vars)) {
     macro_static_local_cached(def, ses)
     summ <- macro_static_all_cached(ses)
     sone <- summ[[tolower(def$name)]]
@@ -1202,7 +1208,7 @@ mp_call <- function(def, src, ses, sink) {
         narrow_w <- unique(c(sone$step_written %||% character(), sone$free_writes %||% character()))
         narrow_loc <- sone$local_names %||% character(0L)
       } else {
-        ses$rt_touch_other <- TRUE
+        ad$rt_touch_other <- TRUE
         signalCondition(structure(
           list(sas_line = as.integer(mline)),
           class = c("sasonr_macro_interleave_defer", "condition")
@@ -1290,12 +1296,12 @@ mp_call <- function(def, src, ses, sink) {
     # Interleaved macro skipped at translation time; its written macro variables
     # become run-time values so only steps reading them defer at run time.
     w_use <- setdiff(narrow_w, narrow_loc)
-    ses$rt_vars <- union(ses$rt_vars, w_use)
+    ad$rt_vars <- union(ad$rt_vars, w_use)
     end_l <- src_line(src, max(1L, src$i - 1L)) %||% line
     a_l <- min(as.integer(line), as.integer(end_l))
     b_l <- max(as.integer(line), as.integer(end_l))
-    if (is.function(ses$on_gate0_skip)) {
-      ses$on_gate0_skip(w_use, a_l, b_l, tolower(def$name))
+    if (is.function(ad$on_gate0_skip)) {
+      ad$on_gate0_skip(w_use, a_l, b_l, tolower(def$name))
     }
     return(invisible())
   }
@@ -1317,13 +1323,13 @@ mp_call <- function(def, src, ses, sink) {
   # mp_define()); only the reported columns and pieces depend on the call's
   # base column: cached per (macro, base), so a macro called in a %DO loop
   # computes them once
-  if (is.null(ses$mp_tab)) {
-    ses$mp_tab <- list()
+  if (is.null(ad$mp_tab)) {
+    ad$mp_tab <- list()
   }
-  tab_cache <- ses$mp_tab[[def$name]]
+  tab_cache <- ad$mp_tab[[def$name]]
   if (is.null(tab_cache)) {
     tab_cache <- new.env(parent = emptyenv())
-    ses$mp_tab[[def$name]] <- tab_cache
+    ad$mp_tab[[def$name]] <- tab_cache
   }
   tab_key <- as.character(mbase)
   ptab <- tab_cache[[tab_key]]
@@ -1432,16 +1438,21 @@ mp_call <- function(def, src, ses, sink) {
 # LINESIZE at blanks with continuation lines indented by 6.  Only inside a
 # macro; the statements traced are those of mp_call(), %LET, %PUT, %LOCAL,
 # %GLOBAL, %IF and %DO; any other macro statement under MLOGIC fails loud.
-mac_mlogic_on <- function(ses) isTRUE(ses$mlogic) && length(ses$frames) > 0L
+mac_mlogic_on <- function(ses) isTRUE(mac_opt_get("mlogic")) && length(ses$frames) > 0L
 
 mac_mlogic <- function(ses, msg) {
   if (!mac_mlogic_on(ses)) {
     return(invisible())
   }
   names <- toupper(vapply(ses$frames, `[[`, "", "name"))
-  nm <- if (isTRUE(ses$mlogicnest)) paste(names, collapse = ".") else names[length(names)]
-  if (is.function(ses$on_mlogic)) {
-    ses$on_mlogic(paste0("MLOGIC(", nm, "):  ", msg))
+  nm <- if (isTRUE(mac_opt_get("mlogicnest"))) {
+    paste(names, collapse = ".")
+  } else {
+    names[length(names)]
+  }
+  cb <- mac_ctx()$on_mlogic
+  if (is.function(cb)) {
+    cb(paste0("MLOGIC(", nm, "):  ", msg))
   }
   invisible()
 }
@@ -1456,7 +1467,7 @@ mac_raw <- function(src, a, b) {
 # quoted value, a line longer than LINESIZE, && and &= references are not
 # implemented (they fail loud).
 mac_symbolgen <- function(ses, name, v) {
-  if (!isTRUE(ses$symbolgen)) {
+  if (!isTRUE(mac_opt_get("symbolgen"))) {
     return(invisible())
   }
   txt <- paste0("SYMBOLGEN:  Macro variable ", toupper(name), " resolves to ", v)
@@ -1470,38 +1481,42 @@ mac_symbolgen <- function(ses, name, v) {
       paste0("OPTIONS SYMBOLGEN for the value of ", toupper(name), " (empty, quoted or long)")
     )
   }
-  if (is.function(ses$on_mlogic)) {
-    ses$on_mlogic(chr_rtrim(txt))
+  cb <- mac_ctx()$on_mlogic
+  if (is.function(cb)) {
+    cb(chr_rtrim(txt))
   }
   invisible()
 }
 
 # The macro options of OPTIONS statement `g` (engine_global(),
 # engine_step_options()).
-macro_apply_options <- function(ses, g) {
+macro_apply_options <- function(session, g) {
   for (opt in g$opts) {
-    switch(
+    pair <- switch(
       opt,
-      symbolgen = ses$symbolgen <- TRUE,
-      nosymbolgen = ses$symbolgen <- FALSE,
-      mlogic = ses$mlogic <- TRUE,
-      nomlogic = ses$mlogic <- FALSE,
-      mlogicnest = ses$mlogicnest <- TRUE,
-      nomlogicnest = ses$mlogicnest <- FALSE,
-      minoperator = ses$minoperator <- TRUE,
-      nominoperator = ses$minoperator <- FALSE,
-      mautosource = ses$mautosource <- TRUE,
-      nomautosource = ses$mautosource <- FALSE,
-      mrecall = ses$mrecall <- TRUE,
-      nomrecall = ses$mrecall <- FALSE,
+      symbolgen = list("symbolgen", TRUE),
+      nosymbolgen = list("symbolgen", FALSE),
+      mlogic = list("mlogic", TRUE),
+      nomlogic = list("mlogic", FALSE),
+      mlogicnest = list("mlogicnest", TRUE),
+      nomlogicnest = list("mlogicnest", FALSE),
+      minoperator = list("minoperator", TRUE),
+      nominoperator = list("minoperator", FALSE),
+      mautosource = list("mautosource", TRUE),
+      nomautosource = list("mautosource", FALSE),
+      mrecall = list("mrecall", TRUE),
+      nomrecall = list("mrecall", FALSE),
       NULL
     )
+    if (!is.null(pair)) {
+      mac_option_set(session, pair[[1L]], pair[[2L]])
+    }
   }
   if (!is.null(g$vals$mindelimiter)) {
-    ses$mindelimiter <- g$vals$mindelimiter
+    mac_option_set(session, "mindelimiter", g$vals$mindelimiter)
   }
   if (!is.null(g$vals$sasautos)) {
-    ses$sasautos <- g$vals$sasautos
+    mac_option_set(session, "sasautos", g$vals$sasautos)
   }
   invisible()
 }
@@ -1516,11 +1531,11 @@ mac_in_opts <- function(ses) {
   }
   k <- length(ses$frames)
   fr <- if (k > 0L) ses$frames[[k]] else NULL
-  on <- if (!is.null(fr$minop)) fr$minop else isTRUE(ses$minoperator)
+  on <- if (!is.null(fr$minop)) fr$minop else isTRUE(mac_opt_get("minoperator"))
   if (!on) {
     return(NULL)
   }
-  list(delim = if (k > 0L) fr$mindelim %||% " " else ses$mindelimiter %||% " ")
+  list(delim = if (k > 0L) fr$mindelim %||% " " else mac_opt_get("mindelimiter") %||% " ")
 }
 
 # The SAS autocall macros sasonr implements itself: under NOMAUTOSOURCE or a
@@ -1543,8 +1558,8 @@ mac_autocall_check <- function(ses, nm, line) {
   if (!nm %in% mac_autocall_builtin) {
     return(invisible())
   }
-  sa <- ses$sasautos
-  if (identical(ses$mautosource, FALSE) || (!is.null(sa) && !"sasautos" %in% sa)) {
+  sa <- mac_opt_get("sasautos")
+  if (identical(mac_opt_get("mautosource"), FALSE) || (!is.null(sa) && !"sasautos" %in% sa)) {
     abort_unsupported(
       paste0(
         "the autocall macro %",
@@ -1564,10 +1579,11 @@ mac_autocall_check <- function(ses, nm, line) {
 # the member still fail loud; the directory search and compilation are the
 # implemented part.
 mac_autocall_search <- function(ses, nm, line) {
-  sa <- ses$sasautos
-  if (identical(ses$mautosource, FALSE) || is.null(sa)) {
+  sa <- mac_opt_get("sasautos")
+  if (identical(mac_opt_get("mautosource"), FALSE) || is.null(sa)) {
     return(invisible())
   }
+  cc <- mac_cache()
   other <- setdiff(sa, "sasautos")
   paths <- substring(other[startsWith(other, "'")], 2L)
   if (length(paths) < length(other)) {
@@ -1580,20 +1596,20 @@ mac_autocall_search <- function(ses, nm, line) {
       line
     )
   }
-  if (is.null(ses$autocall_tried)) {
-    ses$autocall_tried <- new.env(parent = emptyenv())
+  if (is.null(cc$autocall_tried)) {
+    cc$autocall_tried <- new.env(parent = emptyenv())
   }
   if (
-    !isTRUE(ses$mrecall) &&
-      exists(nm, envir = ses$autocall_tried, inherits = FALSE)
+    !isTRUE(mac_opt_get("mrecall")) &&
+      exists(nm, envir = cc$autocall_tried, inherits = FALSE)
   ) {
     return(invisible())
   }
-  if (!isTRUE(ses$mrecall)) {
-    assign(nm, TRUE, envir = ses$autocall_tried)
+  if (!isTRUE(mac_opt_get("mrecall"))) {
+    assign(nm, TRUE, envir = cc$autocall_tried)
   }
-  if (is.null(ses$autocall_loaded)) {
-    ses$autocall_loaded <- new.env(parent = emptyenv())
+  if (is.null(cc$autocall_loaded)) {
+    cc$autocall_loaded <- new.env(parent = emptyenv())
   }
   for (p in paths) {
     f <- file.path(p, paste0(nm, ".sas"))
@@ -1601,7 +1617,7 @@ mac_autocall_search <- function(ses, nm, line) {
       next
     }
     key <- normalizePath(f, winslash = "/", mustWork = FALSE)
-    if (!exists(key, envir = ses$autocall_loaded, inherits = FALSE)) {
+    if (!exists(key, envir = cc$autocall_loaded, inherits = FALSE)) {
       txt <- paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
       msink <- str_sink()
       old_line <- ses$line
@@ -1614,7 +1630,7 @@ mac_autocall_search <- function(ses, nm, line) {
           line
         )
       }
-      assign(key, TRUE, envir = ses$autocall_loaded)
+      assign(key, TRUE, envir = cc$autocall_loaded)
     }
     return(invisible())
   }
@@ -1629,7 +1645,7 @@ mac_autocall_search <- function(ses, nm, line) {
         "          To use the autocall facility again, set OPTION MAUTOSOURCE."
       )
     )
-    ses$mautosource <- FALSE
+    mac_option_set(sas_rt_active(), "mautosource", FALSE)
   }
   invisible()
 }

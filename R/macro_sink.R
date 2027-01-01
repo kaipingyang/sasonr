@@ -104,6 +104,7 @@ code_sink <- function(ses) {
   # step's text is built; cleared here as well as in flush_upto())
   ses$in_step <- FALSE
   ses$macro_error <- NULL
+  ad <- mac_ctx()
   s <- new.env(parent = emptyenv())
   s$compiler <- TRUE
 
@@ -193,7 +194,7 @@ code_sink <- function(ses) {
   # inside a DATA or PROC step other than PROC SQL (from its DATA / PROC
   # statement to its RUN / QUIT, the end of its data lines or the next step)
   step <- FALSE
-  ses$step_opts <- NULL
+  ad$step_opts <- NULL
 
   ints <- function(parts) unlist(parts, use.names = FALSE) %||% integer()
   acc_cp <- function() {
@@ -275,7 +276,7 @@ code_sink <- function(ses) {
     ct_parts <<- list()
     ct_ids <<- character()
   }
-  flush_upto <- function(p) {
+  flush_upto <- function(p, dd = NULL) {
     acc <- acc_cp()
     cp <- acc[seq_len(p)]
     rest <- acc[seq.int(p + 1L, length.out = length(acc) - p)]
@@ -316,15 +317,14 @@ code_sink <- function(ses) {
     )
     line <- acc_line
     acc_line <<- if (acc_n > 0L) line + nl_text else NA_integer_
-    ses$exec_prov <- prov
     if (!all(sink_is_blank(cp))) {
-      ses$exec(intToUtf8(cp), if (is.na(line)) 1L else line)
+      ad$exec(intToUtf8(cp), if (is.na(line)) 1L else line, prov, dd)
     }
   }
   step_done <- function() {
     step <<- FALSE
     ses$in_step <- FALSE
-    ses$step_opts <- NULL
+    ad$step_opts <- NULL
   }
   # a run of statement text
   push <- function(x) {
@@ -386,14 +386,11 @@ code_sink <- function(ses) {
       if (first == "quit") {
         dd <<- FALSE
       }
-      ses$exec_dd <- list(cont = cont, open = dd_run)
-      on.exit(ses$exec_dd <- NULL, add = TRUE)
-      flush_upto(pos)
-      ses$exec_dd <- NULL
+      flush_upto(pos, list(cont = cont, open = dd_run))
       step_done()
       # QUIT after a RUN group: the procedure ends here
-      if (open && !cont && is.function(ses$on_dd_end)) {
-        ses$on_dd_end(stmt_line)
+      if (open && !cont && is.function(ad$on_dd_end)) {
+        ad$on_dd_end(stmt_line)
       }
       return(pos)
     } else if (dd_run && any(first == dd_run_group_words)) {
@@ -439,8 +436,8 @@ code_sink <- function(ses) {
         )
       }
       # the next step ends PROC DATASETS, active after a RUN group
-      if (dd_run && is.function(ses$on_dd_end)) {
-        ses$on_dd_end(NA_integer_)
+      if (dd_run && is.function(ad$on_dd_end)) {
+        ad$on_dd_end(NA_integer_)
       }
       shift <- 0L
       if (!is.na(begin) && begin > 1L) {
@@ -475,12 +472,12 @@ code_sink <- function(ses) {
     } else if (
       step &&
         (first == "options" || first == "option") &&
-        is.function(ses$on_step_options) &&
+        is.function(ad$on_step_options) &&
         !substr(rest, 1L, 1L) %in% c("=", "+", "{", "(", "[")
     ) {
       # not an assignment, sum statement or array element named OPTIONS
       # (the same distinction as parse_statement())
-      ses$on_step_options(intToUtf8(acc_cp()[begin:pos]), stmt_line)
+      ad$on_step_options(intToUtf8(acc_cp()[begin:pos]), stmt_line)
     }
     0L
   }
@@ -493,8 +490,8 @@ code_sink <- function(ses) {
     }
     mp[[depth]] <<- list(name = b$name, cp = integer())
     txt <- intToUtf8(b$cp)
-    if (grepl("\\S", txt) && is.function(ses$on_mprint)) {
-      ses$on_mprint(txt, b$name, ses$line)
+    if (grepl("\\S", txt) && is.function(ad$on_mprint)) {
+      ad$on_mprint(txt, b$name, ses$line)
     }
     invisible()
   }

@@ -399,12 +399,14 @@ sysfunc_spec_from_registry <- function(fname) {
 }
 
 # %SYSFUNC data set functions: OPEN returns a handle, ATTRN/VARNUM read the
-# member behind it, CLOSE releases it.  Handles live on the macro session.
+# member behind it, CLOSE releases it.  Handles live in the run adapter context
+# (closed when the submission ends and in session_leave()).
 mac_sysfunc_handles <- function(ses) {
-  if (is.null(ses$sysfunc_open)) {
-    ses$sysfunc_open <- new.env(parent = emptyenv())
+  ad <- mac_ctx()
+  if (is.null(ad$open_handles)) {
+    ad$open_handles <- new.env(parent = emptyenv())
   }
-  ses$sysfunc_open
+  ad$open_handles
 }
 
 mac_sysfunc_member <- function(handle, line, ses) {
@@ -428,7 +430,8 @@ mac_sysfunc_member_info <- function(nm, line, ses) {
     d <- get(nm, envir = s$work, inherits = FALSE)
     return(list(vars = names(d), nobs = nrow(d)))
   }
-  info <- if (is.function(ses$on_ds_meta)) ses$on_ds_meta(nm, line) else NULL
+  cb <- mac_ctx()$on_ds_meta
+  info <- if (is.function(cb)) cb(nm, line) else NULL
   if (is.null(info)) {
     abort_runtime("%SYSFUNC data set function: the member header cannot be read", line)
   }
@@ -436,7 +439,8 @@ mac_sysfunc_member_info <- function(nm, line, ses) {
 }
 
 mac_sysfunc_open <- function(name, line, ses) {
-  if (!isTRUE(ses$executes)) {
+  ad <- mac_ctx()
+  if (!isTRUE(ad$executes)) {
     abort_runtime("%SYSFUNC(OPEN) needs the steps before it to have run", line)
   }
   nm <- tolower(strip_both(name[1]))
@@ -447,7 +451,8 @@ mac_sysfunc_open <- function(name, line, ses) {
       return(0L)
     }
   } else if (!exists(nm, envir = s$work, inherits = FALSE)) {
-    if (!is.function(ses$on_ds_meta) || is.null(ses$on_ds_meta(nm, line))) {
+    cb <- ad$on_ds_meta
+    if (!is.function(cb) || is.null(cb(nm, line))) {
       return(0L)
     }
   }
@@ -635,16 +640,17 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
     # EXIST: the members of WORK when the macro processor gets there (the
     # steps before have run); a translation does not run them
     exist = {
+      ad <- mac_ctx()
       if (length(vals) > 2L) {
         abort_unsupported("%SYSFUNC(EXIST) with a generation argument", line)
       }
-      if (!isTRUE(ses$executes)) {
+      if (!isTRUE(ad$executes)) {
         abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
       }
-      if (is.null(ses$exist_members)) {
+      if (is.null(ad$exist_members)) {
         abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
       }
-      sas_fn_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], members = ses$exist_members)
+      sas_fn_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], members = ad$exist_members)
     },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs
@@ -661,7 +667,7 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
         # NONOTES: the session's options, or those of an OPTIONS statement
         # compiled earlier in the current step (`step_opts`,
         # engine_step_options()).
-        so <- ses$step_opts
+        so <- mac_ctx()$step_opts
         if (isTRUE(so$unknown)) {
           abort_unsupported(
             paste0(

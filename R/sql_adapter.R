@@ -485,9 +485,10 @@ sql_layout_adapter <- function(
     session_set_last(s, plan@last$name, view = isTRUE(plan@last$view))
   }
   if (!is.null(plan@into)) {
-    s$macro$rt_vars <- union(s$macro$rt_vars %||% character(), plan@into$rt_vars)
-    s$macro$rt_prefixes <- union(
-      s$macro$rt_prefixes %||% character(),
+    ad <- mac_ctx()
+    ad$rt_vars <- union(ad$rt_vars %||% character(), plan@into$rt_vars)
+    ad$rt_prefixes <- union(
+      ad$rt_prefixes %||% character(),
       plan@into$rt_prefixes
     )
   }

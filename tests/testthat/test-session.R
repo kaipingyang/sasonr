@@ -156,8 +156,8 @@ test_that("a submission releases the session and drops its closures, also after 
   on.exit(sas_session_close(s))
   released <- function() {
     expect_false(s$busy)
-    expect_null(s$macro$exec)
-    expect_null(s$macro$on_put)
+    expect_null(s$rt$macro_ctx$exec)
+    expect_null(s$rt$macro_ctx$on_put)
     expect_null(s$rt$on_note)
     expect_null(s$rt$on_error)
     expect_null(s$rt$on_warn)

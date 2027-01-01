@@ -516,8 +516,8 @@ test_that("a submission leaves no closures or step options on the session", {
     session = s,
     on_error = "sas"
   )
-  expect_null(s$macro$on_step_options)
-  expect_null(s$macro$step_opts)
+  expect_null(s$rt$macro_ctx$on_step_options)
+  expect_null(s$rt$macro_ctx$step_opts)
   # a later submission is not refused with a stale line number
   r <- sas_run("options linesize=100 notes;\n%let d = %sysfunc(mdy(2, 30, 2024));", session = s)
   expect_identical(msgs(r), log_wrap(note, ls = 100L))

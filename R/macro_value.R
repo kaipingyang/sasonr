@@ -173,9 +173,7 @@ sas_src_resolved <- function(session, src) {
     return(src)
   }
   ms <- session$macro
-  old <- ms$symbolgen
-  ms$symbolgen <- FALSE
-  on.exit(ms$symbolgen <- old, add = TRUE)
+  withr::local_options(list(sasonr.symbolgen = FALSE), .local_envir = environment())
   sink <- str_sink()
   mp_scan(mp_src(src$text), ms, sink, mode = "code")
   src$text <- mq_unmask(sink_text(sink))

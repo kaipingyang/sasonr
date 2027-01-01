@@ -208,6 +208,88 @@ SasSession <- R6::R6Class(
 # margins_set.  The session encoding is not implemented: fixed values are used
 # where it matters (INFILE reads latin1 bytes, input.R; PROC CONTENTS reports
 # UTF-8, proc_contents.R).
+#' @noRd
+mac_opt_default <- function(name) {
+  switch(
+    name,
+    minoperator = FALSE,
+    mindelimiter = " ",
+    mautosource = TRUE,
+    mrecall = FALSE,
+    sasautos = NULL,
+    symbolgen = FALSE,
+    mlogic = FALSE,
+    mlogicnest = FALSE,
+    NULL
+  )
+}
+
+# Macro system options live as R options sasonr.<name> (spec 23 section 18).
+#' @noRd
+mac_opt_get <- function(name) {
+  getOption(paste0("sasonr.", name), mac_opt_default(name))
+}
+
+# Set one macro option for the running submission and record the session's
+# value on session$options so it persists across submissions of that session.
+#' @noRd
+mac_option_set <- function(session, name, value) {
+  if (!is.null(session)) {
+    session$options[[name]] <- value
+  }
+  options(stats::setNames(list(value), paste0("sasonr.", name)))
+  invisible()
+}
+
+# Apply a session's macro option values for the calling submission or step
+# frame, restoring the caller's R options when that frame exits.
+#' @noRd
+macro_session_local_options <- function(session, .env = parent.frame()) {
+  o <- session$options
+  nms <- c(
+    "minoperator",
+    "mindelimiter",
+    "mautosource",
+    "mrecall",
+    "sasautos",
+    "symbolgen",
+    "mlogic",
+    "mlogicnest"
+  )
+  vals <- lapply(nms, function(nm) o[[nm]])
+  vals <- stats::setNames(vals, paste0("sasonr.", nms))
+  withr::local_options(vals, .local_envir = .env)
+  invisible()
+}
+
+# Run-scoped macro adapter context (callbacks, execution mode, bridge state,
+# translation state, log marks, CALL EXECUTE queue and handle table). Held on
+# session$rt$macro_ctx, never on the macro session symbol bag.
+#' @noRd
+new_macro_ctx <- function() {
+  ad <- new.env(parent = emptyenv())
+  ad$open_handles <- new.env(parent = emptyenv())
+  ad$executes <- NULL
+  ad$step_opts <- NULL
+  ad$rt_vars <- NULL
+  ad$rt_prefixes <- character()
+  ad$rt_ctx <- NULL
+  ad$rt_amp_mode <- NULL
+  ad$rt_let_hit <- FALSE
+  ad$rt_probes <- list()
+  ad$rt_probe_n <- 0L
+  ad$rt_touch_code <- FALSE
+  ad$rt_touch_line <- NULL
+  ad$rt_touch_other <- FALSE
+  ad$ml_flag <- logical()
+  ad$ml_undo <- list()
+  ad$ml_cache <- NULL
+  ad$mp_tab <- list()
+  ad$ce_queue <- list()
+  ad$ce_queue_n <- 0L
+  ad
+}
+
 new_session_options <- function() {
   o <- new.env(parent = emptyenv())
   o$linesize <- 132L
@@ -224,6 +306,21 @@ new_session_options <- function() {
   o$number <- FALSE
   o$pagesize <- Inf
   o$formdlim <- settings_default_formdlim()
+  for (nm in c(
+    "minoperator",
+    "mindelimiter",
+    "mautosource",
+    "mrecall",
+    "sasautos",
+    "symbolgen",
+    "mlogic",
+    "mlogicnest"
+  )) {
+    v <- mac_opt_get(nm)
+    if (!is.null(v)) {
+      o[[nm]] <- v
+    }
+  }
   o
 }
 
@@ -250,6 +347,20 @@ new_ct_state <- function() {
 # diagnostic environments (cached for the per-row helpers).
 .active <- new.env(parent = emptyenv())
 .active$session <- NULL
+.active$macro_ctx <- new_macro_ctx()
+.active$macro_cache <- new.env(parent = emptyenv())
+
+# Adapter context and session-lifetime macro caches of the active submission
+# (fallback holder for standalone calls outside a bound submission).
+#' @noRd
+mac_ctx <- function() {
+  .active$rt$macro_ctx %||% .active$macro_ctx
+}
+
+#' @noRd
+mac_cache <- function() {
+  .active$rt %||% .active$macro_cache
+}
 
 # The active session.  Without an argument: the session bound by the
 # submission being run (NULL outside a run).  With `session`: binds it (or
@@ -405,14 +516,33 @@ session_hook_failed <- function(event, id, e) {
 # the submission) and release the session.
 session_leave <- function(session) {
   m <- session$macro
-  m$exec <- NULL
-  m$on_put <- NULL
-  m$on_step_options <- NULL
-  m$on_dd_end <- NULL
-  m$exec_dd <- NULL
-  m$step_opts <- NULL
   m$frames <- list()
   rt <- session$rt
+  ad <- rt$macro_ctx
+  if (!is.null(ad)) {
+    ad$exec <- NULL
+    ad$on_put <- NULL
+    ad$on_step_options <- NULL
+    ad$on_dd_end <- NULL
+    ad$step_opts <- NULL
+    ad$executes <- NULL
+    ad$on_global_write <- NULL
+    ad$on_mprint <- NULL
+    ad$on_mlogic <- NULL
+    ad$on_ds_meta <- NULL
+    ad$sql_flush <- NULL
+    ad$on_gate0_skip <- NULL
+    ad$exist_members <- NULL
+    ad$ce_queue <- list()
+    ad$ce_queue_n <- 0L
+    h <- ad$open_handles
+    if (!is.null(h)) {
+      hn <- ls(h, all.names = TRUE)
+      if (length(hn)) {
+        rm(list = hn, envir = h)
+      }
+    }
+  }
   rt$on_warn <- NULL
   rt$on_error <- NULL
   rt$on_note <- NULL

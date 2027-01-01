@@ -281,18 +281,19 @@ macro_static_local <- function(def, known_names) {
 # Cached local summary per macro name, validated by definition object address
 # (redefining a macro creates a new record so its summary refreshes).
 macro_static_local_cached <- function(def, ses) {
-  if (is.null(ses$macro_static_locals)) {
-    ses$macro_static_locals <- new.env(parent = emptyenv(), hash = TRUE)
+  cc <- mac_cache()
+  if (is.null(cc$macro_static_locals)) {
+    cc$macro_static_locals <- new.env(parent = emptyenv(), hash = TRUE)
   }
   nm <- tolower(def$name)
   addr <- rlang::obj_address(def)
-  hit <- get0(nm, envir = ses$macro_static_locals, inherits = FALSE)
+  hit <- get0(nm, envir = cc$macro_static_locals, inherits = FALSE)
   if (!is.null(hit) && identical(hit$addr, addr)) {
     return(hit$value)
   }
   val <- macro_static_local(def, ls(ses$macros, all.names = TRUE))
-  ses$macro_static_locals[[nm]] <- list(addr = addr, value = val)
-  ses$macro_static_version <- (ses$macro_static_version %||% 0L) + 1L
+  cc$macro_static_locals[[nm]] <- list(addr = addr, value = val)
+  cc$macro_static_version <- (cc$macro_static_version %||% 0L) + 1L
   val
 }
 
@@ -372,13 +373,14 @@ macro_static_all <- function(macros_env, ses = NULL) {
 }
 
 macro_static_all_cached <- function(ses) {
-  ver <- ses$macro_static_version %||% 0L
-  cache <- ses$macro_static_all_cache
+  cc <- mac_cache()
+  ver <- cc$macro_static_version %||% 0L
+  cache <- cc$macro_static_all_cache
   if (!is.null(cache) && identical(cache$version, ver)) {
     return(cache$value)
   }
   val <- macro_static_all(ses$macros, ses = ses)
-  ses$macro_static_all_cache <- list(version = ver, value = val)
+  cc$macro_static_all_cache <- list(version = ver, value = val)
   val
 }
 
