@@ -153,7 +153,7 @@ s |>
   )
 
 sas_work(s)$ranked
-sas_meta(s)$ranked$labels
+sas_meta(s)$ranked@labels
 ```
 
 ## Run the procedure on a data frame

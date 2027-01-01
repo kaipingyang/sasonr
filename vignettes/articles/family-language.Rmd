@@ -57,7 +57,8 @@ s |>
     }
   )
 # LENGTH g $5: the length of g
-sas_meta(s)$q$len$g
+m <- sas_meta(s)$q
+m@lengths[[match("g", m@names)]]
 # the macro variable n, set on the last row
 sas_macro_vars(s)$n
 ```
