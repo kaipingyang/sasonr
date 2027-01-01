@@ -202,8 +202,7 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
   # FILE PRINT: its pages in an ODS HTML FILE= or RTF file, and the lines of
   # a step that stopped, are not modelled (the results HTML leaves them out)
   if (step$type == "data" && !is.null(eng$session$rt$print_n)) {
-    s <- eng$session
-    if (!is.null(s$ods_html_file) || !is.null(s$ods_rtf)) {
+    if (!is.null(eng$ods_dest@html_file) || !is.null(eng$ods_dest@rtf_file)) {
       abort_unsupported(
         "FILE PRINT output with an ODS HTML FILE= or RTF destination open",
         step$line
@@ -213,7 +212,7 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
       abort_unsupported("FILE PRINT output of a DATA step that stopped", step$line)
     }
   }
-  if (length(env$.lst) && !isTRUE(eng$session$ods_listing)) {
+  if (length(env$.lst) && !isTRUE(eng$ods_dest@listing_open)) {
     if (step$type != "proc") {
       abort_unsupported("FILE PRINT output with the LISTING destination closed", step$line)
     }
@@ -241,27 +240,6 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
   invisible()
 }
 
-# The RTF render table of one ODS table: the procedure-specific layout is
-# built before the document writer is called; the writer draws the model.
-step_rtf_table <- function(tb) {
-  tpl <- ods_table_get(tb, "template")
-  m <- if (identical(tpl, "base.report")) {
-    layout_report(tb, "rtf")
-  } else if (identical(tpl, "base.tabulate")) {
-    layout_tabulate(tb, "rtf")
-  } else if (identical(tpl, "base.print")) {
-    layout_print(tb, "rtf")
-  } else {
-    NULL
-  }
-  list(
-    template = tpl,
-    by = ods_table_get(tb, "by"),
-    table = ods_table_get(tb, "table"),
-    render = m
-  )
-}
-
 # _LAST_ after ODS OUTPUT data sets, the end of the ODS OUTPUT requests, and
 # the step's tables in the ODS destinations (HTML, RTF).  The value: the
 # procedure output the HTML destination received (a list of 0 or 1).
@@ -283,77 +261,41 @@ step_finish_destinations <- function(eng, step, tr, env) {
   }
   ods_escapechar_check(eng, step, env)
   eng$ods <- c(eng$ods, env$.ods)
-  # every table goes to the HTML destination; sas_ods_html() stops on the ones
-  # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
-  html_tables <- env$.ods
-  # PROC FREQ output that is not an ODS table yet (n-way and LIST tables):
-  # a marker without an HTML view
+  # every table goes to the HTML and RTF destinations through ODS-A's pure
+  # step helper; sas_ods_html() stops on tables it cannot draw when a file is
+  # open.  html_extra_tables carries the PROC FREQ marker (n-way and LIST
+  # tables) that has an HTML destination role but no ODS table of its own.
+  freq_extra <- list()
   if (isTRUE(rt$freq_lines)) {
-    html_tables <- c(
-      html_tables,
-      list(sas_ods_table(
+    freq_extra <- list(
+      sas_ods_table(
         tibble::tibble(),
         name = "Freq",
         label = "Freq",
         path = "Freq.Freq",
         context = sas_ods_context(proc = "Freq"),
         kind = "base.freq.lines"
-      ))
-    )
-  }
-  if (length(html_tables) > 0 && isTRUE(eng$session$ods_html)) {
-    o <- list(
-      proc = step$name,
-      line = step$line,
-      titles = env$.titles,
-      footnotes = eng$ods_settings@footnotes,
-      tables = html_tables,
-      center = html_center(eng$session$options),
-      styled = any(eng$ods_settings@titles_styled) || any(eng$ods_settings@footnotes_styled)
-    )
-    o$proclabel <- proclabel
-    eng$html <- c(eng$html, list(o))
-    html_out <- list(o)
-    if (!is.null(eng$session$ods_html_file)) {
-      tpl <- vapply(html_tables, function(tb) ods_table_get(tb, "template") %||% "", "")
-      if (any(tpl %in% html_undrawn)) {
-        abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
-      }
-      eng$session$ods_html_file$outputs <- c(eng$session$ods_html_file$outputs, list(o))
-    }
-  }
-  if (length(env$.ods) > 0 && !is.null(eng$session$ods_rtf)) {
-    so <- eng$session$options
-    if (isTRUE(so$landscape) || isTRUE(so$margins_set)) {
-      abort_unsupported(
-        "ODS RTF output under OPTIONS ORIENTATION= or the margin options",
-        step$line
       )
-    }
-    tseg <- env$.title_segs
-    fseg <- eng$ods_settings@footnote_segs
-    if (any(vapply(c(tseg, fseg), function(x) isTRUE(x$other), logical(1)))) {
-      abort_unsupported(
-        "TITLE or FOOTNOTE options other than J=, BOLD and ITALIC in ODS RTF output",
-        step$line
-      )
-    }
-    eng$session$ods_rtf$outputs <- c(
-      eng$session$ods_rtf$outputs,
-      list(list(
-        proc = step$name,
-        line = step$line,
-        titles = env$.titles,
-        footnotes = eng$ods_settings@footnotes,
-        title_segs = tseg,
-        footnote_segs = fseg,
-        nocenter = isTRUE(so$center_set) && !isTRUE(so$center),
-        center = isTRUE(so$center_set) && isTRUE(so$center),
-        escapechar = ods_escapechar_or_null(eng$ods_settings),
-        tables = lapply(env$.ods, step_rtf_table)
-      ))
     )
   }
+  if (length(env$.ods) == 0L && length(freq_extra) == 0L) {
+    return(invisible(list()))
+  }
+  res <- ods_dest_add_step(
+    eng$ods_dest,
+    env$.ods,
+    eng$ods_settings,
+    eng$session$options,
+    proc = step$name %||% "",
+    line = step$line,
+    proclabel = proclabel,
+    titles = env$.titles,
+    title_segs = env$.title_segs,
+    html_extra_tables = freq_extra
+  )
+  eng_set_ods_dest(eng, res$dest)
+  html_out <- res$html_out
+  eng_html_append(eng, html_out)
   invisible(html_out)
 }
 
@@ -403,9 +345,9 @@ ods_escapechar_check <- function(eng, step, env) {
       )
     }
   }
-  s <- eng$session
+  d <- eng$ods_dest
   if (
-    (isTRUE(s$ods_listing) || !is.null(s$ods_html_file)) &&
+    (isTRUE(d@listing_open) || !is.null(d@html_file)) &&
       (has(env$.titles) || has(eng$ods_settings@footnotes))
   ) {
     abort_unsupported(

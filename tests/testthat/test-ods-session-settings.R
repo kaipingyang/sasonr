@@ -92,15 +92,21 @@ test_that("settings set before an error still persist on the session", {
   expect_true(any(grepl("FootErr", s$ods_settings@footnotes, fixed = TRUE)))
 })
 
-test_that("session ods_dest mirror tracks legacy destination fields", {
+test_that("session ods_dest value is authoritative and carries across submissions", {
   s <- sas_session(work = list(d = data.frame(x = 1:3)))
   on.exit(sas_session_close(s), add = TRUE)
+  expect_true(s$ods_dest@listing_open)
+  expect_true(s$ods_dest@html_open)
   sas_run("ods listing close; proc print data=d; run;", session = s)
-  expect_false(s$ods_listing)
   expect_false(s$ods_dest@listing_open)
   expect_true(s$ods_dest@html_open)
-  expect_identical(s$ods_dest@lst_page_count, as.integer(s$lst_page_count))
+  expect_identical(s$ods_dest@lst_page_count, 0L)
   sas_run("ods listing; ods html close;", session = s)
   expect_true(s$ods_dest@listing_open)
   expect_false(s$ods_dest@html_open)
+  sas_run("proc print data=d; run;", session = s)
+  expect_gt(s$ods_dest@lst_page_count, 0L)
+  for (nm in c("ods_listing", "ods_html", "ods_html_file", "ods_rtf", "lst_page_count")) {
+    expect_false(nm %in% names(s))
+  }
 })

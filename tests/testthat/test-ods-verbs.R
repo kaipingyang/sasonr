@@ -109,7 +109,7 @@ test_that("the ODS verbs run the statements they stand for", {
   s |> sas_proc_step(sas_proc_means(data = "a", var = x))
   expect_match(paste(sas_ods_listing(s), collapse = "\n"), "The MEANS Procedure", fixed = TRUE)
   s |> sas_ods_close("_all_")
-  expect_false(s$ods_listing)
+  expect_false(s$ods_dest@listing_open)
 })
 
 test_that("an ODS verb with .sas_src submits that text when it is the same statement", {
@@ -118,7 +118,7 @@ test_that("an ODS verb with .sas_src submits that text when it is the same state
   s <- sas_session(work = list(a = data.frame(x = 1)))
   src <- sas_src(3L, paste0("ODS HTML  body=\"", f, "\" STYLE=htmlblue ;"))
   s |> sas_ods_open("html", file = f, style = "HTMLBlue", .sas_src = src)
-  expect_identical(s$ods_html_file$file, f)
+  expect_identical(s$ods_dest@html_file$file, f)
   expect_error(
     s |> sas_ods_close("rtf", .sas_src = sas_src(4L, "ods html close;")),
     "not the ODS statement",

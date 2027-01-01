@@ -253,8 +253,8 @@ html_base_sql <- function(tb) {
 # file of ODS HTML FILE=, the results page): `res` its result, NULL for a
 # query that selected no rows.
 sql_html_output <- function(eng, res, line, options = list()) {
-  s <- eng$session
-  if (!isTRUE(s$ods_html)) {
+  dest <- eng$ods_dest
+  if (!isTRUE(dest@html_open)) {
     return(list())
   }
   tables <- if (is.null(res)) {
@@ -281,7 +281,7 @@ sql_html_output <- function(eng, res, line, options = list()) {
     proctitle = FALSE
   )
   o$proclabel <- eng$sql_proclabel
-  if (!is.null(s$ods_html_file)) {
+  if (!is.null(dest@html_file)) {
     # (a table the HTML view does not cover fails loud here)
     lapply(tables, html_base_sql)
   }

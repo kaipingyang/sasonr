@@ -149,6 +149,23 @@ sas_macro_vars <- function(session, scope = c("global", "automatic")) {
   mv[sort(names(mv)[if (scope == "global") !auto else auto])]
 }
 
+# The session method of sasonr.ods::sas_ods_html(): renders the open ODS
+# HTML FILE= buffer held in the session's authoritative `ods_dest` value.
+#' @export
+sas_ods_html.SasSession <- function(x, file = NULL) {
+  dest <- x$ods_dest
+  if (is.null(dest) || is.null(dest@html_file)) {
+    rlang::abort(
+      c(
+        "The session has no open HTML destination.",
+        i = "Open one with `sas_ods_open(s, \"html\", file = )`; a result gives its HTML with `sas_ods_html(res)`."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  ods_dest_html_string(dest, file = file)
+}
+
 #' The output of the LISTING destination
 #'
 #' On a session, `sas_ods_listing()` gives what the LISTING destination

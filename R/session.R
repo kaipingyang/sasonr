@@ -54,14 +54,9 @@ SasSession <- R6::R6Class(
     # ods_settings: sas_ods_settings value of the TITLE, FOOTNOTE and ODS
     # statement settings that carry across steps and submissions.
     ods_settings = NULL,
-    # ods_dest: sas_ods_dest value of the open destinations and their page
-    # count (mirror of the legacy destination fields until they move).
+    # ods_dest: sas_ods_dest value of the open destinations, open HTML and RTF
+    # file buffers and listing page count (authoritative on the session).
     ods_dest = NULL,
-    # ods_listing: TRUE while the LISTING destination is open (ODS LISTING; /
-    # ODS LISTING CLOSE; / ODS _ALL_ CLOSE;).
-    ods_listing = TRUE,
-    # lst_page_count: the number of pages of the session listing so far.
-    lst_page_count = 0L,
     # page_carry: the line count of the log page at the end of the last
     # counted submission, list(sub, count) (and `why` when it is an estimate),
     # or NULL before the first (log_paging.R).
@@ -80,12 +75,6 @@ SasSession <- R6::R6Class(
     # not start with PROC SQL) / the step goes on after it (no QUIT at its
     # end); NULL otherwise (sql_step_submit()).
     sql_piece = NULL,
-    # ods_html: TRUE while the HTML destination of the results is open (ODS HTML; / ODS HTML CLOSE;).
-    ods_html = TRUE,
-    # ods_html_file: NULL, or list(file, outputs) while ODS HTML FILE= is open (written at ODS HTML CLOSE).
-    ods_html_file = NULL,
-    # ods_rtf: NULL, or list(file, outputs) while ODS RTF FILE= is open (written at ODS RTF CLOSE).
-    ods_rtf = NULL,
     # last_ods: TRUE after a step wrote several ODS OUTPUT data sets and no other data set (which one becomes `_LAST_` is not modelled).
     last_ods = FALSE,
     # formats: User format catalog (WORK.FORMATS): environment, key -> format definition.
@@ -494,21 +483,4 @@ session_settings <- function(s) {
 ods_escapechar_or_null <- function(ods) {
   esc <- ods@escapechar
   if (is.null(esc) || !nzchar(esc)) NULL else esc
-}
-
-# Destination value mirror of the session's legacy destination fields.
-session_ods_dest_value <- function(s) {
-  sas_ods_dest(
-    listing_open = isTRUE(s$ods_listing),
-    html_open = isTRUE(s$ods_html),
-    html_file = s$ods_html_file,
-    rtf_file = s$ods_rtf,
-    lst_page_count = as.integer(s$lst_page_count %||% 0L)
-  )
-}
-
-# Sync the session's `ods_dest` mirror from the legacy destination fields.
-session_ods_dest_sync <- function(s) {
-  s$ods_dest <- session_ods_dest_value(s)
-  invisible(s)
 }

@@ -50,7 +50,7 @@ sql_adapter_undo <- function(eng, res) {
     mono = eng$sql_mono_carry,
     log_mark = log_mark(eng),
     listing = eng$listing,
-    html = eng$html
+    html_n = eng$html_n
   )
 }
 
@@ -125,7 +125,7 @@ sql_adapter_restore <- function(eng, undo) {
   eng$sql_mono_carry <- undo$mono
   log_rewind(eng, undo$log_mark)
   eng$listing <- undo$listing
-  eng$html <- undo$html
+  eng$html_n <- undo$html_n
   invisible()
 }
 
@@ -510,13 +510,14 @@ sql_html_commit <- function(eng, outs) {
     return(invisible())
   }
   s <- eng$session
-  n0 <- length(eng$html)
-  eng$html[n0 + seq_along(outs)] <- outs
-  if (!is.null(s$ods_html_file)) {
-    out0 <- s$ods_html_file$outputs
+  eng_html_append(eng, outs)
+  hf <- eng$ods_dest@html_file
+  if (!is.null(hf)) {
+    out0 <- hf$outputs
     k0 <- length(out0)
     out0[k0 + seq_along(outs)] <- outs
-    s$ods_html_file$outputs <- out0
+    hf$outputs <- out0
+    eng_set_ods_dest(eng, S7::set_props(eng$ods_dest, html_file = hf))
   }
   for (o in outs) {
     session_emit("step_finished", s, list(o))
