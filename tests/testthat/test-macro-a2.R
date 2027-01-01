@@ -53,7 +53,11 @@ test_that("moved callbacks, rt, bridge, cache and option keys are not on macro e
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   invisible(new_engine(s, "auto", execute = TRUE))
-  fresh_keys <- ls(s$macro, all.names = TRUE)
+  expect_false("macro" %in% names(s))
+  expect_true(S7::S7_inherits(s$symtab, sas_symtab))
+  expect_true(S7::S7_inherits(s$macros, sas_macro_registry))
+  mp <- MacroProcessor$new(symtab = s$symtab, macros = s$macros)
+  fresh_keys <- ls(mp$live, all.names = TRUE)
   expect_identical(intersect(a2_moved_keys, fresh_keys), character())
 
   prog <- paste(
@@ -67,11 +71,14 @@ test_that("moved callbacks, rt, bridge, cache and option keys are not on macro e
   )
   r <- sas_run(prog, session = s)
   expect_equal(as.numeric(r$work$a$x), 1)
-  env_keys <- ls(s$macro, all.names = TRUE)
+  mp2 <- MacroProcessor$new(symtab = s$symtab, macros = s$macros)
+  env_keys <- ls(mp2$live, all.names = TRUE)
   expect_identical(intersect(a2_moved_keys, env_keys), character())
   expect_true(all(
     c("globals", "frames", "auto_unknown", "macros") %in% env_keys
   ))
+  expect_identical(symtab_get(s$symtab, "sp1"), "9")
+  expect_true("m_a2" %in% names(s$macros@defs))
 
   # Adapter context held on session rt carried callbacks during run, cleared on leave
   ad <- s$rt$macro_ctx
@@ -81,7 +88,7 @@ test_that("moved callbacks, rt, bridge, cache and option keys are not on macro e
   expect_null(ad$on_step_options)
   expect_null(ad$exist_members)
   expect_identical(ls(ad$open_handles, all.names = TRUE), character())
-  expect_false("macro_ctx" %in% ls(s$macro, all.names = TRUE))
+  expect_false("macro_ctx" %in% ls(mp$live, all.names = TRUE))
 })
 
 test_that("sticky macro options are session-scoped R options with persistence and isolation", {
@@ -209,7 +216,7 @@ test_that("SYSFUNC OPEN handles close at submission end and session_leave", {
   expect_true(is.environment(h_env))
   # session_leave on submission exit closed every handle in that table
   expect_identical(ls(h_env, all.names = TRUE), character())
-  expect_false("sysfunc_open" %in% ls(s$macro, all.names = TRUE))
+  expect_false("sysfunc_open" %in% names(s))
 
   # A handle number from an earlier submission is no longer open
   expect_error(
@@ -244,7 +251,7 @@ test_that("macro catalog and globals persist while rt translation state stays of
   sas_macro_let(s, keep_g = "kept")
   r <- sas_run("%mkeep_a2;", session = s)
   expect_equal(as.numeric(r$work$cat_keep$x), 42)
-  expect_identical(mv_get(s$macro, "keep_g"), "kept")
+  expect_identical(symtab_get(s$symtab, "keep_g"), "kept")
 
   # CALL EXECUTE queue drains off macro env and generated step runs
   rc <- sas_run(
@@ -252,7 +259,7 @@ test_that("macro catalog and globals persist while rt translation state stays of
     session = s
   )
   expect_equal(as.numeric(rc$work$ce_gen$x), 5)
-  expect_false("ce_queue" %in% ls(s$macro, all.names = TRUE))
+  expect_false("ce_queue" %in% names(s))
 
   # Translation rt_* state works on sas_translate and never touches R options leaks
   w <- list(a = data.frame(x = c(1, 2, 3)))

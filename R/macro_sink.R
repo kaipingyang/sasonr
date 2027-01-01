@@ -98,7 +98,16 @@ sink_trim <- function(cp) {
 # statement.  Text in data lines is processed as it comes.  A line break of
 # macro-generated text inside a quoted string fails loud while its piece is
 # added (the piece is processed then).
-code_sink <- function(ses) {
+code_sink <- function(ses, processor = NULL) {
+  if (inherits(ses, "MacroProcessor")) {
+    proc <- if (is.null(processor)) ses else processor
+    ses <- proc$live
+  } else {
+    proc <- processor %||% mac_ctx()$macro_proc
+    if (is.null(ses) && !is.null(proc)) {
+      ses <- proc$live
+    }
+  }
   # a new sink for a new submission: the macro-error state of the previous
   # one cannot leak (rt$on_error sets ses$macro_error / ses$in_step while a
   # step's text is built; cleared here as well as in flush_upto())
@@ -107,6 +116,7 @@ code_sink <- function(ses) {
   ad <- mac_ctx()
   s <- new.env(parent = emptyenv())
   s$compiler <- TRUE
+  s$processor <- proc
 
   # Pending pieces (preallocated, doubled when full) ---------------------------
   # (each piece as code points)

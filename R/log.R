@@ -900,7 +900,6 @@ log_bind_callbacks <- function(eng, rt, ses) {
     # a macro-time ERROR while the sink is in the middle of a step: the step is
     # not run (the macro error stops it); the chunk carries macro_error
     # (macro_sink.R) and the engine fails loud
-    ses <- eng$session$macro
     if (isTRUE(ses$in_step)) {
       ses$macro_error <- TRUE
     } else if (isTRUE(ses$no_sc_after_error)) {
@@ -936,6 +935,18 @@ log_bind_callbacks <- function(eng, rt, ses) {
   # engine has no on_error) the condition is raised
   rt$on_error_mode <- eng$on_error
   ad <- rt$macro_ctx
+  # M1 log events of the macro processor: the adapter writes them to the log
+  ad$on_log_event <- function(ev) {
+    if (identical(ev$kind, "put")) {
+      log_macro_put(ses, ev$line)
+    } else if (identical(ev$kind, "render_note")) {
+      txt <- log_render(ev$id, ev$args %||% list(), ls = ev$ls %||% rt_linesize())
+      if (is.function(rt$on_note)) {
+        rt$on_note(txt)
+      }
+    }
+    invisible()
+  }
   ad$on_put <- function(line) {
     # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
     line <- log_put_wrap(line, rt_linesize())

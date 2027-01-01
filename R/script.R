@@ -22,7 +22,7 @@
 # Record step `step` of the chunk `text` (starting at program line `line`);
 # returns the index of the node.
 script_record <- function(eng, step, text, line, tr = NULL) {
-  stack <- lapply(eng$session$macro$frames, function(fr) fr$name)
+  stack <- lapply(eng$mses$frames, function(fr) fr$name)
   node <- list(
     type = step$type,
     name = step$name,
@@ -53,7 +53,7 @@ script_record <- function(eng, step, text, line, tr = NULL) {
     node$macro_calls <- script_inv_call(
       eng,
       stack[[1]],
-      eng$session$macro$frames[[1]]$inv_col %||% NA_integer_
+      eng$mses$frames[[1]]$inv_col %||% NA_integer_
     )
   }
   # the %PUT lines of the invocations before this step
@@ -538,7 +538,7 @@ script_macro_src_check <- function(nodes, src) {
 # hold other macro code (a macro statement, a macro function, an unknown
 # name) outside the arguments of those calls.
 script_macro_calls <- function(eng, tok, src, line) {
-  defined <- ls(eng$session$macro$macros, all.names = TRUE)
+  defined <- ls(eng$mses$macros, all.names = TRUE)
   calls <- character()
   other <- FALSE
   n <- nrow(tok)
@@ -724,7 +724,7 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   if (end) {
     return(invisible())
   }
-  inside <- length(eng$session$macro$frames) > 0
+  inside <- length(eng$mses$frames) > 0
   # the line of the macro invocation whose steps are being generated
   eng$script_inv <- if (inside) line else NULL
   last <- if (inside) line else line + mp_count_nl(text)
@@ -921,7 +921,7 @@ script_open_macro_stmt <- function(eng, text, sas, line) {
 # empty statements only, in open code, with macro code on their program lines:
 # the text that open-code macro calls generated.
 script_empty_from_macro <- function(eng, ct, line) {
-  if (is.null(ct) || !nrow(ct) || !all(ct$type == "semi") || length(eng$session$macro$frames)) {
+  if (is.null(ct) || !nrow(ct) || !all(ct$type == "semi") || length(eng$mses$frames)) {
     return(FALSE)
   }
   src <- eng$program$lines
@@ -1016,7 +1016,7 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
   if (isTRUE(eng$deferred)) {
     return(TRUE)
   }
-  ses <- eng$session$macro
+  ses <- eng$mses
   if (is.null(why) && length(eng$rt_gate0_lines %||% integer())) {
     if (isTRUE(script_gate0_defer(eng, ses, text, line))) {
       return(TRUE)
@@ -1385,7 +1385,7 @@ script_defer_rt <- function(eng, text, line) {
 # Otherwise the program from the chunk on is kept (`why_rest`,
 # script_defer()).  TRUE.
 script_defer_chunk <- function(eng, text, line, why, why_rest) {
-  ses <- eng$session$macro
+  ses <- eng$mses
   ok <- !length(ses$frames) && !isTRUE(eng$sql_open) && is.null(eng$dd_line)
   ct <- if (ok) chunk_lex_first(eng, text)
   if (is.null(ct) || !nrow(ct)) {
@@ -3879,9 +3879,9 @@ script_submit <- function(
       first <- msrc$line_of == line
       msrc$col_of[first] <- msrc$col_of[first] + src$col - 1L
     }
-    sink <- code_sink(session$macro)
+    sink <- code_sink(eng$mses)
     scan <- function() {
-      mp_scan(msrc, session$macro, sink, mode = "code")
+      mp_scan(msrc, eng$mses, sink, mode = "code")
       sink$finish()
     }
     if (eng$on_error == "sas") {
@@ -4378,7 +4378,18 @@ proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
   step$span <- proc_text_span(line)
   text <- if (is.null(.sas_src)) proc_step_text(step) else .sas_src$text
   if (!is.null(.sas_src) && isTRUE(.sas_src$macro)) {
-    text <- mp_resolve(text, session$macro, mode = "code")
+    ms <- mac_session_live(session)
+    tmp_mp <- NULL
+    if (is.null(ms)) {
+      tmp_mp <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+      ms <- tmp_mp$live
+    }
+    text <- mp_resolve(text, ms, mode = "code")
+    if (!is.null(tmp_mp)) {
+      vals <- tmp_mp$sync()
+      session$symtab <- vals$symtab
+      session$macros <- vals$macros
+    }
   }
   if (!is.null(.sas_src)) {
     # the source must be the step of the arguments; it then runs as parsed
@@ -4690,14 +4701,27 @@ sas_macro_let <- function(session, ...) {
       class = "sasonr_error"
     )
   }
-  ms <- session$macro
-  for (k in seq_along(vals)) {
-    v <- tolower(nm[[k]])
-    if (is.null(vals[[k]])) {
-      mv_global_del(ms, v)
-    } else {
-      mv_global_set(ms, v, vals[[k]])
+  ms <- mac_session_live(session)
+  if (!is.null(ms)) {
+    for (k in seq_along(vals)) {
+      v <- tolower(nm[[k]])
+      if (is.null(vals[[k]])) {
+        mv_global_del(ms, v)
+      } else {
+        mv_global_set(ms, v, vals[[k]])
+      }
     }
+  } else {
+    st <- session$symtab
+    for (k in seq_along(vals)) {
+      v <- tolower(nm[[k]])
+      st <- if (is.null(vals[[k]])) {
+        symtab_global_del(st, v)
+      } else {
+        symtab_global_set(st, v, vals[[k]])
+      }
+    }
+    session$symtab <- st
   }
   invisible(session)
 }
@@ -4775,10 +4799,11 @@ sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL, resolve = T
     # a %PUT written by open code may still hold run-time macro references
     # (INTO:, CALL SYMPUT): use the macro processor's resolver, so &&, &x.
     # delimiters and % calls have the same meaning as in a SAS %PUT
-    old_line <- session$macro$line
-    session$macro$line <- line
-    on.exit(session$macro$line <- old_line, add = TRUE)
-    text <- mp_resolve(text, session$macro, mode = "macro")
+    ms <- eng$mses
+    old_line <- ms$line
+    ms$line <- line
+    on.exit(ms$line <- old_line, add = TRUE)
+    text <- mp_resolve(text, ms, mode = "macro")
     # the resolver leaves an unresolved name as &name; report it like a %PUT
     hit <- regmatches(text, gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE))
     for (nm in unique(tolower(sub("^&", "", unlist(hit, use.names = FALSE))))) {
@@ -4839,7 +4864,12 @@ sas_macro_symexist <- function(session, name) {
   if (!rlang::is_string(name) || !mv_valid_name(name)) {
     rlang::abort("`name` must be one macro variable name.", class = "sasonr_error")
   }
-  if (is.null(mv_get(session$macro, tolower(name)))) 0L else 1L
+  ms <- mac_session_live(session)
+  if (is.null(ms)) {
+    tmp_mp <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+    ms <- tmp_mp$live
+  }
+  if (is.null(mv_get(ms, tolower(name)))) 0L else 1L
 }
 
 #' Read one macro variable value from a session's symbol table
@@ -4862,7 +4892,12 @@ sas_macro_symval <- function(session, name) {
   if (!rlang::is_string(name) || !mv_valid_name(name)) {
     rlang::abort("`name` must be one macro variable name.", class = "sasonr_error")
   }
-  v <- mv_get(session$macro, tolower(name))
+  ms <- mac_session_live(session)
+  if (is.null(ms)) {
+    tmp_mp <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+    ms <- tmp_mp$live
+  }
+  v <- mv_get(ms, tolower(name))
   if (is.null(v)) {
     rlang::abort(
       paste0("Macro variable ", toupper(name), " is not set in the session."),
@@ -4889,15 +4924,30 @@ sas_macro_symdel <- function(session, name, nowarn = FALSE) {
   if (!is.logical(nowarn) || length(nowarn) != 1L || is.na(nowarn)) {
     rlang::abort("`nowarn` must be TRUE or FALSE.", class = "sasonr_error")
   }
-  ms <- session$macro
-  for (n in tolower(name)) {
-    if (!mv_global_del(ms, n) && !nowarn) {
-      mac_warn(paste0(
-        "Attempt to delete macro variable ",
-        toupper(n),
-        " failed. Variable not found."
-      ))
+  ms <- mac_session_live(session)
+  if (!is.null(ms)) {
+    for (n in tolower(name)) {
+      if (!mv_global_del(ms, n) && !nowarn) {
+        mac_warn(paste0(
+          "Attempt to delete macro variable ",
+          toupper(n),
+          " failed. Variable not found."
+        ))
+      }
     }
+  } else {
+    st <- session$symtab
+    for (n in tolower(name)) {
+      if (!n %in% names(st@globals) && !nowarn) {
+        mac_warn(paste0(
+          "Attempt to delete macro variable ",
+          toupper(n),
+          " failed. Variable not found."
+        ))
+      }
+      st <- symtab_global_del(st, n)
+    }
+    session$symtab <- st
   }
   invisible(session)
 }

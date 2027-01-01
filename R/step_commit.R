@@ -83,7 +83,7 @@ step_undo <- function(eng) {
   s$unordered <- u$unordered
   if (!identical(s$last, u$last)) {
     s$last <- u$last
-    mac_set_last(s$macro, u$last)
+    mac_set_last(eng$mses, u$last)
   }
   s$last_view <- u$last_view
   s$last_ods <- u$last_ods

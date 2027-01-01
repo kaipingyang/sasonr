@@ -654,12 +654,14 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
     },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs
-      old <- list(err = rt$err, notes = rt$notes, places = log_places_save(rt))
+      mv_pend_flush(rt)
+      old <- list(err = rt$err, notes = rt$notes, places = rt$places)
       r <- rlang::exec(fn_call, fname, f, !!!vals)
       bad <- isTRUE(rt$err) && !isTRUE(old$err)
       rt$err <- old$err
       rt$notes <- old$notes
-      log_places_restore(rt, old$places)
+      mv_pend_drop(rt)
+      rt$places <- old$places
       if (bad && is.function(rt$on_note)) {
         # sasonr writes this NOTE; the WARNING that goes with it is not
         # written.
@@ -683,7 +685,11 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
           )
         }
         if (if (is.null(so)) rt_notes_on() else isTRUE(so$notes)) {
-          rt$on_note(log_render("sysfunc.math", ls = so$linesize %||% rt_linesize()))
+          mac_emit_log_event(list(
+            kind = "render_note",
+            id = "sysfunc.math",
+            ls = so$linesize %||% rt_linesize()
+          ))
         }
       }
       r

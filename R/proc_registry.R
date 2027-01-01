@@ -540,15 +540,24 @@ proc_merge_diag <- function(s, res) {
     rt$ods_missing <- c(rt$ods_missing, d$ods_missing)
   }
   if (length(res$macro)) {
+    ms <- mac_session_live(s)
+    tmp_mp <- NULL
+    if (is.null(ms)) {
+      tmp_mp <- MacroProcessor$new(symtab = s$symtab, macros = s$macros)
+      ms <- tmp_mp$live
+    }
     for (nm in names(res$macro)) {
       m <- res$macro[[nm]]
-      mv_global_set(s$macro, nm, m$value)
+      mv_global_set(ms, nm, m$value)
       # an unknown value fails loud when it is read, not silently wrong
       if (!is.null(m$unknown)) {
-        mac_auto_unknown(s$macro, nm, m$unknown)
+        mac_auto_unknown(ms, nm, m$unknown)
       } else {
-        mv_auto_unknown_del(s$macro, nm)
+        mv_auto_unknown_del(ms, nm)
       }
+    }
+    if (!is.null(tmp_mp)) {
+      s$symtab <- tmp_mp$sync()$symtab
     }
   }
   invisible(res)

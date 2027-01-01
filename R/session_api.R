@@ -144,7 +144,8 @@ sas_meta <- function(session) {
 sas_macro_vars <- function(session, scope = c("global", "automatic")) {
   check_session(session)
   scope <- rlang::arg_match(scope)
-  mv <- as.list(session$macro$globals)
+  ms <- mac_session_live(session)
+  mv <- if (is.null(ms)) as.list(session$symtab@globals) else as.list(ms$globals)
   auto <- names(mv) %in% macro_auto_vars
   mv[sort(names(mv)[if (scope == "global") !auto else auto])]
 }

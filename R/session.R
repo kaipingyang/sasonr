@@ -87,8 +87,10 @@ SasSession <- R6::R6Class(
     # file and its signature when the session last read or wrote it.
     libs = NULL,
     lib_files = NULL,
-    # macro: Macro symbol tables (global table, local frames) and macro definitions.
-    macro = NULL,
+    # symtab: sas_symtab boundary value of macro symbols and auto_unknown.
+    symtab = NULL,
+    # macros: sas_macro_registry value of macro definition records.
+    macros = NULL,
     # options: System options (environment): linesize, notes, nosyntaxcheck, the listing
     #   layout (center, date, number, pagesize, formdlim).
     options = NULL,
@@ -149,7 +151,9 @@ SasSession <- R6::R6Class(
       self$ods_dest <- sas_ods_dest()
       self$formats <- new.env(parent = emptyenv())
       self$filerefs <- list()
-      self$macro <- new_macro_session()
+      ms_init <- new_macro_session()
+      self$symtab <- mv_symtab_snapshot(ms_init)
+      self$macros <- sas_macro_registry()
       self$options <- new_session_options()
       self$sql <- new.env(parent = emptyenv())
       self$work_out <- new.env(parent = emptyenv())
@@ -289,6 +293,10 @@ new_macro_ctx <- function() {
   ad$mp_tab <- list()
   ad$ce_queue <- list()
   ad$ce_queue_n <- 0L
+  ad$macro_proc <- NULL
+  ad$mark_lines <- macro_lines_mark
+  ad$undo_lines <- macro_lines_undo
+  ad$on_log_event <- NULL
   ad
 }
 
@@ -514,14 +522,22 @@ session_hook_failed <- function(event, id, e) {
   invisible()
 }
 
-# End a submission: drop the per-submission closures (they hold the engine of
-# the submission) and release the session.
+# End a submission: write the macro boundary values from the processor, drop
+# the per-submission closures (they hold the engine of the submission) and
+# release the session.
 session_leave <- function(session) {
-  m <- session$macro
-  m$frames <- list()
   rt <- session$rt
   ad <- rt$macro_ctx
+  mp <- if (is.null(ad)) NULL else ad$macro_proc
+  if (!is.null(mp)) {
+    mp$live$frames <- list()
+    vals <- mp$sync()
+    session$symtab <- vals$symtab
+    session$macros <- vals$macros
+  }
   if (!is.null(ad)) {
+    ad$macro_proc <- NULL
+    ad$on_log_event <- NULL
     ad$exec <- NULL
     ad$on_put <- NULL
     ad$on_step_options <- NULL
@@ -564,7 +580,15 @@ session_set_last <- function(session, name, view = FALSE) {
   session$last <- name
   session$last_view <- view
   session$last_ods <- FALSE
-  mac_set_last(session$macro, name)
+  ad <- session$rt$macro_ctx
+  mp <- if (is.null(ad)) NULL else ad$macro_proc
+  if (is.null(mp)) {
+    tmp_mp <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+    mac_set_last(tmp_mp$live, name)
+    session$symtab <- tmp_mp$sync()$symtab
+  } else {
+    mac_set_last(mp$live, name)
+  }
   invisible(session)
 }
 

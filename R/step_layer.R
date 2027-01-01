@@ -308,7 +308,7 @@ step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
     # SYSERR and SYSCC after a stopped DATA _NULL_ step or a stopped step
     # under NOSYNTAXCHECK are not implemented: a reference fails loud
     mac_auto_unknown(
-      eng$session$macro,
+      eng$mses,
       c("syserr", "syscc"),
       "a DATA _NULL_ step, or a step under NOSYNTAXCHECK, stopped by an execution-time ERROR"
     )

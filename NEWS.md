@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Breaking: the legacy `macro` field on `SasSession` is removed. Macro symbols
+  and macro definitions now live in the two value fields `session$symtab` (a
+  `sas_symtab` boundary value) and `session$macros` (a macro definition registry
+  value). Live macro expansion runs in an internal `MacroProcessor` and returns
+  log events that the core adapter writes to the existing log.
+
 * Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
   (>= 0.0.0.9016) and its local definition in core is removed.
 

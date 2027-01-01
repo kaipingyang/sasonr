@@ -102,7 +102,7 @@ engine_step_exception <- function(eng, step, tr, e) {
       err_set_macro(eng, syserr = 20002, syscc = 20002)
     } else {
       mac_auto_unknown(
-        eng$session$macro,
+        eng$mses,
         c("syserr", "syscc"),
         "a DATA step that ended with an exception"
       )

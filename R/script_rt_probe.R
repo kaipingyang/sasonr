@@ -67,7 +67,7 @@ script_rt_probe_exec <- function(eng, text, line, probes) {
 # The program lines of the chunk and the place of each probe ("array" or
 # "in"), or NULL when the chunk is not translated.
 script_rt_probe_check <- function(eng, text, line, probes) {
-  ses <- eng$session$macro
+  ses <- eng$mses
   if (
     length(ses$frames) ||
       isTRUE(eng$sql_open) ||

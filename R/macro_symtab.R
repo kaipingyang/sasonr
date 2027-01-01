@@ -268,10 +268,9 @@ symtab_env_apply <- function(env, values) {
   invisible()
 }
 
-# Boundary snapshot of the live environment-backed symbol table as one
-# sas_symtab value (innermost local frame last). Reads only; never per %LET.
+# Named list of the five sas_symtab property values from a live environment.
 #' @noRd
-mv_symtab_snapshot <- function(ses) {
+symtab_snapshot_props <- function(ses) {
   nfr <- length(ses$frames)
   locs <- vector("list", nfr)
   if (nfr > 0L) {
@@ -297,12 +296,26 @@ mv_symtab_snapshot <- function(ses) {
   } else {
     character()
   }
-  sas_symtab(
+  list(
     globals = symtab_env_chr(ses$globals),
     locals = locs,
     local_names = unname(local_names),
     computed_goto = unname(computed_goto),
     auto_unknown = auto_unknown
+  )
+}
+
+# Boundary snapshot of the live environment-backed symbol table as one
+# sas_symtab value (innermost local frame last). Reads only; never per %LET.
+#' @noRd
+mv_symtab_snapshot <- function(ses) {
+  p <- symtab_snapshot_props(ses)
+  sas_symtab(
+    globals = p$globals,
+    locals = p$locals,
+    local_names = p$local_names,
+    computed_goto = p$computed_goto,
+    auto_unknown = p$auto_unknown
   )
 }
 

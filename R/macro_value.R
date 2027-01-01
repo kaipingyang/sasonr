@@ -147,7 +147,12 @@ mv_value_text <- function(name, fn = "sas_macro_symget_num") {
       class = "sasonr_error"
     )
   }
-  v <- mv_get(s$macro, tolower(name))
+  ms <- mac_session_live(s)
+  if (is.null(ms)) {
+    tmp_mp <- MacroProcessor$new(symtab = s$symtab, macros = s$macros)
+    ms <- tmp_mp$live
+  }
+  v <- mv_get(ms, tolower(name))
   if (is.null(v)) {
     abort_unsupported(paste0(
       "a translated step that reads macro variable ",
@@ -172,12 +177,22 @@ sas_src_resolved <- function(session, src) {
   if (!isTRUE(src$macro)) {
     return(src)
   }
-  ms <- session$macro
+  ms <- mac_session_live(session)
+  tmp_mp <- NULL
+  if (is.null(ms)) {
+    tmp_mp <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+    ms <- tmp_mp$live
+  }
   old <- options(sasonr.symbolgen = FALSE)
   on.exit(options(old), add = TRUE)
   sink <- str_sink()
   mp_scan(mp_src(src$text), ms, sink, mode = "code")
   src$text <- mq_unmask(sink_text(sink))
+  if (!is.null(tmp_mp)) {
+    vals <- tmp_mp$sync()
+    session$symtab <- vals$symtab
+    session$macros <- vals$macros
+  }
   src
 }
 
@@ -211,17 +226,18 @@ sas_src_check_unresolved <- function(session, src) {
   bad <- toks$value[toks$type %in% c("macro_var", "macro")]
   quoted <- toks$value[toks$type == "str_macro"]
   if (length(quoted)) {
-    ms <- session$macro
+    st <- session$symtab
+    def_names <- names(session$macros@defs)
     refs <- unlist(regmatches(quoted, gregexpr("&+[A-Za-z_][A-Za-z0-9_]*", quoted)))
     known <- vapply(
       sub("^&+", "", refs),
-      function(nm) !is.null(mv_find(ms, tolower(nm))),
+      function(nm) symtab_find(st, tolower(nm)) >= 0L,
       logical(1)
     )
     calls <- unlist(regmatches(quoted, gregexpr("%[A-Za-z_][A-Za-z0-9_]*", quoted)))
     defined <- vapply(
       sub("^%", "", calls),
-      function(nm) !is.null(ms$macros[[tolower(nm)]]),
+      function(nm) tolower(nm) %in% def_names,
       logical(1)
     )
     bad <- c(bad, refs[known], calls[defined])
