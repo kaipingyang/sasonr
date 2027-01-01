@@ -2339,7 +2339,6 @@ lang_contains <- function(code, x) {
 
 # The HTML output is centred unless the program set NOCENTER (the listing's
 # default is NOCENTER, new_session_options()).
-html_center <- function(o) if (isTRUE(o$center_set)) isTRUE(o$center) else TRUE
 
 engine_global <- function(eng, g) {
   if (g$kind == "libname") {

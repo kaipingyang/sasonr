@@ -143,7 +143,7 @@ fn_sink_event_engine <- function(id, at = NULL, ...) {
   }
   line <- paste0(rec$info$severity, ": ", fn_message_body(rec))
   if (!is.na(rec$info$wrap_indent)) {
-    line <- log_wrap(line, indent = rec$info$wrap_indent)
+    line <- log_wrap(line, indent = rec$info$wrap_indent, ls = rt_linesize())
   }
   rt_error(line, set_error = FALSE)
   invisible(TRUE)
