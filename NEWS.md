@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9005
+
 * Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
   (>= 0.0.0.9016) and its local definition in core is removed.
 
@@ -8,8 +10,6 @@
   table into the run adapter context and engine session state; macro system
   options now live in R options applied per session with `withr::local_options`,
   and `%SYSFUNC(OPEN)` handles close at submission end and `session_leave`.
-
-## sasonr 0.1.3.9005
 
 * Breaking: the five legacy destination fields on `SasSession` (`ods_listing`,
   `ods_html`, `ods_html_file`, `ods_rtf` and `lst_page_count`) are removed.
