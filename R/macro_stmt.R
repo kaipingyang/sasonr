@@ -1179,6 +1179,22 @@ mp_call <- function(def, src, ses, sink) {
   } else {
     NA_integer_
   }
+  # Spec 30 step D interleaving gate: an interleaved macro never runs its
+  # logic at translation time on stale values. Signal a dedicated condition
+  # (not an error, so macro error catches do not intercept it) handled by
+  # sas_translate(), which defers the call to run-time expansion on session s.
+  if (!is.null(ses$rt_vars)) {
+    macro_static_local_cached(def, ses)
+    summ <- macro_static_all_cached(ses)
+    sone <- summ[[tolower(def$name)]]
+    if (!is.null(sone) && isTRUE(sone$interleave)) {
+      ses$rt_touch_other <- TRUE
+      signalCondition(structure(
+        list(sas_line = as.integer(mline)),
+        class = c("sasonr_macro_interleave_defer", "condition")
+      ))
+    }
+  }
   j <- src_skip_ws(src)
   args <- NULL
   buff <- ""
