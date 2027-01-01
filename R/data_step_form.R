@@ -680,10 +680,11 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
 #'     }
 #'   )
 #' # LENGTH g $5 and LABEL g = 'G': the length is 5
-#' sas_meta(s)$q$len$g
+#' m <- sas_meta(s)$q
+#' m@lengths[[match("g", m@names)]]
 #' # 5
 #' # the label of g
-#' sas_meta(s)$q$labels$g
+#' m@labels[[match("g", m@names)]]
 #' # "G"
 #' # the value is padded to the length
 #' sas_work(s, trim = FALSE)$q$g[1]

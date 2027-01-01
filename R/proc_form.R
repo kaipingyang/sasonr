@@ -1320,7 +1320,7 @@ knit_print.sasonr_proc_result <- function(x, ...) {
 #' ODS OUTPUT requests, ODS TRACE and the TITLE lines. Read its fields with
 #' `@` (`s@linesize`). A settings value never changes once made: the format
 #' catalog it holds is a copy. To take the settings snapshot of a session, use
-#' [session_settings()].
+#' `session_settings(s)`.
 #'
 #' @param linesize LINESIZE: one whole number from 64 to 256 (default 132).
 #' @param pagesize PAGESIZE: `Inf` (default) or one whole number of at least 15.

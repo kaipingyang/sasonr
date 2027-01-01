@@ -134,6 +134,7 @@ reference:
   - sas_session_accessors
   - sas_macro_symget
   - sas_macro_symget_num
+  - sas_macro_symval
   - sas_export_work
 - title: SAS statements
   desc: The SAS statement functions, starting with the global statement verbs.

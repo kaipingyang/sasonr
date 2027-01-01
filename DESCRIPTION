@@ -48,6 +48,7 @@ Suggests:
     hms,
     knitr,
     miniUI,
+    pharmaverseadam,
     purrr,
     rstudioapi,
     shiny,

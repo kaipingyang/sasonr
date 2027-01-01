@@ -34,7 +34,7 @@ argument: LINESIZE, PAGESIZE, CENTER, the user format catalog, the pending
 ODS OUTPUT requests, ODS TRACE and the TITLE lines. Read its fields with
 \code{@} (\code{s@linesize}). A settings value never changes once made: the format
 catalog it holds is a copy. To take the settings snapshot of a session, use
-\code{\link[=session_settings]{session_settings()}}.
+\code{session_settings(s)}.
 }
 \examples{
 s <- sas_settings(linesize = 100)

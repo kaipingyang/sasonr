@@ -145,7 +145,7 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
   get <- sqt_get
   local_mocked_bindings(sqt_get = function(eng, sql, line = NULL) {
     # (tables are registered on the first query; register them before EXPLAIN)
-    if (length(eng$session$sql$reg_wait)) {
+    if (length(eng$s$sql$reg_wait)) {
       sql_duck_reg_wait(eng)
     }
     plans <<- c(
