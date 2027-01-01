@@ -1218,7 +1218,11 @@ script_defer_rest <- function(eng, e) {
     eng,
     "",
     line,
-    why = "the macro code from here on needs values known only at run time"
+    why = if (isTRUE(eng$deferring_interleave)) {
+      macro_interleave_why_text()
+    } else {
+      "the macro code from here on needs values known only at run time"
+    }
   )
   invisible()
 }
@@ -1253,7 +1257,509 @@ script_exec_after_sql <- function(eng, text, line) {
 
 # The recorded nodes as kept in a translation; sas_script() builds the IR
 # from them (a run never fails because of its script).
-script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = integer()) {
+# Split macro argument text at top-level commas, returning trimmed argument
+# strings, exact separators between them and the trailing text after the last
+# argument. Explicit code-point loop, no recursion.
+script_top_commas <- function(txt) {
+  cp <- utf8ToInt(txt)
+  n <- length(cp)
+  if (n == 0L) {
+    return(list(args = character(), seps = character(), tail = ""))
+  }
+  starts <- integer(n + 1L)
+  ends <- integer(n + 1L)
+  n_st <- 0L
+  depth <- 0L
+  q <- 0L
+  st <- 1L
+  i <- 1L
+  while (i <= n) {
+    c1 <- cp[i]
+    if (q != 0L) {
+      if (c1 == q) {
+        if (i < n && cp[i + 1L] == q) {
+          i <- i + 2L
+          next
+        }
+        q <- 0L
+      }
+      i <- i + 1L
+      next
+    }
+    if (c1 == 39L || c1 == 34L) {
+      q <- c1
+    } else if (c1 == 40L) {
+      depth <- depth + 1L
+    } else if (c1 == 41L) {
+      depth <- max(0L, depth - 1L)
+    } else if (c1 == 44L && depth == 0L) {
+      n_st <- n_st + 1L
+      starts[n_st] <- st
+      ends[n_st] <- i - 1L
+      st <- i + 1L
+      while (st <= n && cp[st] %in% c(32L, 9L, 10L, 13L)) {
+        st <- st + 1L
+      }
+    }
+    i <- i + 1L
+  }
+  n_st <- n_st + 1L
+  starts[n_st] <- st
+  ends[n_st] <- n
+  length(starts) <- n_st
+  length(ends) <- n_st
+  args <- vapply(
+    seq_len(n_st),
+    function(k) if (ends[k] >= starts[k]) intToUtf8(cp[seq.int(starts[k], ends[k])]) else "",
+    ""
+  )
+  seps <- if (n_st > 1L) {
+    vapply(
+      seq_len(n_st - 1L),
+      function(k) {
+        a <- ends[k] + 1L
+        b <- starts[k + 1L] - 1L
+        if (b >= a) intToUtf8(cp[seq.int(a, b)]) else ""
+      },
+      ""
+    )
+  } else {
+    character()
+  }
+  tail_txt <- if (ends[n_st] < n) {
+    intToUtf8(cp[seq.int(ends[n_st] + 1L, n)])
+  } else {
+    ""
+  }
+  list(args = trimws(args), seps = seps, tail = tail_txt)
+}
+
+# Map `%mname(...)` on program line `line0` of `src` onto macro parameters.
+# Returns list(vals = named character vector in params order for non-missing
+# params, pieces = list of literal strings / param symbols for exact source
+# reconstruction, close = trailing text including ")"), or NULL when arguments
+# are not clean literals (containing no & or %).
+script_r4_call_args <- function(src, line0, mname, params) {
+  n_src <- length(src)
+  if (line0 < 1L || line0 > n_src) {
+    return(NULL)
+  }
+  end_ln <- min(n_src, line0 + 40L)
+  lines_sub <- src[seq.int(line0, end_ln)]
+  full <- paste(lines_sub, collapse = "\n")
+  pm <- regexpr(
+    paste0("(?i)%", mname, "(?![A-Za-z0-9_])"),
+    full,
+    perl = TRUE
+  )[[1L]]
+  if (pm < 0L) {
+    return(NULL)
+  }
+  cp <- utf8ToInt(full)
+  n <- length(cp)
+  pos <- as.integer(pm) + nchar(mname, type = "chars") + 1L
+  while (pos <= n && cp[pos] %in% c(32L, 9L, 10L, 13L)) {
+    pos <- pos + 1L
+  }
+  if (pos > n) {
+    return(NULL)
+  }
+  inner <- ""
+  end_cp <- NA_integer_
+  if (cp[pos] == 40L) {
+    depth <- 0L
+    q <- 0L
+    st_in <- pos + 1L
+    en_in <- NA_integer_
+    end_cp <- NA_integer_
+    i <- pos
+    while (i <= n) {
+      c1 <- cp[i]
+      if (q != 0L) {
+        if (c1 == q) {
+          if (i < n && cp[i + 1L] == q) {
+            i <- i + 2L
+            next
+          }
+          q <- 0L
+        }
+        i <- i + 1L
+        next
+      }
+      if (c1 == 39L || c1 == 34L) {
+        q <- c1
+        i <- i + 1L
+        next
+      }
+      if (c1 == 40L) {
+        depth <- depth + 1L
+      } else if (c1 == 41L) {
+        depth <- depth - 1L
+        if (depth == 0L) {
+          en_in <- i - 1L
+          end_cp <- i
+          break
+        }
+      }
+      i <- i + 1L
+    }
+    if (is.na(en_in)) {
+      return(NULL)
+    }
+    if (en_in >= st_in) {
+      inner <- intToUtf8(cp[seq.int(st_in, en_in)])
+    }
+    # find last non-space character before closing paren to slice exact close tail
+    last_nonsp <- en_in
+    while (last_nonsp >= st_in && cp[last_nonsp] %in% c(32L, 9L, 10L, 13L)) {
+      last_nonsp <- last_nonsp - 1L
+    }
+    if (end_cp > last_nonsp + 1L) {
+      # preserve whitespace before ')' via tail from trimmed split below instead
+    }
+  } else if (cp[pos] != 59L) {
+    return(NULL)
+  }
+
+  pnames <- vapply(params, function(p) p$name, "")
+  vals <- rep(NA_character_, length(params))
+  names(vals) <- pnames
+  sp_parts <- script_top_commas(inner)
+  raw_args <- sp_parts$args
+  # empty positional slots (%m(, 5)) stay on the baseline macro path
+  if (length(raw_args) > 0L && any(!nzchar(raw_args))) {
+    return(NULL)
+  }
+  seps <- sp_parts$seps
+  used <- rep(FALSE, length(params))
+  slot_param <- integer(length(raw_args))
+  slot_pref <- character(length(raw_args))
+  next_pos <- 1L
+  for (j in seq_along(raw_args)) {
+    a <- raw_args[j]
+    if (!nzchar(a)) {
+      next
+    }
+    eq <- regexpr("=", a, fixed = TRUE)[[1L]]
+    hit <- 0L
+    if (eq > 1L) {
+      nm <- tolower(trimws(substr(a, 1L, eq - 1L)))
+      v <- trimws(substr(a, eq + 1L, nchar(a, type = "chars")))
+      h <- match(nm, pnames)
+      if (!is.na(h) && !used[h]) {
+        vals[h] <- v
+        used[h] <- TRUE
+        hit <- h
+        after_eq <- substr(a, eq + 1L, nchar(a, type = "chars"))
+        sp_after <- regmatches(after_eq, regexpr("^[[:space:]]*", after_eq))[[1L]]
+        slot_pref[j] <- paste0(substr(a, 1L, eq), sp_after)
+      }
+    }
+    if (hit == 0L) {
+      while (next_pos <= length(params) && used[next_pos]) {
+        next_pos <- next_pos + 1L
+      }
+      if (next_pos > length(params)) {
+        return(NULL)
+      }
+      vals[next_pos] <- trimws(a)
+      used[next_pos] <- TRUE
+      hit <- next_pos
+      slot_pref[j] <- ""
+    }
+    slot_param[j] <- hit
+  }
+  # fill defaults for unsupplied parameters (passed at call site, omitted from text)
+  for (k in seq_along(params)) {
+    if (!used[k]) vals[k] <- trimws(params[[k]]$default %||% "")
+  }
+  # every param value needs to be non-empty and free of & or %
+  if (any(is.na(vals) | !nzchar(vals) | grepl("[&%]", vals))) {
+    return(NULL)
+  }
+  if (any(grepl("[;]", vals))) {
+    return(NULL)
+  }
+
+  # build pieces rebuilding the original invocation text exactly
+  used_slots <- slot_param > 0L
+  keep_idx <- which(used_slots)
+  # build cleanly with preallocated capacity
+  n_keep <- length(keep_idx)
+  cap_p <- 2L * n_keep + 3L
+  pieces <- vector("list", cap_p)
+  n_out <- 1L
+  pieces[[1L]] <- paste0("%", mname, "(")
+  for (r in seq_along(keep_idx)) {
+    jj <- keep_idx[r]
+    # separator: for first kept arg, text between "(" and its start (usually "");
+    # for later kept arg, exact seps[jj - 1L] from source
+    sep_txt <- if (r == 1L) "" else seps[jj - 1L]
+    # use exact original separator; ensure ends with comma when args separated
+    if (r > 1L && !grepl(",", sep_txt, fixed = TRUE)) {
+      sep_txt <- ", "
+    }
+    lead_txt <- paste0(sep_txt, slot_pref[jj])
+    if (nzchar(lead_txt)) {
+      n_out <- n_out + 1L
+      pieces[[n_out]] <- lead_txt
+    }
+    n_out <- n_out + 1L
+    pieces[[n_out]] <- as.name(pnames[slot_param[jj]])
+  }
+  close_base <- if (length(keep_idx) > 0L && grepl("[^[:space:]]", sp_parts$tail)) {
+    sp_parts$tail
+  } else {
+    ")"
+  }
+  # include the statement-terminating semicolon from the source when present
+  after_paren <- if (is.na(end_cp)) pos else end_cp
+  has_semi <- FALSE
+  if (after_paren < n) {
+    p_scan <- after_paren + 1L
+    while (p_scan <= n && cp[p_scan] %in% c(32L, 9L, 10L, 13L)) {
+      p_scan <- p_scan + 1L
+    }
+    has_semi <- p_scan <= n && cp[p_scan] == 59L
+  }
+  close_txt <- paste0(close_base, if (has_semi) ";" else "")
+  pieces[[n_out + 1L]] <- close_txt
+  length(pieces) <- n_out + 1L
+  vals_clean <- unname(vals)
+  vals_named <- stats::setNames(as.list(vals_clean), pnames)
+  list(vals = vals_named, pieces = pieces)
+}
+
+
+# Build the R AST and formatted text of a rung-4 session verb and call site.
+# The function runs macro expansion on session s via sas_deferred() so macro
+# parameter scoping and side effects are the macro processor's own at run time.
+# Build the R AST and air-compatible text (line width 80, indent 2, persistent
+# line breaks) of a rung-4 session verb definition and its pipe call site.
+# The function runs macro expansion on session s via sas_deferred() so macro
+# parameter scoping and side effects are the macro processor's own at run time.
+script_r4_emit <- function(def, arg_map, line0) {
+  mname <- tolower(def$name)
+  vals <- arg_map$vals
+  pnames <- names(vals)
+  n_p <- length(pnames)
+  val_deparse <- vapply(vals, function(v) deparse(v), "")
+  pipe_txt <- paste0(
+    "s |> ",
+    mname,
+    "(",
+    paste(val_deparse, collapse = ", "),
+    ")"
+  )
+  lang <- parse(text = pipe_txt, keep.source = FALSE)[[1L]]
+  if (nchar(pipe_txt, type = "width") <= 80L) {
+    call_text <- pipe_txt
+  } else {
+    arg_lines <- paste0("    ", val_deparse)
+    if (n_p > 1L) {
+      arg_lines[seq_len(n_p - 1L)] <- paste0(arg_lines[seq_len(n_p - 1L)], ",")
+    }
+    call_text <- paste(c("s |>", paste0("  ", mname, "("), arg_lines, "  )"), collapse = "\n")
+  }
+
+  # air-stable multi-line call body for sas_deferred(s, sas_src(...))
+  pieces <- arg_map$pieces
+  n_pc <- length(pieces)
+  piece_txt <- vapply(pieces, function(x) if (is.character(x)) deparse(x) else deparse(x), "")
+  paste_lines <- vector("character", n_pc + 2L)
+  paste_lines[1L] <- "      paste0("
+  if (n_pc > 0L) {
+    sfx_v <- c(rep(",", n_pc - 1L), "")
+    paste_lines[seq.int(2L, n_pc + 1L)] <- paste0("        ", piece_txt, sfx_v)
+  }
+  paste_lines[n_pc + 2L] <- "      )"
+  body_inner <- c(
+    "  sas_deferred(",
+    "    s,",
+    "    sas_src(",
+    paste0("      ", as.integer(line0), "L,"),
+    paste_lines,
+    "    )",
+    "  )"
+  )
+  hdr1 <- paste0(
+    mname,
+    " <- function(s",
+    if (n_p > 0L) paste0(", ", paste(pnames, collapse = ", ")) else "",
+    ") {"
+  )
+  if (nchar(hdr1, type = "width") <= 80L) {
+    fn_lines <- c(hdr1, body_inner, "}")
+  } else {
+    fml <- c("s", pnames)
+    if (length(fml) > 1L) {
+      fml[seq_len(length(fml) - 1L)] <- paste0(fml[seq_len(length(fml) - 1L)], ",")
+    }
+    fn_lines <- c(paste0(mname, " <- function("), paste0("  ", fml), ") {", body_inner, "}")
+  }
+  fn_text <- paste(fn_lines, collapse = "\n")
+  fn_ast <- parse(text = fn_text, keep.source = FALSE)[[1L]]
+  list(lang = lang, call_text = call_text, fn_ast = fn_ast, fn_text = fn_text)
+}
+
+# Replace eligible spans of macro-generated step nodes from one pure template
+# macro call with a synthetic rung-4 node per invocation. Calls on the same
+# line are kept apart by column and macro_calls.
+script_r4_prepare <- function(nodes, macro_defs, src) {
+  if (!length(nodes) || !length(macro_defs) || !length(src)) {
+    return(list(nodes = nodes))
+  }
+  menv <- new.env(parent = emptyenv(), hash = TRUE)
+  for (d in macro_defs) {
+    menv[[tolower(d$name)]] <- d
+  }
+  summ <- macro_static_all(menv)
+
+  n <- length(nodes)
+  out <- vector("list", n)
+  n_out <- 0L
+  used_fn <- new.env(parent = emptyenv(), hash = TRUE)
+
+  i <- 1L
+  while (i <= n) {
+    nd <- nodes[[i]]
+    ms <- nd$macro_stack
+    nd_col <- as.integer(nd$col %||% 1L)
+    if (
+      is.list(nd) && length(ms) == 1L && nd$type %in% c("data", "proc") && !isTRUE(nd$macro_src)
+    ) {
+      mname <- tolower(as.character(ms[[1L]]))
+      ln0 <- as.integer(nd$line)
+      j <- i
+      while (j + 1L <= n) {
+        nx <- nodes[[j + 1L]]
+        if (!is.list(nx) || is.null(nx$line) || as.integer(nx$line) != ln0) {
+          break
+        }
+        if (as.integer(nx$col %||% 1L) != nd_col) {
+          break
+        }
+        if (!identical(nx$macro_calls, nd$macro_calls)) {
+          break
+        }
+        if (is.null(nx$macro_stack) || length(nx$macro_stack) != 1L) {
+          break
+        }
+        j <- j + 1L
+      }
+      clean_span <- TRUE
+      for (k in seq.int(i, j)) {
+        nk <- nodes[[k]]
+        if (
+          isTRUE(nk$macro_src) ||
+            !nk$type %in% c("data", "proc") ||
+            length(nk$macro_stack) != 1L ||
+            tolower(as.character(nk$macro_stack[[1L]])) != mname
+        ) {
+          clean_span <- FALSE
+          break
+        }
+      }
+      s <- summ[[mname]]
+      elig <- clean_span &&
+        !is.null(s) &&
+        length(s$params) > 0L &&
+        isTRUE(s$has_steps) &&
+        (s$n_macro_tokens %||% 1L) == 0L &&
+        !isTRUE(s$interleave) &&
+        !isTRUE(s$has_let) &&
+        !isTRUE(s$has_if_do) &&
+        !isTRUE(s$has_macro_fn) &&
+        !isTRUE(s$has_indirect) &&
+        length(s$free_reads) == 0L &&
+        length(s$calls) == 0L
+      line_txt <- src[ln0]
+      m_tokens <- gregexpr("%[A-Za-z_]", line_txt, perl = TRUE)[[1L]]
+      n_m_tokens <- if (m_tokens[1L] > 0L) length(m_tokens) else 0L
+      own_line <- n_m_tokens == 1L &&
+        grepl(
+          paste0("(?i)^\\s*%", mname, "(?![A-Za-z0-9_])"),
+          line_txt,
+          perl = TRUE
+        ) &&
+        grepl(";[[:space:]]*$", line_txt)
+      if (elig && own_line) {
+        def <- get0(mname, envir = menv, inherits = FALSE)
+        arg_map <- if (
+          !is.null(def) && !isTRUE(def$parmbuff) && !grepl("%goto", def$body, ignore.case = TRUE)
+        ) {
+          script_r4_call_args(src, ln0, mname, def$params)
+        } else {
+          NULL
+        }
+        if (!is.null(arg_map)) {
+          # reject very long literal arguments that cannot fit line width 80
+          wide_arg <- any(
+            nchar(vapply(arg_map$vals, function(v) deparse(v), ""), type = "width") > 60L
+          )
+          if (!wide_arg) {
+            em <- script_r4_emit(def, arg_map, ln0)
+            emit_def <- !exists(mname, envir = used_fn, inherits = FALSE)
+            span_lines <- sort(unique(unlist(
+              lapply(nodes[i:j], function(z) z$sas_lines %||% as.integer(z$line)),
+              use.names = FALSE
+            )))
+            span_sas <- paste(vapply(nodes[i:j], function(z) z$sas %||% "", ""), collapse = "\n")
+            call_verb <- if (j == i && nd$type == "data") "data" else mname
+            syn <- list(
+              type = "macro_rung4",
+              line = ln0,
+              col = nd_col,
+              sas = span_sas,
+              macro_stack = list(),
+              macro_calls = nd$macro_calls,
+              r4_verb = call_verb,
+              r4_lang = em$lang,
+              r4_text = em$call_text,
+              r4_emit_def = emit_def,
+              r4_fn_node = if (emit_def) {
+                fn_node <- new_script_node(
+                  verb = paste0("rung4_def_", mname),
+                  lang = em$fn_ast,
+                  text = em$fn_text,
+                  sas = span_sas,
+                  lines = span_lines,
+                  kind = "static"
+                )
+                script_rung_meta(fn_node, "rung4", detail = "template-session-verb")
+              } else {
+                NULL
+              },
+              r4_sas_lines = as.integer(span_lines)
+            )
+            n_out <- n_out + 1L
+            out[n_out] <- list(syn)
+            if (emit_def) {
+              assign(mname, TRUE, envir = used_fn)
+            }
+            i <- j + 1L
+            next
+          }
+        }
+      }
+    }
+    n_out <- n_out + 1L
+    out[n_out] <- list(nd)
+    i <- i + 1L
+  }
+  length(out) <- n_out
+  list(nodes = out)
+}
+
+
+script_raw <- function(
+  nodes,
+  mode,
+  inputs,
+  src = character(),
+  chunk_lines = integer(),
+  macro_defs = list()
+) {
   # The coverage check needs one scan of the whole program.  Keep it lazy: a
   # run that never asks for a script must not pay for that scan; sas_script()
   # performs it and fails loud with a gap.
@@ -1264,7 +1770,8 @@ script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = int
       inputs = inputs,
       src = src,
       uncovered = NULL,
-      check = list(nodes = nodes, src = src, chunk_lines = chunk_lines)
+      check = list(nodes = nodes, src = src, chunk_lines = chunk_lines),
+      macro_defs = macro_defs
     ),
     class = "sasonr_script_raw"
   )
@@ -1274,9 +1781,10 @@ script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = int
 
 # `log`: "sas" (the script writes the log) or "none" (spec 20 D15: no
 # source echo, line numbers or NOTE places in the calls; script_node()).
-script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
+script_ir <- function(nodes, mode, inputs, src = character(), log = "sas", macro_defs = list()) {
   nodes <- script_macro_src_check(nodes, src)
   nodes <- script_macro_sets(nodes)
+  nodes <- script_r4_prepare(nodes, macro_defs, src)$nodes
   extra <- sum(
     vapply(
       nodes,
@@ -1286,8 +1794,9 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
       1L
     )
   )
-  out <- vector("list", length(nodes) + extra)
-  pos <- vector("list", length(nodes) + extra)
+  cap_n <- length(nodes) + extra + length(macro_defs) + 4L
+  out <- vector("list", cap_n)
+  pos <- vector("list", cap_n)
   n_out <- 0L
   # the sas_macro_let() calls, placed before node `at` of `out` at the end
   # (they take no comments)
@@ -1296,6 +1805,28 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   k <- 1L
   while (k <= length(nodes)) {
     nd <- nodes[[k]]
+    if (identical(nd$type, "macro_rung4")) {
+      if (!is.null(nd$r4_fn_node)) {
+        n_out <- n_out + 1L
+        out[[n_out]] <- nd$r4_fn_node
+        pos[[n_out]] <- list(line = as.integer(nd$line), col = as.integer(nd$col %||% 1L))
+      }
+      n_out <- n_out + 1L
+      call_node <- new_script_node(
+        verb = nd$r4_verb,
+        lang = nd$r4_lang,
+        text = nd$r4_text,
+        sas = nd$sas,
+        lines = nd$r4_sas_lines,
+        kind = "static"
+      )
+      call_node$macro_calls <- nd$macro_calls
+      call_node <- script_rung_meta(call_node, "rung4", detail = "template-session-verb")
+      out[[n_out]] <- call_node
+      pos[[n_out]] <- list(line = as.integer(nd$line), col = as.integer(nd$col %||% 1L))
+      k <- k + 1L
+      next
+    }
     if (identical(nd$type, "macro_set")) {
       n_sets <- n_sets + 1L
       sets[[n_sets]] <- list(at = n_out + 1L, node = script_node_macro_set(nd, mode))
@@ -1625,6 +2156,41 @@ script_src_unknown <- function(x, moved) {
 }
 
 script_node <- function(nd, mode, log = "sas") {
+  out <- script_node_impl(nd, mode, log)
+  if (inherits(out, "sasonr_script_nodes")) {
+    for (i in seq_along(out)) {
+      out[[i]] <- script_rung_tag_node(out[[i]], nd)
+    }
+    return(out)
+  }
+  script_rung_tag_node(out, nd)
+}
+
+script_rung_tag_node <- function(out, nd) {
+  if (is.null(out$text) || !is.list(out)) {
+    return(out)
+  }
+  w <- out$why %||% ""
+  if (identical(w, macro_interleave_why_text())) {
+    return(script_rung_meta(out, "rung4", detail = "interleave-session-step"))
+  }
+  t_nd <- nd$type %||% ""
+  if (identical(t_nd, "macro")) {
+    return(script_rung_meta(out, "rung5", reason = "rung5:open-macro-step"))
+  }
+  if (
+    identical(t_nd, "deferred") &&
+      (length(nd$macro_calls %||% character()) > 0L || length(nd$macro_stack %||% list()) > 0L)
+  ) {
+    return(script_rung_meta(out, "rung5", reason = "rung5:deferred-macro-code"))
+  }
+  if (isTRUE(nd$macro_src)) {
+    return(script_rung_meta(out, "rung5", reason = "rung5:expanded-in-place"))
+  }
+  out
+}
+
+script_node_impl <- function(nd, mode, log = "sas") {
   kind <- if (identical(mode, "trace")) "traced" else "static"
   line <- as.integer(nd$line)
   stext <- nd$sas %||% ""
@@ -2230,7 +2796,14 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
       abort_unsupported(raw$uncovered$why, raw$uncovered$lines)
     }
   }
-  out <- script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character(), log = log)
+  out <- script_ir(
+    raw$nodes,
+    raw$mode,
+    raw$inputs,
+    raw$src %||% character(),
+    log = log,
+    macro_defs = raw$macro_defs %||% list()
+  )
   if (!is.null(coverage_note)) {
     attr(out, "coverage_note") <- coverage_note
   }

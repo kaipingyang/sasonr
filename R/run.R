@@ -2842,6 +2842,17 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   # without them ends the translation: the rest is deferred (script.R)
   tryCatch(
     engine_program(eng, code),
+    sasonr_macro_interleave_defer = function(e) {
+      ses <- eng$session$macro
+      ses$frames <- list()
+      ses$rt_touch_other <- TRUE
+      ses$rt_touch_line <- max(1L, as.integer(e$sas_line %||% 1L))
+      eng$script_inv <- max(1L, as.integer(e$sas_line %||% 1L))
+      eng$deferring_interleave <- TRUE
+      out <- script_defer_rest(eng, e)
+      eng$deferring_interleave <- FALSE
+      out
+    },
     sasonr_runtime_error = function(e) script_defer_rest(eng, e),
     sasonr_syntax_error = function(e) script_defer_rest(eng, e),
     sasonr_macro_eval_error = function(e) {
@@ -2863,7 +2874,8 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
         "translation",
         tolower(names(work)),
         eng$program$lines,
-        eng$chunk_lines
+        eng$chunk_lines,
+        script_macro_defs_snapshot(eng$session$macro)
       )
     ),
     class = "sasonr_translation"
@@ -3358,7 +3370,8 @@ engine_result <- function(eng) {
             "trace",
             eng$inputs %||% character(),
             eng$program$lines,
-            eng$chunk_lines
+            eng$chunk_lines,
+            script_macro_defs_snapshot(eng$session$macro)
           )
         ),
         class = "sasonr_translation"

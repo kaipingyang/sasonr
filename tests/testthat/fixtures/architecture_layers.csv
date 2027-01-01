@@ -44,6 +44,7 @@ macro_eval.R,macro
 macro_funcs.R,macro
 macro_quote.R,macro
 macro_sink.R,macro
+macro_static.R,macro
 macro_value.R,macro
 macro_stmt.R,macro
 ast_print.R,parse
