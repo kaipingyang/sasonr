@@ -25,9 +25,10 @@ cfg_check <- function(x) {
   expect_true(x$entry %in% ids)
   # every terminator target exists
   expect_false(any(vapply(x$blocks, function(b) is.null(b$term), NA)))
-  expect_identical(
+  expect_equal(
     which(!(vapply(x$blocks, function(b) all(dsir_succ(b$term) %in% ids), NA))),
-    integer()
+    integer(),
+    ignore_attr = TRUE
   )
   # every block is reachable from the entry
   seen <- character()
@@ -339,7 +340,7 @@ test_that("every block is reachable and every target exists", {
     },
     NA
   )
-  expect_identical(which(!(lag_ok)), integer())
+  expect_equal(which(!(lag_ok)), integer(), ignore_attr = TRUE)
 })
 
 test_that("dsir_dump prints blocks, instructions and edges", {

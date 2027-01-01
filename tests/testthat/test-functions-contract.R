@@ -16,7 +16,7 @@ test_that("every generated function-layer name is exported and takes .at", {
   # generated too and is not a registry key) is a function that takes .at.
   fn_names <- union(targets, exports[grepl("^sas_fn_", exports)])
   fns <- mget(fn_names, envir = ns)
-  expect_identical(which(!(vapply(fns, is.function, NA))), integer())
+  expect_equal(which(!(vapply(fns, is.function, NA))), integer(), ignore_attr = TRUE)
   has_at <- vapply(
     fns[startsWith(fn_names, "sas_fn_")],
     function(f) ".at" %in% names(formals(f)),

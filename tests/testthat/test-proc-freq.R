@@ -99,7 +99,7 @@ test_that("unsupported statistics fail loud by default", {
     },
     NA
   )
-  expect_identical(which(!(unsupported)), integer())
+  expect_equal(which(!(unsupported)), integer(), ignore_attr = TRUE)
   # plain frequency tables are unaffected; CHISQ / FISHER / BINOMIAL, the
   # RELRISK / RISKDIFF tables, the multiway CMH summary, EXACT CHISQ for a 2x2
   # table and CHISQ / FISHER with BY groups are supported

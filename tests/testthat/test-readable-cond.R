@@ -76,7 +76,7 @@ test_that("the minus of a number constant is written as the negative number", {
     .Machine$double.xmax,
     stats::runif(50, 1e-300, 1e10)
   )
-  expect_identical(which(!(vapply(cs, neg_const_ok, NA))), integer())
+  expect_equal(which(!(vapply(cs, neg_const_ok, NA))), integer(), ignore_attr = TRUE)
   negs <- vapply(cs, sas_neg, 0, .at = c(1L, 1L))
   expect_identical(-cs, negs)
   # the call -(v) of the generated code, as it prints and parses back
@@ -196,7 +196,7 @@ test_that("a numeric comparison with a constant has an R form equal to the helpe
     )
   }
   res <- vapply(seq_len(nrow(grid)), one, logical(3))
-  expect_identical(which(!(res)), integer())
+  expect_equal(which(!(res)), integer(), ignore_attr = TRUE)
 })
 
 test_that("AND / OR of R-form comparisons keep the rows the helpers keep", {
@@ -293,7 +293,11 @@ test_that("a guard comparison in R form is the helper's truth on every value", {
       same = identical(got, sas_true(get(h)(x, k)))
     )
   }
-  expect_identical(which(!(vapply(seq_len(nrow(grid)), one, logical(4)))), integer())
+  expect_equal(
+    which(!(vapply(seq_len(nrow(grid)), one, logical(4)))),
+    integer(),
+    ignore_attr = TRUE
+  )
   # the constant 0 keeps the helper (a number below the smallest normal
   # number compares as 0 there)
   conds0 <- lapply(names(plain_ops), function(h) {
