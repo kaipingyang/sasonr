@@ -709,11 +709,21 @@ sas_sql_execute <- function(
     d$prx_cache <- list()
     d
   })
-  log_approx_reset(eng$diag)
+  # Deduplicate approximate features locally so the strict-warning handler
+  # below records each feature once as a `sql.approx` event; session log
+  # bookkeeping from those events is done by the core adapter.
+  approx_seen <- new.env(parent = emptyenv())
+  approx_dedup <- function(rt, feature) {
+    if (exists(feature, envir = approx_seen, inherits = FALSE)) {
+      return(FALSE)
+    }
+    assign(feature, TRUE, envir = approx_seen)
+    TRUE
+  }
   old_sink <- as.list(.fn_sink)
   old_diag <- .fn_state$diag
   .fn_state$diag <- eng$diag
-  log_approx_bind(function(rt, feature) log_approx_add(eng$diag, feature))
+  fn_sink_use(utils::modifyList(old_sink, list(approx = approx_dedup)))
   on.exit(
     {
       fn_sink_use(old_sink)
