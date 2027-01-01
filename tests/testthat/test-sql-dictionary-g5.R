@@ -38,17 +38,24 @@ g5_members <- tibble::tibble(
 g5_lookup <- function(name) {
   stop("sql_dictionary() must read the member metadata, not call the lookup")
 }
-attr(g5_lookup, "members") <- g5_members
+g5_tables <- sas_sql_tables(
+  lookup = g5_lookup,
+  members = g5_members,
+  views = list(),
+  meta = list(),
+  work_out = new.env(parent = emptyenv()),
+  sashelp = list()
+)
 
 test_that("sql_dictionary() builds COLUMNS and TABLES from the member metadata", {
   expect_error(
-    sql_dictionary(g5_lookup, c("columns", "tables")),
+    sql_dictionary(g5_tables, c("columns", "tables")),
     "one dictionary table name",
     class = "sasonr_error"
   )
-  expect_error(sql_dictionary(g5_lookup, "members"), class = "sasonr_unsupported")
+  expect_error(sql_dictionary(g5_tables, "members"), class = "sasonr_unsupported")
 
-  cols <- sql_dictionary(g5_lookup, "columns")
+  cols <- sql_dictionary(g5_tables, "columns")
   expect_identical(cols$libname, c("WORK", "WORK", "WORK", "WORK"))
   expect_identical(cols$memname, c("HAVE", "HAVE", "HAVE", "ZVW"))
   expect_identical(cols$memtype, c("DATA", "DATA", "DATA", "VIEW"))
@@ -68,7 +75,7 @@ test_that("sql_dictionary() builds COLUMNS and TABLES from the member metadata",
   expect_true(all(is.na(cols$scale)))
   expect_identical(cols$transcode, rep("yes", 4))
 
-  tbls <- sql_dictionary(g5_lookup, "tables")
+  tbls <- sql_dictionary(g5_tables, "tables")
   expect_identical(tbls$libname, c("WORK", "WORK"))
   expect_identical(tbls$memname, c("HAVE", "ZVW"))
   expect_identical(tbls$memtype, c("DATA", "VIEW"))
@@ -88,8 +95,8 @@ test_that("sql_dict_data() keeps the metadata of a dictionary table", {
     desc <- proc_out_meta(lapply(spec, function(c) {
       list(name = c[1], disp = c[1], char = c[2] == "char", len = as.integer(c[3]), label = c[4])
     }))
-    dd <- sql_dict_data(g5_lookup, kind, 1L)
-    expect_identical(dd$data, sql_dictionary(g5_lookup, kind))
+    dd <- sql_dict_data(g5_tables, kind, 1L)
+    expect_identical(dd$data, sql_dictionary(g5_tables, kind))
     expect_identical(dd$meta, desc)
   }
 })

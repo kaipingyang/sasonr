@@ -17,35 +17,7 @@ sas_rt_exist <- function(name, type = NULL, work = NULL, .at = NULL) {
   sas_fn_exist(
     name,
     type,
-    members = function(member, type) {
-      dot <- regexpr(".", member, fixed = TRUE)
-      lib <- substr(member, 1L, dot - 1L)
-      mem <- substr(member, dot + 1L, nchar(member))
-      if (identical(lib, "WORK")) {
-        if (is.null(work)) {
-          abort_unsupported("EXIST() outside a DATA step environment")
-        }
-        return(tolower(mem) %in% tolower(work_view_names(work)))
-      }
-      if (identical(lib, "SASHELP")) {
-        if (fn_sashelp_has(mem)) {
-          return(TRUE)
-        }
-        abort_unsupported(paste0(
-          "EXIST('SASHELP.",
-          toupper(mem),
-          "'): the member is not in the SASHELP directory ",
-          "(EXIST cannot tell whether it is a SASHELP member)"
-        ))
-      }
-      abort_unsupported(paste0(
-        "EXIST('",
-        toupper(lib),
-        ".",
-        toupper(mem),
-        "') for a library other than WORK or SASHELP (not supported)"
-      ))
-    },
+    members = fn_exist_work_members(work),
     .at = .at
   )
 }

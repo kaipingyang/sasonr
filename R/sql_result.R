@@ -30,7 +30,8 @@ sas_sql_result <- S7::new_class(
     removed = S7::class_character,
     views = S7::class_list,
     last = NULL | S7::class_list,
-    state = S7::class_list
+    state = S7::class_list,
+    work_out = S7::class_list
   ),
   validator = function(self) {
     bad <- function(msg) paste0("Invalid sas_sql_result: ", msg)
@@ -140,6 +141,9 @@ sas_sql_result <- S7::new_class(
     ) {
       return(bad("`state` must be list(options, mono_carry)"))
     }
+    if (!is.list(self@work_out) || is.data.frame(self@work_out)) {
+      return(bad("`work_out` must be a list of kept columns per table"))
+    }
     NULL
   }
 )
@@ -163,7 +167,8 @@ new_sas_sql_result <- function(
   removed = character(),
   views = list(),
   last = NULL,
-  state = list(options = list(), mono_carry = FALSE)
+  state = list(options = list(), mono_carry = FALSE),
+  work_out = list()
 ) {
   sas_sql_result(
     tables = tables,
@@ -176,7 +181,8 @@ new_sas_sql_result <- function(
     removed = removed,
     views = views,
     last = last,
-    state = state
+    state = state,
+    work_out = work_out
   )
 }
 

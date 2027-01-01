@@ -271,14 +271,11 @@ sql_form_tables <- function(tables) {
 
 # The stored form of the direct call's tables: the column names lower case,
 # the character values padded, the metadata (label, length, format and
-# informat) kept for the descriptor; the member metadata travels as the
-# `members` attribute of the list (`sas_sql_execute()` takes the list).
+# informat) kept for the descriptor; member metadata and lookup travel in a
+# typed sas_sql_tables value (no attributes on a list or function).
 sql_form_work <- function(inputs) {
-  if (!length(inputs)) {
-    return(inputs)
-  }
-  inputs <- prepare_work(inputs)
-  nms <- names(inputs)
+  inputs <- if (length(inputs)) prepare_work(inputs) else inputs
+  nms <- names(inputs) %||% character()
   out <- vector("list", length(inputs))
   meta <- vector("list", length(inputs))
   names(out) <- names(meta) <- nms
@@ -297,22 +294,37 @@ sql_form_work <- function(inputs) {
     out[[k]] <- sv$df
     meta[[k]] <- md
   }
-  inputs <- out
-  members <- tibble::tibble(
-    libname = rep("WORK", length(inputs)),
-    memname = toupper(names(inputs)),
-    memtype = rep("DATA", length(inputs)),
-    nobs = vapply(inputs, nrow, 1L),
-    memlabel = vapply(meta, function(m) m@memlabel, ""),
-    typemem = vapply(meta, function(m) m@typemem, ""),
-    sort_trust = vapply(meta, function(m) isTRUE(m@sort_validated), NA),
-    sortedby_unknown = vapply(meta, function(m) !isTRUE(m@sort_known), NA),
-    unordered = rep(FALSE, length(inputs)),
-    descriptor = meta,
-    meta = meta
+  members <- if (length(out)) {
+    tibble::tibble(
+      libname = rep("WORK", length(out)),
+      memname = toupper(names(out)),
+      memtype = rep("DATA", length(out)),
+      nobs = vapply(out, nrow, 1L),
+      memlabel = vapply(meta, function(m) m@memlabel, ""),
+      typemem = vapply(meta, function(m) m@typemem, ""),
+      sort_trust = vapply(meta, function(m) isTRUE(m@sort_validated), NA),
+      sortedby_unknown = vapply(meta, function(m) !isTRUE(m@sort_known), NA),
+      unordered = rep(FALSE, length(out)),
+      descriptor = meta,
+      meta = meta
+    )
+  } else {
+    sql_dict_members(list())
+  }
+  store <- out
+  names(store) <- tolower(nms)
+  lookup <- function(name) {
+    key <- tolower(sub("^work[.]", "", name, ignore.case = TRUE))
+    store[[key]]
+  }
+  sas_sql_tables(
+    lookup = lookup,
+    members = members,
+    views = list(),
+    meta = list(),
+    work_out = new.env(parent = emptyenv()),
+    sashelp = list()
   )
-  attr(inputs, "members") <- members
-  inputs
 }
 
 #' PROC SQL
@@ -425,7 +437,7 @@ sas_proc_sql <- function(sql, tables = list(), options = NULL, .settings = sas_s
   )
   sh_tables <- sql_sashelp_tables_for(stmts)
   if (!is.null(sh_tables)) {
-    attr(inputs, "sashelp") <- sh_tables
+    inputs <- S7::set_props(inputs, sashelp = sh_tables)
   }
   res <- sas_sql_execute(
     stmts,

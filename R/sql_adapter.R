@@ -174,13 +174,12 @@ sql_adapter_apply <- function(eng, res, st) {
           m@typemem <- tp
         }
         s$meta[[nm]] <- m
-        out <- attr(d, "sql.work_out", exact = TRUE)
+        out <- res@work_out[[nm]]
         attr(d, "label") <- NULL
         attr(d, "sasonr.typemem") <- NULL
         attr(d, "sasonr.sortedby_unknown") <- NULL
         attr(d, "sasonr.sort_trust") <- NULL
         attr(d, "sasonr.unordered") <- NULL
-        attr(d, "sql.work_out") <- NULL
         assign(nm, d, envir = s$work)
         sql_duck_forget(s, nm)
         work_out_set(s, nm, d, out)
@@ -317,7 +316,7 @@ sql_adapter_step <- function(eng, st, tables = NULL) {
   tables <- tables %||% sql_session_tables(eng)
   sh_tables <- sql_sashelp_tables_for(list(st))
   if (!is.null(sh_tables)) {
-    attr(tables, "sashelp") <- sh_tables
+    tables <- S7::set_props(tables, sashelp = sh_tables)
   }
   opts <- eng$sql_opts %||% list()
   opts$notes <- isTRUE(s$options$notes)
@@ -527,27 +526,54 @@ sql_html_commit <- function(eng, outs) {
 
 # SASHELP members named in FROM of `stmts`, read through the core SASHELP
 # reader and passed to `sas_sql_execute()` on the data-only `sashelp`
-# attribute of the `tables` lookup (the `members` metadata of the lookup is
+# `sashelp` property of the `tables` lookup
+# (the `members` metadata of the lookup is
 # left untouched). Members absent from the SASHELP directory are omitted so
 # the SQL query itself fails loud with the statement line as before.
 sql_sashelp_tables_for <- function(stmts) {
+  # explicit pre-order stack (children pushed in reverse field order so the
+  # first field is visited first); user-sized AST depth never recurses in R
   collect <- function(x, line) {
-    if (!is.list(x)) {
-      return(list())
+    out <- vector("list", 16L)
+    n_out <- 0L
+    stack <- vector("list", 64L)
+    stack[[1L]] <- list(x = x, line = line)
+    top <- 1L
+    while (top > 0L) {
+      it <- stack[[top]]
+      stack[top] <- list(NULL)
+      top <- top - 1L
+      el <- it$x
+      if (!is.list(el)) {
+        next
+      }
+      if (
+        is.character(el$libref) &&
+          length(el$libref) == 1L &&
+          identical(tolower(el$libref), "sashelp") &&
+          is.character(el$name) &&
+          length(el$name) == 1L
+      ) {
+        n_out <- n_out + 1L
+        if (n_out > length(out)) {
+          length(out) <- 2L * n_out
+        }
+        out[n_out] <- list(list(name = tolower(el$name), line = el$line %||% it$line))
+      }
+      n <- length(el)
+      if (n > 0L) {
+        if (top + n > length(stack)) {
+          length(stack) <- max(2L * top, top + n + 16L)
+        }
+        for (k in seq_len(n)) {
+          ch <- el[[n - k + 1L]]
+          top <- top + 1L
+          stack[top] <- list(list(x = ch, line = it$line))
+        }
+      }
     }
-    here <- if (
-      is.character(x$libref) &&
-        length(x$libref) == 1L &&
-        identical(tolower(x$libref), "sashelp") &&
-        is.character(x$name) &&
-        length(x$name) == 1L
-    ) {
-      list(list(name = tolower(x$name), line = x$line %||% line))
-    } else {
-      list()
-    }
-    sub <- lapply(x, function(el) if (is.list(el)) collect(el, line) else list())
-    c(here, unlist(sub, recursive = FALSE, use.names = FALSE))
+    length(out) <- n_out
+    out
   }
   recs <- unlist(
     lapply(stmts, function(st) collect(st, st$line %||% 1L)),

@@ -31,7 +31,8 @@ test_that("the result class is an S7 value with the approved fields and validato
       "removed",
       "views",
       "last",
-      "state"
+      "state",
+      "work_out"
     )
   )
   expect_error(new_sas_sql_result(status = "other"), "status")
@@ -43,6 +44,7 @@ test_that("the result class is an S7 value with the approved fields and validato
   expect_error(new_sas_sql_result(views = list(1)), "views")
   expect_error(new_sas_sql_result(last = list(name = "a")), "last")
   expect_error(new_sas_sql_result(state = list(options = list())), "state")
+  expect_error(new_sas_sql_result(work_out = "x"), "work_out")
 })
 
 test_that("pure execution creates a table, reports its events and prints a SELECT", {
@@ -208,10 +210,17 @@ test_that("unused input members are read lazily and views travel as ASTs", {
     calls$last <- name
     switch(name, a = a, b = b, NULL)
   }
-  attr(lookup, "members") <- members
+  tbl_in <- sas_sql_tables(
+    lookup = lookup,
+    members = members,
+    views = list(),
+    meta = list(),
+    work_out = new.env(parent = emptyenv()),
+    sashelp = list()
+  )
   res <- g6_exec(
     "proc sql noprint; create table c as select x from a; quit;",
-    lookup
+    tbl_in
   )
   expect_identical(calls$count, 1L)
   expect_identical(calls$last, "a")
@@ -230,11 +239,17 @@ test_that("unused input members are read lazily and views travel as ASTs", {
     calls$last <- name
     switch(name, a = a, NULL)
   }
-  attr(lookup, "members") <- members[1, , drop = FALSE]
-  attr(lookup, "views") <- list(v = view)
+  tbl_in2 <- sas_sql_tables(
+    lookup = lookup,
+    members = members[1, , drop = FALSE],
+    views = list(v = view),
+    meta = list(),
+    work_out = new.env(parent = emptyenv()),
+    sashelp = list()
+  )
   res <- g6_exec(
     "proc sql noprint; create table c as select x from v; quit;",
-    lookup
+    tbl_in2
   )
   expect_identical(calls$count, 1L)
   expect_identical(calls$last, "a")

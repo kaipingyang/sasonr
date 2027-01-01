@@ -32,8 +32,7 @@ sas_rt_sqlcase(1 > 2, 1, 3) # case when 1 > 2 then 1 else 3 end = 3
 \seealso{
 Other internal functions:
 \code{\link[=sas_rt_sqlinlist]{sas_rt_sqlinlist()}},
-\code{\link[=sas_rt_sqllike]{sas_rt_sqllike()}},
-\code{\link[=sas_rt_sqlmonotonic]{sas_rt_sqlmonotonic()}}
+\code{\link[=sas_rt_sqllike]{sas_rt_sqllike()}}
 }
 \concept{internal functions}
 \keyword{internal}

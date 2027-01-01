@@ -189,6 +189,45 @@ sql_tree_scan <- function(x) {
 # Table lookup for SQL execution and DICTIONARY: the WORK members, the
 # permanent-library members loaded into WORK under their LIB.MEMBER keys and
 # the SQL views, with their descriptors.
+# Tables input to PROC SQL execution: an `sas_sql_tables` value (lookup and
+# member metadata in typed S7 properties) or a named list of data frames.
+#' @noRd
+sas_sql_tables <- S7::new_class(
+  "sas_sql_tables",
+  package = "sasonr",
+  properties = list(
+    lookup = S7::class_function,
+    members = S7::class_data.frame,
+    views = S7::class_list,
+    meta = S7::class_list,
+    work_out = S7::class_environment,
+    sashelp = S7::class_list
+  ),
+  validator = function(self) {
+    if (!is.function(self@lookup)) {
+      return("lookup must be a function")
+    }
+    if (!is.data.frame(self@members)) {
+      return("members must be a data frame of member metadata")
+    }
+    if (!is.list(self@views) || !is.list(self@meta) || !is.list(self@sashelp)) {
+      return("views, meta and sashelp must be lists")
+    }
+    if (!is.environment(self@work_out)) {
+      return("work_out must be an environment")
+    }
+    NULL
+  }
+)
+
+sql_tables_prop <- function(tables, name) {
+  if (S7::S7_inherits(tables, sas_sql_tables)) {
+    S7::prop(tables, name)
+  } else {
+    NULL
+  }
+}
+
 sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TRUE) {
   data_nms <- sort(ls(s$work, sorted = FALSE), method = "shell")
   view_nms <- if (include_views) names(s$views) else character()
@@ -299,11 +338,14 @@ sql_tables_from_store <- function(s, eng = NULL, include_views = TRUE, load = TR
     d <- get0(nm, envir = s$work, inherits = FALSE)
     d
   }
-  attr(f, "members") <- members
-  attr(f, "views") <- s$views
-  attr(f, "meta") <- s$meta
-  attr(f, "work_out") <- s$work_out
-  f
+  sas_sql_tables(
+    lookup = f,
+    members = members,
+    views = s$views,
+    meta = s$meta,
+    work_out = s$work_out,
+    sashelp = list()
+  )
 }
 
 # Execute one SQL statement.
@@ -822,8 +864,8 @@ sql_values_type_msg <- function(k, ri) {
 # column by UPDATE.  The ERROR as a condition (raised by the caller), or NULL
 # when the statement is only "not executed".
 sql_noexec_check <- function(eng, st, tables) {
-  meta <- attr(tables, "meta", exact = TRUE) %||% list()
-  views <- attr(tables, "views", exact = TRUE) %||% list()
+  meta <- sql_tables_prop(tables, "meta") %||% list()
+  views <- sql_tables_prop(tables, "views") %||% list()
   exists_tbl <- function(nm) {
     nm %in% names(views) || nm %in% names(meta)
   }
@@ -934,8 +976,8 @@ sql_noexec_check <- function(eng, st, tables) {
 # table's columns are not known (a view, a nested query).
 sql_noexec_missing_cols <- function(eng, q, tables) {
   tbl <- q$from[[1]]
-  meta <- attr(tables, "meta", exact = TRUE) %||% list()
-  views <- attr(tables, "views", exact = TRUE) %||% list()
+  meta <- sql_tables_prop(tables, "meta") %||% list()
+  views <- sql_tables_prop(tables, "views") %||% list()
   m <- meta[[tbl$name]]
   if (is.null(m) || tbl$name %in% names(views)) {
     return(character())
