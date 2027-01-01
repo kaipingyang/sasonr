@@ -38,11 +38,14 @@ test_that("WHERE takes the SAS truth of its condition (sas_true() dropped)", {
   ok <- !is.na(x) &
     !is.na(y) &
     !(abs(x) < 2.2250738585072014e-308 & x != 0 & abs(y) < 2.2250738585072014e-308 & y != 0)
-  for (cmp in list(sas_eq, sas_ne, sas_lt, sas_le, sas_gt, sas_ge)) {
-    v <- cmp(x[ok], y[ok])
-    expect_identical(sas_rt_where_cond(v), sas_rt_where_cond(sas_true(v)))
-    expect_identical(sas_rt_where_cond(v), sas_true(v))
-  }
+  v <- lapply(list(sas_eq, sas_ne, sas_lt, sas_le, sas_gt, sas_ge), function(cmp) {
+    cmp(x[ok], y[ok])
+  })
+  expect_identical(
+    lapply(v, sas_rt_where_cond),
+    lapply(v, function(z) sas_rt_where_cond(sas_true(z)))
+  )
+  expect_identical(lapply(v, sas_rt_where_cond), lapply(v, sas_true))
   # raw values: missing values and 0 are false; a number below the smallest
   # normal number fails loud in both forms
   raw <- x[!(abs(x) < 2.2250738585072014e-308 & x != 0) | is.na(x)]
@@ -73,17 +76,15 @@ test_that("the minus of a number constant is written as the negative number", {
     .Machine$double.xmax,
     stats::runif(50, 1e-300, 1e10)
   )
-  for (v in cs) {
-    expect_true(neg_const_ok(v))
-    expect_identical(-v, sas_neg(v, .at = c(1L, 1L)))
-    # the call -(v) of the generated code, as it prints and parses back
-    expect_identical(eval(cg_num(-v)), sas_neg(v, .at = c(1L, 1L)))
-  }
+  expect_equal(which(!(vapply(cs, neg_const_ok, NA))), integer(), ignore_attr = TRUE)
+  negs <- vapply(cs, sas_neg, 0, .at = c(1L, 1L))
+  expect_identical(-cs, negs)
+  # the call -(v) of the generated code, as it prints and parses back
+  expect_identical(vapply(cs, function(v) eval(cg_num(-v)), 0), negs)
   # declined: 0 (the sign of -0 is lost in printed code), missing values,
   # numbers below the smallest normal number, vectors
-  for (v in list(0, NA_real_, sas_na(".A"), 2.2250738585072014e-308 / 4, Inf, c(1, 2), 1L)) {
-    expect_false(neg_const_ok(v))
-  }
+  declined <- list(0, NA_real_, sas_na(".A"), 2.2250738585072014e-308 / 4, Inf, c(1, 2), 1L)
+  expect_identical(vapply(declined, neg_const_ok, NA), rep(FALSE, length(declined)))
   r <- sas_run("data a; x = -5; y = -0; z = -.; w = -1234567.891; run;")
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, "x <- -5", fixed = TRUE)
@@ -179,21 +180,23 @@ test_that("a numeric comparison with a constant has an R form equal to the helpe
   cx <- rc_cx(list(x = "num", y = "num"))
   set.seed(1)
   cs <- c(1, -1, 65, -5, 2.2250738585072014e-308, -2.2250738585072014e-308, 1e300, stats::rnorm(20))
-  for (op in rc_ops) {
-    for (cc in cs) {
-      for (rev in c(FALSE, TRUE)) {
-        e <- if (rev) rlang::call2(op, cc, quote(x)) else rlang::call2(op, quote(x), cc)
-        cond <- rlang::call2("sas_true", e)
-        r <- cg_plain_cond(cond, cx)
-        expect_false(identical(r, cond), info = deparse(e))
-        expect_false(grepl("sas_", paste(deparse(r), collapse = "")), info = deparse(e))
-        helper <- eval(cond, list(x = x))
-        plain <- eval(r, list(x = x))
-        # filter() keeps the rows where the value is TRUE (NA dropped)
-        expect_identical(!is.na(plain) & plain, helper, info = deparse(e))
-      }
-    }
+  grid <- expand.grid(op = rc_ops, cc = cs, rev = c(FALSE, TRUE), stringsAsFactors = FALSE)
+  one <- function(i) {
+    op <- grid$op[i]
+    cc <- grid$cc[i]
+    e <- if (grid$rev[i]) rlang::call2(op, cc, quote(x)) else rlang::call2(op, quote(x), cc)
+    cond <- rlang::call2("sas_true", e)
+    r <- cg_plain_cond(cond, cx)
+    plain <- eval(r, list(x = x))
+    c(
+      rewritten = !identical(r, cond),
+      no_helper = !grepl("sas_", paste(deparse(r), collapse = "")),
+      # filter() keeps the rows where the value is TRUE (NA dropped)
+      same_rows = identical(!is.na(plain) & plain, eval(cond, list(x = x)))
+    )
   }
+  res <- vapply(seq_len(nrow(grid)), one, logical(3))
+  expect_equal(which(!(res)), integer(), ignore_attr = TRUE)
 })
 
 test_that("AND / OR of R-form comparisons keep the rows the helpers keep", {
@@ -216,18 +219,23 @@ test_that("AND / OR of R-form comparisons keep the rows the helpers keep", {
     }
     rlang::call2(sample(c("sas_and", "sas_or"), 1), tree(d - 1), tree(d - 1))
   }
-  for (k in 1:200) {
-    cond <- rlang::call2("sas_true", tree(3))
-    r <- cg_plain_cond(cond, cx)
-    helper <- eval(cond, list(x = x, y = y))
-    plain <- eval(r, list(x = x, y = y))
-    expect_identical(!is.na(plain) & plain, helper, info = paste(deparse(cond), collapse = ""))
-  }
+  same <- vapply(
+    1:200,
+    function(k) {
+      cond <- rlang::call2("sas_true", tree(3))
+      r <- cg_plain_cond(cond, cx)
+      helper <- eval(cond, list(x = x, y = y))
+      plain <- eval(r, list(x = x, y = y))
+      identical(!is.na(plain) & plain, helper)
+    },
+    NA
+  )
+  expect_identical(which(!same), integer())
 })
 
 test_that("comparisons without a proven R form keep the helper", {
   cx <- rc_cx(list(x = "num", y = "num", s = "char"))
-  for (e in list(
+  es <- list(
     quote(sas_gt(x, 0)),
     quote(sas_eq(x, NA_real_)),
     quote(sas_gt(x, y)),
@@ -237,10 +245,9 @@ test_that("comparisons without a proven R form keep the helper", {
     quote(sas_gt(x, 1e-310)),
     quote(sas_gt(z, 1)),
     quote(sas_gt(x, sas_neg(0, .at = c(1L, 1L))))
-  )) {
-    cond <- rlang::call2("sas_true", e)
-    expect_identical(cg_plain_cond(cond, cx), cond, info = deparse(e))
-  }
+  )
+  conds <- lapply(es, function(e) rlang::call2("sas_true", e))
+  expect_identical(lapply(conds, cg_plain_cond, cx), conds)
   # a number below the smallest normal number against 0: the helper takes it
   # as 0, R would not
   tiny <- 2.2250738585072014e-308 / 4
@@ -272,22 +279,31 @@ test_that("a guard comparison in R form is the helper's truth on every value", {
   x <- rc_rand_num(200)
   cs <- c(1, -1, 65, -0.5, 2.2250738585072014e-308, -2.2250738585072014e-308, 1e300, -1e300)
   cx <- list(mode = "vec", an = list(info = list(x = list(type = "num"))))
-  for (h in names(plain_ops)) {
-    helper <- get(h)
-    for (k in cs) {
-      cond <- rlang::call2("sas_true", rlang::call2(h, quote(x), k))
-      r <- cg_guard_cond(cond, cx)
-      expect_false(identical(r, cond), info = paste(h, k))
-      expect_true(is_guard_compare(r), info = paste(h, k))
-      got <- eval(r, list(x = x))
-      expect_false(anyNA(got))
-      expect_identical(got, sas_true(helper(x, k)), info = paste(h, k))
-    }
-    # the constant 0 keeps the helper (a number below the smallest normal
-    # number compares as 0 there)
-    cond0 <- rlang::call2("sas_true", rlang::call2(h, quote(x), 0))
-    expect_identical(cg_guard_cond(cond0, cx), cond0)
+  grid <- expand.grid(h = names(plain_ops), k = cs, stringsAsFactors = FALSE)
+  one <- function(i) {
+    h <- grid$h[i]
+    k <- grid$k[i]
+    cond <- rlang::call2("sas_true", rlang::call2(h, quote(x), k))
+    r <- cg_guard_cond(cond, cx)
+    got <- eval(r, list(x = x))
+    c(
+      rewritten = !identical(r, cond),
+      is_guard = is_guard_compare(r),
+      no_na = !anyNA(got),
+      same = identical(got, sas_true(get(h)(x, k)))
+    )
   }
+  expect_equal(
+    which(!(vapply(seq_len(nrow(grid)), one, logical(4)))),
+    integer(),
+    ignore_attr = TRUE
+  )
+  # the constant 0 keeps the helper (a number below the smallest normal
+  # number compares as 0 there)
+  conds0 <- lapply(names(plain_ops), function(h) {
+    rlang::call2("sas_true", rlang::call2(h, quote(x), 0))
+  })
+  expect_identical(lapply(conds0, cg_guard_cond, cx), conds0)
   # AND / OR of comparisons, a guard of an enclosing block, a negation
   e <- quote(.g1 & sas_true(sas_or(sas_gt(x, 1), sas_and(sas_le(x, -1), sas_ne(x, 65)))))
   r <- cg_guard_cond(e, cx)

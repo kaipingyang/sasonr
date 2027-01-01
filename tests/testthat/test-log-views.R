@@ -39,7 +39,7 @@ test_that("long program lines continue on ! lines at LINESIZE", {
   expect_length(src, 1)
   cont <- r$log[startsWith(r$log, "2        ! ")]
   expect_gt(length(cont), 1)
-  expect_true(all(nchar(c(src, cont)) <= 64))
+  expect_equal(which(!(nchar(c(src, cont)) <= 64)), integer(), ignore_attr = TRUE)
   expect_identical(sasonr:::log_echo_line(4L, "abc def", 132L), "4          abc def")
   # a blank after the last full column starts the next line
   expect_identical(
@@ -366,7 +366,7 @@ test_that("the approximate NOTE after an error wraps at the LINESIZE of the subm
   note <- sas_log(s, echo = FALSE)
   note <- note[which(startsWith(note, "NOTE: sasonr used")):length(note)]
   expect_gt(length(note), 1)
-  expect_true(all(nchar(note) <= 64))
+  expect_equal(which(!(nchar(note) <= 64)), integer(), ignore_attr = TRUE)
 })
 
 test_that("the syntax-check NOTE is one line when it fits LINESIZE, two lines otherwise", {
@@ -653,15 +653,21 @@ test_that("the blank line that ends a step's lines follows its last line, not it
   expect_identical(utils::tail(r$log, 1), "done")
   # a numbered ERROR on a line with a macro reference, also after it, also
   # when the reference resolves to nothing: the echo is left out
-  for (code in c(
-    "%let v = 1234;\ndata _null_; y = &v; x = nosuchfn(1); run;",
-    "%let sfx = ;\ndata _null_; y = 1&sfx; x = nosuchfn(1); run;",
-    "data _null_; y = 1 %str(   ); x = nosuchfn(1); run;",
-    "%macro nothing; %mend;\ndata _null_; %nothing x = nosuchfn(1); run;",
-    "data _null_; %* a macro comment; x = nosuchfn(1); run;"
-  )) {
-    omitted(sas_run(code, on_error = "sas")$log, "a numbered ERROR on a line with macro references")
-  }
+  logs <- lapply(
+    c(
+      "%let v = 1234;\ndata _null_; y = &v; x = nosuchfn(1); run;",
+      "%let sfx = ;\ndata _null_; y = 1&sfx; x = nosuchfn(1); run;",
+      "data _null_; y = 1 %str(   ); x = nosuchfn(1); run;",
+      "%macro nothing; %mend;\ndata _null_; %nothing x = nosuchfn(1); run;",
+      "data _null_; %* a macro comment; x = nosuchfn(1); run;"
+    ),
+    function(code) sas_run(code, on_error = "sas")$log
+  )
+  expect_match(
+    vapply(logs, `[`, "", 1),
+    "^NOTE: sasonr wrote no source echo for this submission: a numbered ERROR on a line with macro references"
+  )
+  expect_false(any(grepl("^[0-9]+ {2,}", unlist(logs))))
   # a macro reference on another line of the step, or an ERROR that is not
   # a compile-time ERROR at a known column under NOSOURCE: the echo stays
   r <- sas_run("%let v = 1;\ndata b;\n  y = &v;\n  x = nosuchfn(1);\nrun;", on_error = "sas")
@@ -916,9 +922,21 @@ test_that("the echo of a long line always ends", {
   withr::defer(setTimeLimit(elapsed = Inf))
   echo <- sasonr:::log_echo_line
   # no blank, only blanks between words, a blank right after the prefix
-  expect_true(all(nchar(echo(1L, strrep("x", 1000), 64L)) <= 64L))
-  expect_true(all(nchar(echo(2L, paste(rep("a", 600), collapse = " "), 64L)) <= 64L))
-  expect_true(all(nchar(echo(3L, paste0(strrep(" ", 70), strrep("y", 70)), 64L)) <= 64L))
+  expect_equal(
+    which(!(nchar(echo(1L, strrep("x", 1000), 64L)) <= 64L)),
+    integer(),
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    which(!(nchar(echo(2L, paste(rep("a", 600), collapse = " "), 64L)) <= 64L)),
+    integer(),
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    which(!(nchar(echo(3L, paste0(strrep(" ", 70), strrep("y", 70)), 64L)) <= 64L)),
+    integer(),
+    ignore_attr = TRUE
+  )
   # a line size that cannot hold the text: an internal error, not a loop
   expect_error(echo(4L, strrep("z", 40), 10L))
 })
@@ -968,7 +986,7 @@ test_that("the compact layout numbers the lines in the columns the largest numbe
   expect_true("10   w = 1;" %in% x)
   # the places in a NOTE are program lines and columns: the message is unchanged
   msg <- sas_log(r, echo = FALSE)
-  expect_true(all(msg %in% x))
+  expect_equal(which(!(msg %in% x)), integer(), ignore_attr = TRUE)
   expect_true("      2:9  " %in% x)
   # the plain and ANSI views and the HTML view use the same layout
   expect_identical(cli::ansi_strip(sas_log(r, "ansi", compact = TRUE))[-1], as.character(x))

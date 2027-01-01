@@ -3,19 +3,22 @@
 # layer.
 
 test_that("every public value function passes the checker of the function layer", {
-  for (fn in sasonr.functions:::fn_layer_values) {
-    f <- getExportedValue("sasonr.functions", fn)
-    b <- body(f)
-    expect_identical(as.character(b[[2]][[3]][[2]][[2]][[1]]), "fn_layer_value_call", info = fn)
-    expect_identical(formals(f), formals(sasonr.functions:::fn_layer_value_impl[[fn]]), info = fn)
-  }
+  fns <- sasonr.functions:::fn_layer_values
+  fs <- mget(fns, envir = asNamespace("sasonr.functions"))
+  expect_identical(
+    vapply(fs, function(f) as.character(body(f)[[2]][[3]][[2]][[2]][[1]]), ""),
+    stats::setNames(rep("fn_layer_value_call", length(fns)), fns)
+  )
+  expect_identical(
+    lapply(fs, formals),
+    lapply(mget(fns, envir = sasonr.functions:::fn_layer_value_impl), formals)
+  )
   # LAG and DIF are functions of the function layer without a registry entry
-  for (fn in c("sas_fn_lag", "sas_fn_dif")) {
-    expect_identical(
-      as.character(body(getExportedValue("sasonr.functions", fn))[[3]][[1]]),
-      "fn_layer_call"
-    )
-  }
+  lagdif <- mget(c("sas_fn_lag", "sas_fn_dif"), envir = asNamespace("sasonr.functions"))
+  expect_identical(
+    vapply(lagdif, function(f) as.character(body(f)[[3]][[1]]), ""),
+    c(sas_fn_lag = "fn_layer_call", sas_fn_dif = "fn_layer_call")
+  )
   withr::local_options(sasonr.strict = TRUE)
   expect_identical(sas_fn_lag(1:2 + 0), c(NA, 1))
 })

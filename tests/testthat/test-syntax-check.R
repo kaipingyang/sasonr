@@ -387,9 +387,10 @@ test_that("what each step does in syntax-check mode", {
     "proc sort data=a out=s; by x; run; proc means data=a noprint; var x; output out=m mean=mx; run;
     proc freq data=a noprint; tables x / out=f; run; proc append base=d data=a; run; %put &syslast;"
   )
-  for (nm in c("s", "m", "f", "d")) {
-    expect_identical(dim(r$work[[nm]]), c(0L, 0L))
-  }
+  expect_identical(
+    lapply(r$work[c("s", "m", "f", "d")], dim),
+    rep(list(c(0L, 0L)), 4) |> stats::setNames(c("s", "m", "f", "d"))
+  )
   expect_true(
     paste(
       "WARNING: The data set WORK.M may be incomplete.  When this step was stopped there were",

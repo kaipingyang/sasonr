@@ -160,7 +160,7 @@ test_that("a procedure form reads label, format and length from its columns", {
 test_that("the procedure form takes settings, and errors name its own arguments", {
   r <- pf_trial |>
     sas_proc_means(stats = c(n, mean), var = aval, .settings = sas_settings(linesize = 64))
-  expect_true(all(nchar(sas_ods_listing(r)) <= 64L))
+  expect_equal(which(!(nchar(sas_ods_listing(r)) <= 64L)), integer(), ignore_attr = TRUE)
   expect_error(
     sas_proc_means(pf_trial, nway = TRUE, var = aval),
     "`nway` is an option of the PROC statement"
@@ -375,15 +375,33 @@ test_that("the registry entry of a procedure form and its data set arguments", {
   # a procedure form: its registry entry builds the step's computation, its API
   # entry gives the options constructor and the data set arguments by role
   forms <- c("means", "summary", "freq")
-  for (nm in forms) {
-    expect_true(sasonr:::proc_has_form(nm))
-    expect_true(is.function(sasonr:::proc_form_entry(nm)$step_spec))
-    expect_true(is.function(sasonr:::proc_form_entry(nm)$outputs))
-    sp <- sasonr:::proc_api_spec[[nm]]
-    expect_true(is.function(getExportedValue("sasonr", sp$options_fn)))
-    expect_true(is.function(getExportedValue("sasonr", paste0("sas_proc_", nm))))
-    expect_identical(sasonr:::proc_form_ds(nm), list(input = "data", output = character()))
-  }
+  expect_equal(which(!(vapply(forms, sasonr:::proc_has_form, NA))), integer(), ignore_attr = TRUE)
+  entries <- lapply(forms, sasonr:::proc_form_entry)
+  expect_equal(
+    which(!(vapply(entries, function(e) is.function(e$step_spec), NA))),
+    integer(),
+    ignore_attr = TRUE
+  )
+  expect_equal(
+    which(!(vapply(entries, function(e) is.function(e$outputs), NA))),
+    integer(),
+    ignore_attr = TRUE
+  )
+  specs <- sasonr:::proc_api_spec[forms]
+  expect_true(all(vapply(
+    specs,
+    function(sp) is.function(getExportedValue("sasonr", sp$options_fn)),
+    NA
+  )))
+  expect_true(all(vapply(
+    paste0("sas_proc_", forms),
+    function(f) is.function(getExportedValue("sasonr", f)),
+    NA
+  )))
+  expect_identical(
+    lapply(forms, sasonr:::proc_form_ds),
+    rep(list(list(input = "data", output = character())), length(forms))
+  )
   others <- setdiff(
     names(sasonr:::proc_api_spec),
     c(
