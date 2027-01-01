@@ -1,7 +1,7 @@
 # ODS OUTPUT: ODS tables written as data sets.
 #
 # `ODS OUTPUT <table>=<data set> ...;` adds requests to the session ODS state
-# (`SasSession$ods_output`).  The requests apply to the next PROC step: a DATA
+# (`sas_ods_settings` ods_output slot).  The requests apply to the next PROC step: a DATA
 # step leaves them pending; PROC PRINT produces no requested table, so it
 # writes the WARNING "Output ... was not created" and the requests end; a
 # PROC MEANS or PROC TABULATE step writes each requested table to WORK (sas_rt_proc()); any

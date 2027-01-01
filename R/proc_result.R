@@ -189,6 +189,32 @@ sas_proc_ods <- S7::new_class(
   )
 )
 
+# Stamp one procedure result's ODS tables with the step's ODS settings
+# context (titles, footnotes, segments, proclabel, escapechar and step number)
+# via sasonr.ods stamping helpers; returns a new result value.
+proc_result_stamp_context <- function(res, ods_settings, step_no = 0L) {
+  if (!inherits(res, "sasonr_proc_result")) {
+    return(res)
+  }
+  st <- as.integer(step_no %||% 0L)
+  if (is.na(st) || st < 0L) {
+    st <- 0L
+  }
+  props <- list(
+    titles = ods_settings@titles,
+    footnotes = ods_settings@footnotes,
+    title_segs = ods_settings@title_segs,
+    footnote_segs = ods_settings@footnote_segs,
+    proclabel = ods_settings@proclabel,
+    escapechar = ods_settings@escapechar,
+    step = st
+  )
+  tabs <- do.call(ods_stamp_tables, c(list(res$tables), props))
+  out <- res
+  out[["tables"]] <- tabs
+  validate_sasonr_proc_result(out)
+}
+
 validate_sasonr_proc_result <- function(x) {
   bad <- function(msg) {
     rlang::abort(paste0("Invalid sasonr_proc_result: ", msg), class = "sasonr_internal_error")

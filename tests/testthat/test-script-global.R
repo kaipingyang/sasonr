@@ -37,11 +37,11 @@ test_that("the verbs set what the statements set", {
     sas_options(center = FALSE, linesize = 100, missing = "-") |>
     sas_title(c(left = "A", right = "B"), n = 2) |>
     sas_footnote("F")
-  expect_identical(s$titles[2], "AB")
+  expect_identical(s$ods_settings@titles[2], "AB")
   expect_identical(s$options$linesize, 100L)
   expect_false(s$options$center)
   s |> sas_title(n = 2)
-  expect_true(is.na(s$titles[2]) || !nzchar(s$titles[2]))
+  expect_true(is.na(s$ods_settings@titles[2]) || !nzchar(s$ods_settings@titles[2]))
 })
 
 test_that("R strings resolve macro references unless .resolve = FALSE", {
@@ -49,7 +49,7 @@ test_that("R strings resolve macro references unless .resolve = FALSE", {
   on.exit(sas_session_close(s), add = TRUE)
   sas_deferred(s, sas_src(1L, "%let trt = Placebo;"))
   s |> sas_title("Arm &trt") |> sas_title("Arm &trt", n = 2, .resolve = FALSE)
-  expect_identical(s$titles[1:2], c("Arm Placebo", "Arm &trt"))
+  expect_identical(s$ods_settings@titles[1:2], c("Arm Placebo", "Arm &trt"))
 })
 
 test_that("arguments that differ from .sas_src stop the verb", {
@@ -104,7 +104,7 @@ test_that("an empty quoted TITLE is a title line, an unquoted TITLE cancels it",
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   s |> sas_title("A") |> sas_title("")
-  expect_identical(s$titles[1], "'")
+  expect_identical(s$ods_settings@titles[1], "'")
   s |> sas_title()
-  expect_true(is.na(s$titles[1]) || !nzchar(s$titles[1]))
+  expect_true(is.na(s$ods_settings@titles[1]) || !nzchar(s$ods_settings@titles[1]))
 })

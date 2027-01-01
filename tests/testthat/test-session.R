@@ -25,7 +25,7 @@ proc format; value yn 1 = 'one' 2 = 'two'; run;
   expect_false("syscc" %in% names(sas_macro_vars(s)))
   expect_identical(s$options$linesize, 80L)
   expect_false(s$options$notes)
-  expect_identical(s$titles, "T1")
+  expect_identical(s$ods_settings@titles, "T1")
   expect_identical(s$last, "b")
   expect_named(sas_meta(s), c("a", "b", "inp"))
 })

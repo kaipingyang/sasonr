@@ -148,7 +148,7 @@ test_that("the step verbs chain and return the session", {
   expect_identical(sas_work(s)$b$x, c(3, 2, 1))
   expect_identical(sas_work(s)$m$xm, 2)
   s |> sas_options(notes = FALSE) |> sas_title("T", n = 2L, .resolve = FALSE)
-  expect_identical(s$titles[2], "T")
+  expect_identical(s$ods_settings@titles[2], "T")
   expect_error(
     sas_proc_step(s, sas_proc_sort(data = "a", by = x, frobnicate = TRUE)),
     class = "sasonr_error"

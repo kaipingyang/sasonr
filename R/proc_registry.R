@@ -512,7 +512,7 @@ proc_listing_needed <- function(s, step) {
     !identical(o$missing %||% ".", ".") ||
     (identical(o$byline, FALSE) &&
       any(vapply(step$stmts %||% list(), function(x) identical(x$stmt, "by"), NA))) ||
-    !is.null(s$ods_escapechar)
+    nzchar(s$ods_settings@escapechar)
 }
 
 # The part of the merge that the translated code of a procedure without a

@@ -131,7 +131,7 @@ test_that("after a compile ERROR the session's later verbs run in syntax-check m
   sas_title(s, "After")
   sas_proc_step(s, sas_proc_sort(data = "a", out = "c", by = x))
   sas_data_step(s, "d", \(work) work$a, .sas_src = sas_src(5L, "data d; set a; run;"))
-  expect_true(any(grepl("After", unlist(s$titles), fixed = TRUE)))
+  expect_true(any(grepl("After", unlist(s$ods_settings@titles), fixed = TRUE)))
   expect_identical(nrow(sas_work(s)$c), 0L)
   expect_identical(nrow(sas_work(s)$d), 0L)
   expect_true(
