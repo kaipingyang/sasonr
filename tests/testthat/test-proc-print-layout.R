@@ -13,7 +13,7 @@ ppl_tables <- function(...) {
 
 test_that("a BY group with sums becomes heading, Obs, data and subtotal cells", {
   tbs <- ppl_tables(by = trt, var = c(id, aval), sum = aval)
-  m <- sasonr:::layout_print(tbs[[1]], "html")
+  m <- sasonr.ods::layout_print(tbs[[1]], "html")
   expect_s3_class(m, "sasonr_render_table")
   expect_identical(m$grid, list(nhead = 1L, nbody = 3L, nrowhead = 1L))
   expect_identical(m$rows$part, c("head", "body", "body", "summary"))
@@ -36,14 +36,14 @@ test_that("a BY group with sums becomes heading, Obs, data and subtotal cells", 
   expect_identical(cl$value_chr[sub][1:2], c(NA_character_, NA_character_))
   expect_identical(lines[sub][3], trimws(cl$value_chr[sub][3]))
   # the last BY group has the grand total and no subtotal (one observation)
-  m2 <- sasonr:::layout_print(tbs[[2]], "rtf")
+  m2 <- sasonr.ods::layout_print(tbs[[2]], "rtf")
   expect_identical(m2$rows$total, c("", "", "grand"))
   expect_identical(m2$rows$group, rep(2L, 3))
 })
 
 test_that("the N line is one cell over every column", {
   tbs <- ppl_tables(var = c(id, aval), options = sas_print_options(noobs = TRUE, n = TRUE))
-  m <- sasonr:::layout_print(tbs[[1]], "listing")
+  m <- sasonr.ods::layout_print(tbs[[1]], "listing")
   ln <- m$cells$part == "line"
   expect_identical(sum(ln), 1L)
   expect_identical(c(m$cells$c0[ln], m$cells$c1[ln]), c(1L, 2L))
@@ -58,7 +58,7 @@ test_that("the HTML heading of a label keeps its SPLIT= parts on lines", {
   attr(d$aval, "label") <- "Analysis*Value"
   tb <- sas_proc_print(d, var = aval, options = sas_print_options(split = "*"))$tables[[1]]
   h <- function(dest) {
-    m <- sasonr:::layout_print(tb, dest)
+    m <- sasonr.ods::layout_print(tb, dest)
     sasonr.ods:::render_cell_lines(m)[[2]]
   }
   expect_identical(h("html"), "Analysis\nValue")
@@ -74,7 +74,7 @@ test_that("building the model is linear in the number of rows", {
   time_of <- function(tb) {
     median(vapply(
       1:3,
-      function(i) system.time(sasonr:::layout_print(tb, "listing"))[["elapsed"]],
+      function(i) system.time(sasonr.ods::layout_print(tb, "listing"))[["elapsed"]],
       1
     ))
   }

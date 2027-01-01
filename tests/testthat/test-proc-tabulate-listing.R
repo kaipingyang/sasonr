@@ -1173,14 +1173,19 @@ test_that("CLASS / MISSING applies to the variables of its own CLASS statement",
 test_that("headings wrap at word boundaries and cut a long word with a hyphen", {
   fail <- function(what) stop(what)
   expect_identical(
-    tab_wrap("A very long label for the analysis variable", 6L, fail, cut = TRUE),
+    sasonr.ods::tab_wrap("A very long label for the analysis variable", 6L, fail, cut = TRUE),
     c("A very", "long", "label", "for", "the", "analy-", "sis", "varia-", "ble")
   )
   expect_identical(
-    tab_wrap("A long box text that must wrap in the row title area", 31L, fail, cut = FALSE),
+    sasonr.ods::tab_wrap(
+      "A long box text that must wrap in the row title area",
+      31L,
+      fail,
+      cut = FALSE
+    ),
     c("A long box text that must wrap", "in the row title area")
   )
-  expect_error(tab_wrap(strrep("x", 32), 31L, fail, cut = FALSE))
+  expect_error(sasonr.ods::tab_wrap(strrep("x", 32), 31L, fail, cut = FALSE))
 })
 
 test_that("shapes outside the supported layout fail loud", {

@@ -131,10 +131,10 @@ test_that("column modifiers before AS alias", {
 })
 
 test_that("a two-line heading of a number splits where the longer line is shortest", {
-  expect_identical(sql_header_lines("Age / 3", 6L)$lines, c("Age", "/ 3"))
-  expect_identical(sql_header_lines("Height (in)", 8L)$lines, c("Height", "(in)"))
+  expect_identical(sasonr.ods::sql_header_lines("Age / 3", 6L)$lines, c("Age", "/ 3"))
+  expect_identical(sasonr.ods::sql_header_lines("Height (in)", 8L)$lines, c("Height", "(in)"))
   expect_identical(
-    sql_header_lines("Number of Physical Observations", 12L)$lines,
+    sasonr.ods::sql_header_lines("Number of Physical Observations", 12L)$lines,
     c("Number of", "Physical", "Observations")
   )
 })
