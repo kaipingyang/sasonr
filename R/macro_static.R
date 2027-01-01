@@ -339,6 +339,10 @@ macro_static_all <- function(macros_env, ses = NULL) {
           any(vapply(ok_s, function(s) isTRUE(s$interleave), logical(1)))
         m$free_reads <- unique(c(m$free_reads, cr))
         m$free_writes <- unique(c(m$free_writes, cw))
+        swc <- unlist(lapply(ok_s, `[[`, "step_written"), use.names = FALSE)
+        m$step_written <- unique(c(m$step_written %||% character(), swc))
+        m$symput_dynamic <- isTRUE(m$symput_dynamic) ||
+          any(vapply(ok_s, function(s) isTRUE(s$symput_dynamic), logical(1L)))
         m$interleave <- iv
         out_env[[fr$name]] <- m
         assign(fr$name, 2L, envir = state)

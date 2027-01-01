@@ -99,6 +99,23 @@ sl_piece_raw <- function(x) {
 
 sl_piece_src <- function(lines, text, extra = list()) {
   lt <- sl_lines(lines)
+  if (!is.character(text)) {
+    tp <- sl_piece_lang(text)
+    pieces_x <- lapply(extra, sl_piece_lang)
+    pre_x <- if (length(extra)) paste0(names(extra), " = ") else character()
+    return(list(
+      flat = NA_character_,
+      render = function(col, tail, base) {
+        a_txt <- tp$render(base + 4L, 1L, base + 2L)
+        args <- sl_doc(paste0(lt, ","))
+        for (k in seq_along(pieces_x)) {
+          a <- pieces_x[[k]]$render(base + 2L + nchar(pre_x[k]), 1L, base + 2L)
+          args <- sl_cat(args, sl_suffix(sl_prefix(pre_x[k], a), ","))
+        }
+        sl_cat(sl_doc("sas_src("), sl_indent(sl_cat(args, a_txt), 2L), sl_doc(")"))
+      }
+    ))
+  }
   # the program columns (sas_src() `col`, `places`) between the lines and the
   # text, each an argument of its own
   pre <- if (length(extra)) paste0(names(extra), " = ") else character()

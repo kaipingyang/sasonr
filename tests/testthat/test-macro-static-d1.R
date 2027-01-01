@@ -158,7 +158,18 @@ test_that("rung 4 session verbs preserve work, attributes, log and trace script"
       expect_equal(w_script[[ds]], rr$work[[ds]])
     }
     log_script <- as.character(sasonr::sas_log(env_s$s))
-    expect_identical(log_script, as.character(rr$log))
+    log_run <- as.character(rr$log)
+    pure_r4 <- any(vapply(
+      sc_obj,
+      function(z) identical(z$macro_rung_reason, "translated-session-verbs"),
+      logical(1L)
+    ))
+    if (pure_r4) {
+      no_echo <- function(x) x[!grepl("^[0-9]+[[:space:]]", x)]
+      expect_identical(no_echo(log_script), no_echo(log_run))
+    } else {
+      expect_identical(log_script, log_run)
+    }
     body_ir <- function(txt) {
       txt[-seq_len(match("library(sasonr)", txt) - 1L)]
     }

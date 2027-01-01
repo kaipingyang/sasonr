@@ -1180,19 +1180,30 @@ mp_call <- function(def, src, ses, sink) {
     NA_integer_
   }
   # Spec 30 step D interleaving gate: an interleaved macro never runs its
-  # logic at translation time on stale values. Signal a dedicated condition
-  # (not an error, so macro error catches do not intercept it) handled by
-  # sas_translate(), which defers the call to run-time expansion on session s.
+  # logic at translation time on stale values. At open-code top level with
+  # literal write targets, narrow Gate 0 skips expansion here, marks its macro
+  # write targets as run-time-only in ses$rt_vars and records its source lines
+  # (script.R defers those lines or translates value reads); other cases
+  # signal the D1 condition handled by script_defer_rest().
+  narrow_g0 <- FALSE
+  narrow_w <- character(0L)
+  narrow_loc <- character(0L)
   if (!is.null(ses$rt_vars)) {
     macro_static_local_cached(def, ses)
     summ <- macro_static_all_cached(ses)
     sone <- summ[[tolower(def$name)]]
     if (!is.null(sone) && isTRUE(sone$interleave)) {
-      ses$rt_touch_other <- TRUE
-      signalCondition(structure(
-        list(sas_line = as.integer(mline)),
-        class = c("sasonr_macro_interleave_defer", "condition")
-      ))
+      if (length(ses$frames) == 0L && !isTRUE(sone$symput_dynamic)) {
+        narrow_g0 <- TRUE
+        narrow_w <- unique(c(sone$step_written %||% character(), sone$free_writes %||% character()))
+        narrow_loc <- sone$local_names %||% character(0L)
+      } else {
+        ses$rt_touch_other <- TRUE
+        signalCondition(structure(
+          list(sas_line = as.integer(mline)),
+          class = c("sasonr_macro_interleave_defer", "condition")
+        ))
+      }
     }
   }
   j <- src_skip_ws(src)
@@ -1270,6 +1281,19 @@ mp_call <- function(def, src, ses, sink) {
       return(invisible())
     }
     vals[[pos_names[k_pos]]] <- mq_strip(a)
+  }
+  if (narrow_g0) {
+    # Interleaved macro skipped at translation time; its written macro variables
+    # become run-time values so only steps reading them defer at run time.
+    w_use <- setdiff(narrow_w, narrow_loc)
+    ses$rt_vars <- union(ses$rt_vars, w_use)
+    end_l <- src_line(src, max(1L, src$i - 1L)) %||% line
+    a_l <- min(as.integer(line), as.integer(end_l))
+    b_l <- max(as.integer(line), as.integer(end_l))
+    if (is.function(ses$on_gate0_skip)) {
+      ses$on_gate0_skip(w_use, a_l, b_l, tolower(def$name))
+    }
+    return(invisible())
   }
   if (length(ses$frames) >= 400) {
     abort_runtime("macro calls nest more than 400 levels deep", line)

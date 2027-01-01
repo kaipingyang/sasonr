@@ -1019,6 +1019,11 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
     return(TRUE)
   }
   ses <- eng$session$macro
+  if (is.null(why) && length(eng$rt_gate0_lines %||% integer())) {
+    if (isTRUE(script_gate0_defer(eng, ses, text, line))) {
+      return(TRUE)
+    }
+  }
   if (is.null(why)) {
     if (!isTRUE(eng$dynamic)) {
       return(FALSE)
@@ -1055,6 +1060,285 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
   TRUE
 }
 
+# sas_translate() narrow Gate 0: emit deferred session steps for the skipped
+# interleaved macro call lines recorded on engine eng$rt_gate0_lines, and consume only
+# non-step chunks (blank or semicolons). Real DATA/PROC chunks are checked by
+# script_gate0_step_defer() so only steps reading macro variables written by the
+# interleaved macro defer; independent later steps translate normally.
+script_gate0_defer <- function(eng, ses, text, line) {
+  gl <- eng$rt_gate0_lines %||% integer(0L)
+  if (!length(gl)) {
+    return(FALSE)
+  }
+  src <- eng$program$lines
+  gm <- eng$rt_gate0_macros %||% character(0L)
+  if (length(gm)) {
+    dls <- lapply(gm, function(mn) {
+      ms <- grep(
+        paste0("(?i)^[[:space:]]*%macro[[:space:]]+", mn, "(?![A-Za-z0-9_])"),
+        src,
+        perl = TRUE
+      )
+      if (!length(ms)) {
+        return(integer(0L))
+      }
+      me <- grep("(?i)^[[:space:]]*%mend", src, perl = TRUE)
+      me <- me[me >= ms[1L]]
+      if (!length(me)) {
+        return(integer(0L))
+      }
+      seq.int(ms[1L], me[1L])
+    })
+    def_all <- unlist(dls, use.names = FALSE)
+    if (length(def_all)) gl <- union(gl, as.integer(def_all))
+  }
+  upto <- eng$script_upto %||% 0L
+  rem <- sort(unique(gl[gl > upto]))
+  if (length(rem)) {
+    runs <- split(rem, cumsum(c(TRUE, diff(rem) != 1L)))
+    nodes_new <- lapply(runs, function(ln) {
+      a <- as.integer(min(ln))
+      b <- min(as.integer(max(ln)), length(src))
+      list(
+        type = "deferred",
+        line = a,
+        why = macro_interleave_why_text(),
+        macro_stack = list(),
+        sas = sub("[[:space:]]+$", "", paste(src[seq.int(a, b)], collapse = "\n"))
+      )
+    })
+    old_n <- length(eng$script)
+    all_n <- vector("list", old_n + length(nodes_new))
+    if (old_n > 0L) {
+      all_n[seq_len(old_n)] <- eng$script
+    }
+    all_n[old_n + seq_along(nodes_new)] <- nodes_new
+    eng$script <- all_n
+    eng$script_upto <- max(upto, max(rem))
+    eng$deferred_chunks <- TRUE
+  }
+  tk <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(tk) || nrow(tk) == 0L || all(tk$type == "semi")) {
+    return(TRUE)
+  }
+  script_gate0_step_defer(eng, ses, text, line)
+}
+
+# Walk translation structure replacing macro-variable probes with run-time
+# reads on session s via sas_macro_symval(): numeric probes as as.numeric(read),
+# whole string markers as string read. Unreplaced probes fail verification below.
+script_gate0_walk <- function(x, probes, seen) {
+  if (is.function(x) && !is.primitive(x)) {
+    body(x) <- script_gate0_walk(body(x), probes, seen)
+    return(x)
+  }
+  if (is.call(x)) {
+    for (i in seq_along(x)) {
+      if (identical(x[[i]], quote(expr = )) || is.null(x[[i]])) {
+        next
+      }
+      x[i] <- list(script_gate0_walk(x[[i]], probes, seen))
+    }
+    return(x)
+  }
+  if (is.list(x) && !is.data.frame(x)) {
+    for (i in seq_along(x)) {
+      if (!is.null(x[[i]])) {
+        x[i] <- list(script_gate0_walk(x[[i]], probes, seen))
+      }
+    }
+    return(x)
+  }
+  if (is.character(x) && length(x) == 1L && !is.na(x)) {
+    for (pn in names(probes)) {
+      if (startsWith(pn, "\001") && identical(x, pn)) {
+        assign(pn, TRUE, envir = seen)
+        return(rlang::call2("sas_macro_symval", quote(s), as.character(probes[[pn]])))
+      }
+    }
+    return(x)
+  }
+  if (is.double(x) && length(x) && is.null(attributes(x))) {
+    txt <- sprintf("%.6e", x)
+    if (!any(txt %in% names(probes))) {
+      return(x)
+    }
+    parts <- lapply(seq_along(x), function(i) {
+      p <- txt[[i]]
+      if (!p %in% names(probes) || is.na(x[[i]])) {
+        return(x[[i]])
+      }
+      assign(p, TRUE, envir = seen)
+      rlang::call2(
+        "as.numeric",
+        rlang::call2("sas_macro_symval", quote(s), as.character(probes[[p]]))
+      )
+    })
+    if (length(parts) == 1L) {
+      return(parts[[1L]])
+    }
+    return(as.call(c(list(as.name("c")), parts)))
+  }
+  x
+}
+
+# Try translating one pure DATA chunk with run-time sas_macro_symval() reads for
+# its probes. Returns TRUE and leaves the translated node in eng$script when
+# every probe is replaced and no probe marker remains; FALSE (with eng restored)
+# otherwise so caller falls back to deferring that single step.
+script_gate0_try_value <- function(eng, ses, text, line, probes, first_try, end_line, mode, log) {
+  if (
+    !length(probes) || isTRUE(eng$sql_open) || (length(eng$dd_line) > 0L && !is.na(eng$dd_line[1L]))
+  ) {
+    return(FALSE)
+  }
+  if (length(ses$frames)) {
+    return(FALSE)
+  }
+  src <- eng$program$lines
+  n_script <- length(eng$script)
+  n_steps <- length(eng$steps)
+  ok <- tryCatch(
+    {
+      engine_exec_chunk(eng, text, line)
+      TRUE
+    },
+    sasonr_unsupported = function(e) FALSE,
+    error = function(e) FALSE
+  )
+  rollback <- function() {
+    eng$script <- if (n_script == 0L) list() else eng$script[seq_len(n_script)]
+    eng$steps <- if (n_steps == 0L) list() else eng$steps[seq_len(n_steps)]
+    FALSE
+  }
+  if (!ok || (length(eng$script) - n_script) != 1L) {
+    return(rollback())
+  }
+  nd <- eng$script[[n_script + 1L]]
+  if (!identical(nd$type, "data") || is.null(nd$tr) || isTRUE(nd$check)) {
+    return(rollback())
+  }
+  seen <- new.env(parent = emptyenv(), hash = TRUE)
+  tr2 <- script_gate0_walk(nd$tr, probes, seen)
+  if (!setequal(ls(seen), names(probes))) {
+    return(rollback())
+  }
+  nd$tr <- tr2
+  nd$conv <- NULL
+  nd$sas_check <- nd$sas_check %||% nd$sas
+  nd$sas <- sub("[[:space:]]+$", "", paste(src[seq.int(first_try, end_line)], collapse = "\n"))
+  nd$line <- as.integer(first_try)
+  nd$col <- 1L
+  nd$src_col <- NULL
+  nd$places <- NULL
+  nd$macro_src <- TRUE
+  sn <- tryCatch(script_node(nd, mode, log), error = function(e) NULL)
+  if (
+    is.null(sn) ||
+      inherits(sn, "sasonr_script_nodes") ||
+      is.null(sn$lang) ||
+      !identical(sn$lang[[1L]], as.name("sas_data_step"))
+  ) {
+    return(rollback())
+  }
+  txt_all <- paste(c(sn$text, deparse(sn$lang)), collapse = "\n")
+  if (
+    !grepl("sas_macro_symval", txt_all, fixed = TRUE) ||
+      grepl("[0-9]e-30[0-9]", txt_all) ||
+      grepl("\001", txt_all, fixed = TRUE)
+  ) {
+    return(rollback())
+  }
+  # non-form DATA steps carry their function in lang[[4]]; form steps use items
+  eng$script[n_script + 1L] <- list(nd)
+  eng$script_upto <- max(eng$script_upto %||% 0L, end_line)
+  TRUE
+}
+
+# sas_translate() narrow Gate 0 per-step deferral: one deferred node for one
+# dependent step that changes structure; value reads translate via sas_macro_symval().
+script_gate0_step_defer <- function(eng, ses, text, line) {
+  probes <- script_rt_chunk_probes(eng, text)
+  code <- isTRUE(ses$rt_touch_code)
+  other <- isTRUE(ses$rt_touch_other)
+  if (!code && !other && !length(probes)) {
+    return(FALSE)
+  }
+  ses$rt_touch_code <- FALSE
+  ses$rt_touch_other <- FALSE
+  ses$rt_let_hit <- FALSE
+
+  src <- eng$program$lines
+  trimmed <- sub("[\r\n]+$", "", text)
+  n_lines <- length(strsplit(trimmed, "\n", fixed = TRUE)[[1L]])
+  last_try <- min(as.integer(line) + n_lines - 1L, length(src))
+  first_try <- as.integer(line)
+  if (
+    isTRUE(eng$sql_open) ||
+      (length(eng$dd_line) > 0L && !is.na(eng$dd_line[1L])) ||
+      length(ses$frames) > 0L
+  ) {
+    script_defer(eng, text, line, why = "the macro code here depends on run-time macro values")
+    return(TRUE)
+  }
+  tok <- if (last_try >= first_try) {
+    tryCatch(
+      sas_lex(paste(src[seq.int(first_try, last_try)], collapse = "\n")),
+      error = function(e) NULL
+    )
+  } else {
+    NULL
+  }
+  pure_one <- !is.null(tok) &&
+    nrow(tok) > 0L &&
+    !any(tok$type %in% c("macro")) &&
+    tolower(tok$value[1L]) %in% c("data", "proc") &&
+    script_lines_alone(tok, tolower(tok$value[1L]))
+  if (!pure_one) {
+    script_defer(eng, text, line, why = "the macro code here depends on run-time macro values")
+    return(TRUE)
+  }
+  semi_lines <- unique(tok$line[tok$type == "semi"])
+  end_line <- first_try + max(semi_lines) - 1L
+  stype <- tolower(tok$value[1L])
+  if (
+    identical(stype, "data") &&
+      script_gate0_try_value(
+        eng,
+        ses,
+        text,
+        line,
+        probes,
+        first_try,
+        end_line,
+        "translation",
+        "sas"
+      )
+  ) {
+    return(TRUE)
+  }
+  script_open_code(eng, text, line)
+  keep_n <- vapply(eng$script, function(nd) as.integer(nd$line) < first_try, logical(1L))
+  eng$script <- eng$script[keep_n]
+  old_n <- length(eng$script)
+  new_list <- vector("list", old_n + 1L)
+  new_list[seq_len(old_n)] <- eng$script
+  node_val <- list(
+    type = "deferred",
+    line = first_try,
+    why = "the step reads a macro variable written by an interleaved macro at run time",
+    macro_stack = list(),
+    sas = sub("[[:space:]]+$", "", paste(src[seq.int(first_try, end_line)], collapse = "\n"))
+  )
+  new_list[old_n + 1L] <- list(node_val)
+  eng$script <- new_list
+  eng$script_upto <- max(eng$script_upto %||% 0L, end_line)
+  eng$deferred_chunks <- TRUE
+  script_forget_outputs(eng, tok, stype)
+  TRUE
+}
+
+
 # sas_translate() (spec 20, D12): a chunk whose text reads a macro variable
 # known only at run time (INTO:, mv_rt_read()) is kept as SAS text.  A read in
 # the chunk's own open-code text keeps that chunk only: its program lines, when
@@ -1064,6 +1348,7 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
 # that generates text) keeps the program from there on (script_defer()).
 # A chunk whose reads are all probes (mv_rt_probe()) is handled by
 # script_rt_probe_exec().  TRUE: the chunk is handled here.
+
 script_defer_rt <- function(eng, text, line) {
   ses <- eng$session$macro
   if (is.null(ses$rt_vars) || isTRUE(eng$deferred)) {
@@ -1605,7 +1890,476 @@ script_r4_emit <- function(def, arg_map, line0) {
 # Replace eligible spans of macro-generated step nodes from one pure template
 # macro call with a synthetic rung-4 node per invocation. Calls on the same
 # line are kept apart by column and macro_calls.
-script_r4_prepare <- function(nodes, macro_defs, src) {
+# Map sentinel values or symbols back to macro parameter symbols.
+script_r4p_map <- function(ast, sent_to_par, proc = FALSE) {
+  menv <- new.env(parent = emptyenv(), hash = TRUE)
+  walk <- function(x) {
+    if (is.symbol(x)) {
+      s <- as.character(x)
+      if (!is.null(sent_to_par[[s]])) {
+        p <- sent_to_par[[s]]
+        assign(p, TRUE, envir = menv)
+        if (isTRUE(proc)) {
+          # bare symbol in procedure form (by/var statement slot): inject value
+          # at run time via !!param so rlang quosure capture supplies it.
+          return(rlang::call2("!", rlang::call2("!", as.name(p))))
+        }
+        return(as.name(p))
+      }
+      return(x)
+    }
+    if (is.atomic(x) && length(x) == 1L && !is.null(x)) {
+      if (is.character(x) && !is.na(x) && !is.null(sent_to_par[[x]])) {
+        assign(sent_to_par[[x]], TRUE, envir = menv)
+        return(as.name(sent_to_par[[x]]))
+      }
+      if (is.numeric(x) && !is.na(x)) {
+        key <- format(x, scientific = FALSE, trim = TRUE)
+        if (!is.null(sent_to_par[[key]])) {
+          assign(sent_to_par[[key]], TRUE, envir = menv)
+          return(as.name(sent_to_par[[key]]))
+        }
+      }
+      return(x)
+    }
+    if (is.call(x)) {
+      if (identical(x[[1L]], as.name("$")) && length(x) == 3L) {
+        tag <- x[[3L]]
+        tc <- if (is.symbol(tag)) {
+          as.character(tag)
+        } else if (is.character(tag)) {
+          tag
+        } else {
+          ""
+        }
+        if (nzchar(tc) && !is.null(sent_to_par[[tc]])) {
+          assign(sent_to_par[[tc]], TRUE, envir = menv)
+          return(rlang::call2("[[", walk(x[[2L]]), as.name(sent_to_par[[tc]])))
+        }
+      }
+      out <- x
+      for (i in seq_along(out)) {
+        if (identical(x[[1L]], as.name("$")) && i == 3L) {
+          next
+        }
+        out[i] <- list(walk(x[[i]]))
+      }
+      return(out)
+    }
+    x
+  }
+  list(ast = walk(ast), matched = ls(menv, all.names = TRUE))
+}
+
+script_r4p_strip_src <- function(cl) {
+  nms <- names(as.list(cl))
+  keep <- is.null(nms) | !nms %in% ".sas_src"
+  if (length(keep)) {
+    keep[1L] <- TRUE
+  }
+  cl[keep]
+}
+
+# Every parameter symbol must sit in an R value position (never a formal, tag or target).
+script_r4p_pos_ok <- function(ast, pnames) {
+  bad <- FALSE
+  walk <- function(x, parent = NULL, idx = 0L) {
+    if (bad) {
+      return(invisible(NULL))
+    }
+    if (is.symbol(x)) {
+      s <- as.character(x)
+      if (s %in% pnames && !is.null(parent)) {
+        h <- if (is.call(parent) && is.symbol(parent[[1L]])) as.character(parent[[1L]]) else ""
+        if (h %in% c("$", "::", ":::") || idx == 1L) {
+          bad <<- TRUE
+        }
+        if (h %in% c("<-", "=", "<<-") && idx == 2L) bad <<- TRUE
+      }
+      return(invisible(NULL))
+    }
+    if (is.call(x)) {
+      for (i in seq_along(x)) {
+        if (identical(x[[1L]], as.name("function")) && i == 2L) {
+          next
+        }
+        walk(x[[i]], x, i)
+        if (bad) return(invisible(NULL))
+      }
+    }
+    invisible(NULL)
+  }
+  walk(ast)
+  !bad
+}
+
+# PROC rung-4 position check: dataset args (data/out) take plain value symbols;
+# statement slots (by, var, etc.) take !!param rlang injection AST.
+script_r4p_proc_pos_ok <- function(ast, pnames) {
+  if (!is.call(ast) || !identical(ast[[1L]], as.name("sas_proc_step")) || length(ast) < 3L) {
+    return(FALSE)
+  }
+  pc <- ast[[3L]]
+  if (!is.call(pc) || !is.symbol(pc[[1L]]) || !startsWith(as.character(pc[[1L]]), "sas_proc_")) {
+    return(FALSE)
+  }
+  if (identical(as.character(pc[[1L]]), "sas_proc_sql")) {
+    return(FALSE)
+  }
+  has_par <- function(x) {
+    if (is.symbol(x)) {
+      return(as.character(x) %in% pnames)
+    }
+    if (is.call(x)) {
+      for (i in seq_along(x)) {
+        if (has_par(x[[i]])) return(TRUE)
+      }
+    }
+    FALSE
+  }
+  # outside inner proc form call: only .sas_src and non-parameter args allowed
+  top_args <- as.list(ast)[-c(1L, 2L, 3L)]
+  top_nms <- names(top_args) %||% rep("", length(top_args))
+  for (i in seq_along(top_args)) {
+    if (!identical(top_nms[i], ".sas_src") && has_par(top_args[[i]])) return(FALSE)
+  }
+  # inside inner form call: each named arg must be data/out to carry param symbols
+  p_args <- as.list(pc)[-1L]
+  p_nms <- names(p_args) %||% rep("", length(p_args))
+  # check param symbol sits under direct !! (nested two ! calls)
+  bang_ok <- function(x, n_bang = 0L) {
+    if (is.symbol(x)) {
+      return(!as.character(x) %in% pnames || n_bang >= 2L)
+    }
+    if (is.call(x)) {
+      nb <- if (identical(x[[1L]], as.name("!")) && length(x) == 2L) n_bang + 1L else 0L
+      for (i in seq_along(x)) {
+        if (!bang_ok(x[[i]], nb)) return(FALSE)
+      }
+    }
+    TRUE
+  }
+  for (i in seq_along(p_args)) {
+    a <- p_args[[i]]
+    if (has_par(a)) {
+      if (p_nms[i] %in% c("data", "out")) {
+        if (!script_r4p_pos_ok(a, pnames)) return(FALSE)
+      } else if (!bang_ok(a)) {
+        return(FALSE)
+      }
+      if (!script_r4p_pos_ok(a, pnames)) return(FALSE)
+    }
+  }
+  TRUE
+}
+
+script_r4p_int_ast <- function(v) {
+  v <- as.integer(v)
+  if (length(v) == 1L) {
+    return(v)
+  }
+  as.call(c(list(as.name("c")), as.list(v)))
+}
+
+# Build sas_src(lines, paste0(...)) AST with step text parameterized by params.
+script_r4p_src_ast <- function(lines, text, s_to_p) {
+  ids <- names(s_to_p)
+  pat <- paste0("\\Q", ids, "\\E", collapse = "|")
+  m <- gregexpr(pat, text, perl = TRUE)[[1L]]
+  n_hit <- if (m[1L] < 0L) 0L else length(m)
+  ml <- attr(m, "match.length")
+  n_pc <- 2L * n_hit + 2L
+  pcs <- vector("list", n_pc)
+  pos <- 1L
+  pi <- 1L
+  for (h in seq_len(n_hit)) {
+    a <- m[h]
+    b <- a + ml[h] - 1L
+    if (a >= pos) {
+      pcs[[pi]] <- substr(text, pos, a - 1L)
+      pi <- pi + 1L
+    }
+    pcs[[pi]] <- as.name(s_to_p[[substr(text, a, b)]])
+    pi <- pi + 1L
+    pos <- b + 1L
+  }
+  pcs[[pi]] <- substr(text, pos, nchar(text))
+  pi <- pi + 1L
+  length(pcs) <- pi - 1L
+  keep_pc <- vapply(pcs, function(z) !(is.character(z) && !nzchar(z)), logical(1L))
+  pieces_nonnull <- pcs[keep_pc]
+  paste_call <- as.call(c(list(as.name("paste0")), pieces_nonnull))
+  rlang::call2("sas_src", script_r4p_int_ast(lines), paste_call)
+}
+
+script_r4p_set_src <- function(cl, src_ast) {
+  cl[[".sas_src"]] <- src_ast
+  cl
+}
+
+# Two-sentinel proof for pure DATA rung-4 translation into session verbs.
+script_r4p_proof <- function(mdef_sas, mname, arg_map, span_nodes, mode, log) {
+  vals <- arg_map$vals
+  pnames <- names(vals)
+  reserved_r <- c(
+    "if",
+    "else",
+    "for",
+    "while",
+    "repeat",
+    "function",
+    "TRUE",
+    "FALSE",
+    "NULL",
+    "Inf",
+    "NaN",
+    "NA",
+    "in",
+    "next",
+    "break"
+  )
+  if (
+    !length(pnames) ||
+      any(make.names(pnames) != pnames) ||
+      any(tolower(pnames) %in% c("s", "work")) ||
+      any(pnames %in% reserved_r) ||
+      "..." %in% pnames
+  ) {
+    return(list(ok = FALSE, reason = "param-name"))
+  }
+  kinds <- vapply(
+    vals,
+    function(v) {
+      sv <- trimws(as.character(v)[1L])
+      if (grepl("^[+-]?[0-9]+([.][0-9]*)?$", sv)) "num" else "id"
+    },
+    character(1L)
+  )
+  build_sents <- function(pfx) {
+    sents <- character(length(kinds))
+    for (k in seq_along(kinds)) {
+      if (kinds[k] == "num") {
+        base_num <- if (pfx == "A") 910000L else 970000L
+        sents[k] <- sprintf("9%06d", (base_num + k * 13L) %% 999999L)
+      } else {
+        sents[k] <- if (pfx == "A") sprintf("zqa%04d", k * 11L) else sprintf("zqb%04d", k * 17L)
+      }
+    }
+    sents
+  }
+  sA <- build_sents("A")
+  sB <- build_sents("B")
+  if (anyDuplicated(c(sA, sB))) {
+    return(list(ok = FALSE, reason = "sentinel-collision"))
+  }
+  if (any(grepl(paste(sA, collapse = "|"), mdef_sas, fixed = FALSE))) {
+    return(list(ok = FALSE, reason = "sentinel-in-source"))
+  }
+  ids <- sA[kinds == "id"]
+  col_nm_list <- lapply(span_nodes, function(nd) {
+    st <- nd$step$stmts %||% list()
+    unlist(
+      lapply(st, function(s1) {
+        txt <- s1$text %||% ""
+        if (!is.character(txt) || !length(txt) || !nzchar(txt[1L])) {
+          return(character(0L))
+        }
+        tk <- tryCatch(sas_lex(txt[1L]), error = function(e) NULL)
+        if (is.null(tk) || !nrow(tk)) {
+          return(character(0L))
+        }
+        unique(tk$value[tk$type == "name"])
+      }),
+      use.names = FALSE
+    )
+  })
+  col_all <- unique(c("v1", unlist(col_nm_list, use.names = FALSE), ids, sB[kinds == "id"]))
+  make_dummy <- function() {
+    df <- as.data.frame(stats::setNames(
+      replicate(length(col_all), numeric(0L), simplify = FALSE),
+      col_all
+    ))
+    df
+  }
+  ids_all <- union(ids, sB[kinds == "id"])
+  w_sent <- stats::setNames(lapply(ids_all, function(...) make_dummy()), ids_all)
+  p_kw <- vapply(arg_map$param_defs_kw %||% list(), function(z) isTRUE(z), logical(1L))
+  if (length(p_kw) != length(pnames)) {
+    p_kw <- rep(FALSE, length(pnames))
+  }
+  build_call_txt <- function(sv) {
+    toks <- character(length(sv))
+    for (k in seq_along(sv)) {
+      pre <- if (isTRUE(p_kw[k])) paste0(pnames[k], "=") else ""
+      toks[k] <- paste0(pre, sv[k])
+    }
+    paste0("%", mname, "(", paste(toks, collapse = ", "), ");")
+  }
+  mk_tr <- function(sv) {
+    cl <- build_call_txt(sv)
+    tryCatch(sas_translate(paste(mdef_sas, cl, sep = "\n"), work = w_sent), error = function(e) e)
+  }
+  trA <- mk_tr(sA)
+  if (inherits(trA, "condition")) {
+    return(list(ok = FALSE, reason = "translate-A"))
+  }
+  trB <- mk_tr(sB)
+  if (inherits(trB, "condition")) {
+    return(list(ok = FALSE, reason = "translate-B"))
+  }
+
+  raw_a <- Filter(
+    function(nd) {
+      nd$type %in%
+        c("data", "proc") &&
+        !isTRUE(nd$macro_src) &&
+        length(nd$macro_stack %||% list()) > 0L &&
+        tolower(as.character(nd$macro_stack[[1L]])) == mname
+    },
+    trA$script$nodes
+  )
+  raw_b <- Filter(
+    function(nd) {
+      nd$type %in%
+        c("data", "proc") &&
+        !isTRUE(nd$macro_src) &&
+        length(nd$macro_stack %||% list()) > 0L &&
+        tolower(as.character(nd$macro_stack[[1L]])) == mname
+    },
+    trB$script$nodes
+  )
+  n_span <- length(span_nodes)
+  if (length(raw_a) != n_span || length(raw_b) != n_span || n_span == 0L) {
+    return(list(ok = FALSE, reason = "step-count"))
+  }
+  ok_type <- vapply(
+    raw_a,
+    function(nd) {
+      nd$type == "data" ||
+        (nd$type == "proc" && !(tolower(nd$name %||% "") %in% c("sql", "datasets", "copy")))
+    },
+    logical(1L)
+  )
+  if (!all(ok_type)) {
+    return(list(ok = FALSE, reason = "proc-kind"))
+  }
+  sA_map <- as.list(stats::setNames(pnames, sA))
+  sB_map <- as.list(stats::setNames(pnames, sB))
+  step_fn <- function(k) {
+    sa <- script_node_impl(raw_a[[k]], mode, log)
+    sb <- script_node_impl(raw_b[[k]], mode, log)
+    if (inherits(sa, "sasonr_script_nodes") || inherits(sb, "sasonr_script_nodes")) {
+      return(list(ok = FALSE, reason = "multi-node-step"))
+    }
+    is_d_a <- identical(sa$lang[[1L]], as.name("sas_data_step"))
+    is_d_b <- identical(sb$lang[[1L]], as.name("sas_data_step"))
+    is_p_a <- identical(sa$lang[[1L]], as.name("sas_proc_step"))
+    is_p_b <- identical(sb$lang[[1L]], as.name("sas_proc_step"))
+    if (!((is_d_a && is_d_b) || (is_p_a && is_p_b))) {
+      return(list(ok = FALSE, reason = "not-session-step"))
+    }
+    if (is_d_a) {
+      nms_sd <- names(as.list(sa$lang))
+      if (!is.null(nms_sd) && any(nms_sd %in% c("set", "merge", "level"))) {
+        return(list(ok = FALSE, reason = "data-form-step"))
+      }
+    } else {
+      pa <- sa$lang[[3L]]
+      pb <- sb$lang[[3L]]
+      if (!is.call(pa) || !is.call(pb) || !identical(pa[[1L]], pb[[1L]])) {
+        return(list(ok = FALSE, reason = "proc-form-mismatch"))
+      }
+    }
+    fns <- c(
+      all.names(sa$lang, functions = TRUE, unique = TRUE),
+      all.names(sb$lang, functions = TRUE, unique = TRUE)
+    )
+    if (any(fns %in% c("sas_deferred", "sas_rt_untranslated", "sas_global"))) {
+      return(list(ok = FALSE, reason = "untranslated-step-code"))
+    }
+    ma <- script_r4p_map(sa$lang, sA_map, proc = !is_d_a)
+    mb <- script_r4p_map(sb$lang, sB_map, proc = !is_d_b)
+    da <- paste(deparse(script_r4p_strip_src(ma$ast), width.cutoff = 500L), collapse = "\n")
+    db <- paste(deparse(script_r4p_strip_src(mb$ast), width.cutoff = 500L), collapse = "\n")
+    if (!identical(da, db)) {
+      return(list(ok = FALSE, reason = "sentinel-ast-diff"))
+    }
+    pos_ok <- if (is_d_a) {
+      script_r4p_pos_ok(ma$ast, pnames)
+    } else {
+      script_r4p_proc_pos_ok(ma$ast, pnames)
+    }
+    if (!pos_ok) {
+      return(list(
+        ok = FALSE,
+        reason = if (is_d_a) "param-nonvalue-position" else "proc-param-position"
+      ))
+    }
+    lines_k <- script_lines_of(as.integer(span_nodes[[k]]$line), span_nodes[[k]]$sas %||% "")
+    src_ast <- script_r4p_src_ast(lines_k, raw_a[[k]]$sas, sA_map)
+    list(
+      ok = TRUE,
+      body_ast = script_r4p_set_src(ma$ast, src_ast),
+      matched = ma$matched
+    )
+  }
+  res <- lapply(seq_len(n_span), step_fn)
+  bad_idx <- which(!vapply(res, function(r) isTRUE(r$ok), logical(1L)))
+  if (length(bad_idx)) {
+    return(list(ok = FALSE, reason = res[[bad_idx[1L]]]$reason))
+  }
+  all_matched <- unique(unlist(lapply(res, `[[`, "matched"), use.names = FALSE))
+  if (!all(pnames %in% all_matched)) {
+    return(list(ok = FALSE, reason = "param-not-mapped"))
+  }
+  list(
+    ok = TRUE,
+    reason = "ok",
+    body_asts = lapply(res, `[[`, "body_ast"),
+    param_kinds = kinds
+  )
+}
+
+script_r4p_fn <- function(mname, pnames, body_asts) {
+  step_lines_list <- lapply(body_asts, function(cl) cg_format(cl, 2L, 0L, 2L))
+  body_ind <- paste0("  ", unlist(step_lines_list, use.names = FALSE))
+  fml <- c("s", pnames)
+  hdr1 <- paste0(mname, " <- function(", paste(fml, collapse = ", "), ") {")
+  if (nchar(hdr1, type = "width") <= 80L) {
+    hdr_lines <- hdr1
+  } else {
+    fml_s <- fml
+    fml_s[seq_len(length(fml_s) - 1L)] <- paste0(fml_s[seq_len(length(fml_s) - 1L)], ",")
+    hdr_lines <- c(paste0(mname, " <- function("), paste0("  ", fml_s), ") {")
+  }
+  fn_lines <- c(hdr_lines, body_ind, "  s", "}")
+  fn_text <- paste(fn_lines, collapse = "\n")
+  fn_ast <- parse(text = fn_text, keep.source = FALSE)[[1L]]
+  list(text = fn_text, ast = fn_ast)
+}
+
+script_r4p_call <- function(mname, arg_map, param_kinds) {
+  vals <- arg_map$vals
+  n_p <- length(vals)
+  rvals <- lapply(seq_len(n_p), function(k) {
+    v <- as.character(vals[[k]])
+    if (isTRUE(unname(param_kinds)[k] == "num")) as.numeric(v) else v
+  })
+  val_deparse <- vapply(rvals, function(v) deparse(v), character(1L))
+  pipe_full <- paste0("s |> ", mname, "(", paste(val_deparse, collapse = ", "), ")")
+  if (nchar(pipe_full, type = "width") <= 80L) {
+    call_text <- pipe_full
+  } else {
+    arg_lines <- paste0("    ", val_deparse)
+    if (n_p > 1L) {
+      arg_lines[seq_len(n_p - 1L)] <- paste0(arg_lines[seq_len(n_p - 1L)], ",")
+    }
+    call_text <- paste(c("s |>", paste0("  ", mname, "("), arg_lines, "  )"), collapse = "\n")
+  }
+  list(lang = parse(text = call_text, keep.source = FALSE)[[1L]], text = call_text)
+}
+
+script_r4_prepare <- function(nodes, macro_defs, src, mode = "translation", log = "sas") {
   if (!length(nodes) || !length(macro_defs) || !length(src)) {
     return(list(nodes = nodes))
   }
@@ -1619,6 +2373,23 @@ script_r4_prepare <- function(nodes, macro_defs, src) {
   out <- vector("list", n)
   n_out <- 0L
   used_fn <- new.env(parent = emptyenv(), hash = TRUE)
+  proof_env <- new.env(parent = emptyenv(), hash = TRUE)
+  pure_names_env <- new.env(parent = emptyenv(), hash = TRUE)
+  pure_idx <- rep(FALSE, n)
+  mdef_env <- new.env(parent = emptyenv(), hash = TRUE)
+  for (mi in seq_len(n)) {
+    z <- nodes[[mi]]
+    if (is.list(z) && identical(z$type, "macro") && !is.null(z$sas)) {
+      zt <- z$sas %||% ""
+      nm_g <- regexpr("(?i)%macro[[:space:]]+[A-Za-z_][A-Za-z0-9_]*", zt, perl = TRUE)
+      if (nm_g[1L] > 0L) {
+        frag <- substr(zt, nm_g[1L], nm_g[1L] + attr(nm_g, "match.length")[1L] - 1L)
+        mkey <- tolower(sub("(?i)^%macro[[:space:]]+", "", frag))
+        mdef_val <- list(sas = z$sas, lines = script_lines_of(as.integer(z$line), zt), def_idx = mi)
+        mdef_env[[mkey]] <- mdef_val
+      }
+    }
+  }
 
   i <- 1L
   while (i <= n) {
@@ -1672,16 +2443,13 @@ script_r4_prepare <- function(nodes, macro_defs, src) {
         !isTRUE(s$has_macro_fn) &&
         !isTRUE(s$has_indirect) &&
         length(s$free_reads) == 0L &&
+        length(s$free_writes %||% character()) == 0L &&
         length(s$calls) == 0L
       line_txt <- src[ln0]
       m_tokens <- gregexpr("%[A-Za-z_]", line_txt, perl = TRUE)[[1L]]
       n_m_tokens <- if (m_tokens[1L] > 0L) length(m_tokens) else 0L
       own_line <- n_m_tokens == 1L &&
-        grepl(
-          paste0("(?i)^\\s*%", mname, "(?![A-Za-z0-9_])"),
-          line_txt,
-          perl = TRUE
-        ) &&
+        grepl(paste0("(?i)^[[:space:]]*%", mname, "(?![A-Za-z0-9_])"), line_txt, perl = TRUE) &&
         grepl(";[[:space:]]*$", line_txt)
       if (elig && own_line) {
         def <- get0(mname, envir = menv, inherits = FALSE)
@@ -1693,19 +2461,102 @@ script_r4_prepare <- function(nodes, macro_defs, src) {
           NULL
         }
         if (!is.null(arg_map)) {
-          # reject very long literal arguments that cannot fit line width 80
           wide_arg <- any(
-            nchar(vapply(arg_map$vals, function(v) deparse(v), ""), type = "width") > 60L
+            nchar(vapply(arg_map$vals, function(v) deparse(v), character(1L)), type = "width") > 60L
           )
           if (!wide_arg) {
-            em <- script_r4_emit(def, arg_map, ln0)
-            emit_def <- !exists(mname, envir = used_fn, inherits = FALSE)
             span_lines <- sort(unique(unlist(
               lapply(nodes[i:j], function(z) z$sas_lines %||% as.integer(z$line)),
               use.names = FALSE
             )))
-            span_sas <- paste(vapply(nodes[i:j], function(z) z$sas %||% "", ""), collapse = "\n")
+            span_sas <- paste(
+              vapply(nodes[i:j], function(z) z$sas %||% "", character(1L)),
+              collapse = "\n"
+            )
             call_verb <- if (j == i && nd$type == "data") "data" else mname
+
+            # Try pure DATA rung-4 proof (cached per macro and numeric/name kind vector).
+            pv <- arg_map$vals
+            kind_vec <- vapply(
+              pv,
+              function(v) {
+                sv <- trimws(as.character(v)[1L])
+                if (grepl("^[+-]?[0-9]+([.][0-9]*)?$", sv)) "num" else "id"
+              },
+              character(1L)
+            )
+            ck <- paste0(mname, "|", paste(kind_vec, collapse = ","))
+            md_info <- if (exists(mname, envir = mdef_env, inherits = FALSE)) {
+              mdef_env[[mname]]
+            } else {
+              NULL
+            }
+            pr <- NULL
+            if (!is.null(md_info) && exists(ck, envir = proof_env, inherits = FALSE)) {
+              pr <- proof_env[[ck]]
+            } else if (!is.null(md_info)) {
+              arg_for_proof <- arg_map
+              arg_for_proof$param_defs_kw <- lapply(def$params, function(z) isTRUE(z$keyword))
+              pr <- script_r4p_proof(
+                md_info$sas,
+                mname,
+                arg_for_proof,
+                nodes[i:j],
+                mode,
+                log
+              )
+              if (isTRUE(pr$ok)) {
+                fne <- script_r4p_fn(mname, names(arg_map$vals), pr$body_asts)
+                pr$fn_text <- fne$text
+                pr$fn_ast <- fne$ast
+              }
+              proof_env[[ck]] <- pr
+            }
+
+            if (!is.null(pr) && isTRUE(pr$ok)) {
+              cm <- script_r4p_call(mname, arg_map, pr$param_kinds)
+              emit_pure_def <- !exists(mname, envir = used_fn, inherits = FALSE)
+              fn_node_pure <- if (emit_pure_def) {
+                fn_node <- new_script_node(
+                  verb = paste0("rung4_def_", mname),
+                  lang = pr$fn_ast,
+                  text = pr$fn_text,
+                  sas = md_info$sas,
+                  lines = md_info$lines,
+                  kind = "static"
+                )
+                script_rung_meta(fn_node, "rung4", detail = "translated-session-verbs")
+              } else {
+                NULL
+              }
+              syn <- list(
+                type = "macro_rung4",
+                line = ln0,
+                col = nd_col,
+                sas = span_sas,
+                macro_stack = list(),
+                macro_calls = nd$macro_calls,
+                r4_verb = call_verb,
+                r4_lang = cm$lang,
+                r4_text = cm$text,
+                r4_emit_def = emit_pure_def,
+                r4_fn_node = fn_node_pure,
+                r4_sas_lines = as.integer(span_lines),
+                r4_pure = TRUE,
+                r4_proof_reason = "ok"
+              )
+              n_out <- n_out + 1L
+              out[n_out] <- list(syn)
+              pure_idx[seq.int(i, j)] <- TRUE
+              assign(mname, TRUE, envir = pure_names_env)
+              assign(mname, TRUE, envir = used_fn)
+              i <- j + 1L
+              next
+            }
+
+            pr_reason <- if (is.null(pr)) "no-proof-candidate" else pr$reason
+            em <- script_r4_emit(def, arg_map, ln0)
+            emit_def <- !exists(mname, envir = used_fn, inherits = FALSE)
             syn <- list(
               type = "macro_rung4",
               line = ln0,
@@ -1730,7 +2581,9 @@ script_r4_prepare <- function(nodes, macro_defs, src) {
               } else {
                 NULL
               },
-              r4_sas_lines = as.integer(span_lines)
+              r4_sas_lines = as.integer(span_lines),
+              r4_pure = FALSE,
+              r4_proof_reason = pr_reason
             )
             n_out <- n_out + 1L
             out[n_out] <- list(syn)
@@ -1748,6 +2601,61 @@ script_r4_prepare <- function(nodes, macro_defs, src) {
     i <- i + 1L
   }
   length(out) <- n_out
+
+  # Omit macro definition on session only when every invocation and reference
+  # of this macro went through pure rung-4 translation (function is standalone).
+  pure_mnames <- ls(pure_names_env, all.names = TRUE)
+  drop_def <- rep(FALSE, length(out))
+  if (length(pure_mnames)) {
+    for (pm in pure_mnames) {
+      md_info <- if (exists(pm, envir = mdef_env, inherits = FALSE)) mdef_env[[pm]] else NULL
+      if (is.null(md_info)) {
+        next
+      }
+      all_pure <- TRUE
+      out_pos_vec <- integer(length(out))
+      n_def_hits <- 0L
+      for (oi in seq_along(out)) {
+        oz <- out[[oi]]
+        if (is.list(oz) && identical(oz$type, "macro")) {
+          onm <- grepl(
+            paste0("(?i)%macro[[:space:]]+", pm, "(?![A-Za-z0-9_])"),
+            oz$sas %||% "",
+            perl = TRUE
+          )
+          if (isTRUE(onm)) {
+            n_def_hits <- n_def_hits + 1L
+            out_pos_vec[n_def_hits] <- oi
+            next
+          }
+        }
+        if (isTRUE(oz$r4_pure)) {
+          next
+        }
+        if (
+          is.list(oz) &&
+            length(oz$macro_stack %||% list()) > 0L &&
+            tolower(as.character(oz$macro_stack[[1L]])) == pm
+        ) {
+          all_pure <- FALSE
+          break
+        }
+        if (is.list(oz) && length(oz$macro_calls %||% character()) > 0L) {
+          mc_all <- paste(oz$macro_calls, collapse = " ")
+          if (grepl(paste0("(?i)%", pm, "(?![A-Za-z0-9_])"), mc_all, perl = TRUE)) {
+            all_pure <- FALSE
+            break
+          }
+        }
+      }
+      if (all_pure && n_def_hits == 1L) {
+        drop_def[out_pos_vec[1L]] <- TRUE
+      }
+    }
+  }
+  if (any(drop_def)) {
+    out <- out[!drop_def]
+  }
   list(nodes = out)
 }
 
@@ -1784,7 +2692,7 @@ script_raw <- function(
 script_ir <- function(nodes, mode, inputs, src = character(), log = "sas", macro_defs = list()) {
   nodes <- script_macro_src_check(nodes, src)
   nodes <- script_macro_sets(nodes)
-  nodes <- script_r4_prepare(nodes, macro_defs, src)$nodes
+  nodes <- script_r4_prepare(nodes, macro_defs, src, mode = mode, log = log)$nodes
   extra <- sum(
     vapply(
       nodes,
@@ -1808,6 +2716,9 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas", macro
     if (identical(nd$type, "macro_rung4")) {
       if (!is.null(nd$r4_fn_node)) {
         n_out <- n_out + 1L
+        if (!is.null(nd$r4_proof_reason)) {
+          nd$r4_fn_node$r4_proof_reason <- nd$r4_proof_reason
+        }
         out[[n_out]] <- nd$r4_fn_node
         pos[[n_out]] <- list(line = as.integer(nd$line), col = as.integer(nd$col %||% 1L))
       }
@@ -1821,7 +2732,14 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas", macro
         kind = "static"
       )
       call_node$macro_calls <- nd$macro_calls
-      call_node <- script_rung_meta(call_node, "rung4", detail = "template-session-verb")
+      call_node <- script_rung_meta(
+        call_node,
+        "rung4",
+        detail = if (isTRUE(nd$r4_pure)) "translated-session-verbs" else "template-session-verb"
+      )
+      if (!is.null(nd$r4_proof_reason)) {
+        call_node$r4_proof_reason <- nd$r4_proof_reason
+      }
       out[[n_out]] <- call_node
       pos[[n_out]] <- list(line = as.integer(nd$line), col = as.integer(nd$col %||% 1L))
       k <- k + 1L
@@ -2894,7 +3812,8 @@ script_submit <- function(
   echo = TRUE,
   src = NULL,
   override_by = NULL,
-  prog = NULL
+  prog = NULL,
+  override_vars = NULL
 ) {
   check_session(session)
   if (!rlang::is_string(text)) {
@@ -2922,6 +3841,7 @@ script_submit <- function(
   on.exit(session$rt$on_error_mode <- old_rt_mode, add = TRUE)
   eng$status <- "ok"
   eng$override <- override
+  eng$override_vars <- override_vars
   eng$override_form <- isTRUE(form)
   eng$override_by <- override_by
   cm <- session$check_mode
@@ -3253,6 +4173,15 @@ sas_data_step <- function(
   b <- body(fn)
   exprs <- if (is.call(b) && identical(b[[1]], as.name("{"))) as.list(b)[-1] else list(b)
   level <- if (is.null(level)) "auto" else rlang::arg_match(level, "L3")
+  fn_env <- environment(fn)
+  ov_vars <- NULL
+  if (!is.null(fn_env)) {
+    used_vars <- intersect(all.vars(body(fn), functions = FALSE), ls(fn_env, all.names = TRUE))
+    used_vars <- setdiff(used_vars, "work")
+    if (length(used_vars)) {
+      ov_vars <- mget(used_vars, envir = fn_env, inherits = FALSE)
+    }
+  }
   script_submit(
     session,
     .sas_src$text,
@@ -3261,7 +4190,8 @@ sas_data_step <- function(
     override = exprs,
     level = level,
     src = .sas_src,
-    override_by = by_spec
+    override_by = by_spec,
+    override_vars = ov_vars
   )
 }
 
@@ -3909,6 +4839,36 @@ sas_macro_symexist <- function(session, name) {
     rlang::abort("`name` must be one macro variable name.", class = "sasonr_error")
   }
   if (is.null(mv_get(session$macro, tolower(name)))) 0L else 1L
+}
+
+#' Read one macro variable value from a session's symbol table
+#'
+#' A plain function of its `session` argument (no active-session global or
+#' closure): looks `name` up in the session's macro symbol table in the same
+#' scope order as macro evaluation (innermost local frame, then outer frames,
+#' then global symbols). Fails loud if the macro variable does not exist.
+#'
+#' @param session A session created by [sas_session()].
+#' @param name One macro variable name.
+#' @return The macro variable's value as a single character string.
+#' @examples
+#' s <- sas_session()
+#' s <- sas_macro_let(s, myvar = "42")
+#' sas_macro_symval(s, "myvar")
+#' @export
+sas_macro_symval <- function(session, name) {
+  check_session(session)
+  if (!rlang::is_string(name) || !mv_valid_name(name)) {
+    rlang::abort("`name` must be one macro variable name.", class = "sasonr_error")
+  }
+  v <- mv_get(session$macro, tolower(name))
+  if (is.null(v)) {
+    rlang::abort(
+      paste0("Macro variable ", toupper(name), " is not set in the session."),
+      class = "sasonr_error"
+    )
+  }
+  as.character(v)[1L]
 }
 
 #' @rdname sas_step_verbs
