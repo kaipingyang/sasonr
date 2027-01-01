@@ -95,16 +95,6 @@ abort_global <- function(msg, line, what, open_code = FALSE, col = NULL, token =
   )
 }
 
-# Expand a numbered variable range such as x1-x3.
-expand_numbered_range <- function(from, to, line = NULL) {
-  a <- split_trailing_digits(from)
-  b <- split_trailing_digits(to)
-  if (is.na(a$width) || is.na(b$width) || a$base != b$base || a$width > b$width) {
-    abort_syntax(paste0("invalid variable range ", from, "-", to), line)
-  }
-  paste0(a$base, seq(a$width, b$width))
-}
-
 r_name <- function(x) {
   ifelse(make.names(x) == x, x, paste0("`", x, "`"))
 }

@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Internal: descriptor lookups (`descriptor_value`, `descriptor_lookup`), the
+  variable-level KEEP/DROP/RENAME plan (`ds_in_plan` and its item helpers)
+  now come from `sasonr.functions` (>= 0.0.0.9012); the SQL dictionary builds
+  descriptors with `sas_descriptor()` instead of the core `meta_from_columns()`.
+
 * Breaking: `sas_settings()` now returns the `sas_settings` S7 value class of
   `sasonr.functions` (>= 0.0.0.9011) instead of a `sasonr_settings` S3 list.
   Read its fields with `@` (for example `st@linesize`) and test its class with

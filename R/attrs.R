@@ -403,25 +403,6 @@ descriptor_empty <- function() {
   )
 }
 
-# The values of descriptor property `prop` for the variables `vars`, in that
-# order, as a list (NULL where a variable or a property value is missing).
-descriptor_lookup <- function(m, prop, vars = m@names) {
-  vals <- S7::prop(m, prop)
-  idx <- match(vars, m@names)
-  lapply(idx, function(i) if (is.na(i)) NULL else vals[[i]])
-}
-
-# One variable's value of descriptor property `prop` (default when the
-# variable or its value is missing).
-descriptor_value <- function(m, prop, v, default = NULL) {
-  i <- match(v, m@names)
-  if (is.na(i)) {
-    return(default)
-  }
-  val <- S7::prop(m, prop)[[i]]
-  if (is.null(val)) default else val
-}
-
 #' The descriptor `m` with the variables at `keep` (logical or positions).
 #' @noRd
 descriptor_subset <- function(m, keep) {
