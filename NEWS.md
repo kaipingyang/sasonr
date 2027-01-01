@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
+  (>= 0.0.0.9016) and its local definition in core is removed.
+
 ## sasonr 0.1.3.9005
 
 * Breaking: the five legacy destination fields on `SasSession` (`ods_listing`,

@@ -1738,31 +1738,3 @@ log_places_fill <- function(eng, slots, out, text, own_phase = character()) {
   ev <- c(ev, new)
   invisible()
 }
-
-# Wrapping and centering helpers shared with the log and SQL output paths
-# (spec 29 phase A3: pure text/output functions with explicit inputs).
-# Break a log message into lines of at most LINESIZE columns at blanks (SAS
-# continues on lines indented by `indent`, the width of the message prefix).
-# Each word but the last is written with the blank after it, so a line that
-# goes on holds at most LINESIZE - 1 columns of text; the last word may end
-# in column LINESIZE.
-log_wrap <- function(text, indent = 6L, ls = 132L) {
-  words <- strsplit(text, " ", fixed = TRUE)[[1]]
-  n <- length(words)
-  lines <- character(n)
-  n_out <- 0L
-  cur <- ""
-  for (k in seq_len(n)) {
-    w <- words[k]
-    cand <- if (nzchar(cur)) paste(cur, w) else w
-    if (nchar(cand) + (k < n) > ls && nzchar(cur)) {
-      n_out <- n_out + 1L
-      lines[n_out] <- cur
-      cur <- paste0(strrep(" ", indent), w)
-    } else {
-      cur <- cand
-    }
-  }
-  lines[n_out + 1L] <- cur
-  lines[seq_len(n_out + 1L)]
-}
