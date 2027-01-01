@@ -16,6 +16,8 @@ test_that("means_grouped_stats() equals means_cell_stats() cell by cell", {
   )
   plain <- means_grouped_plain
   checked <- 0L
+  names_ok <- logical(1200L)
+  bits_ok <- logical(1200L)
   for (it in 1:120) {
     n <- sample(c(1:8, 40), 1)
     gid <- sort(sample(sample(1:5, 1), n, TRUE))
@@ -35,12 +37,15 @@ test_that("means_grouped_stats() equals means_cell_stats() cell by cell", {
     for (k in which(!g$bad)) {
       r <- which(gid == k)
       old <- means_cell_stats(x[r], rep(1, length(r)), NULL, stats, sp, sp$two_sided)
-      expect_identical(names(old), colnames(g$value))
-      expect_identical(bits_na(g$value[k, ]), bits_na(old))
+      names_ok[checked + 1L] <- identical(names(old), colnames(g$value))
+      bits_ok[checked + 1L] <- identical(bits_na(g$value[k, ]), bits_na(old))
       checked <- checked + 1L
     }
   }
   expect_gt(checked, 150L)
+  expect_lt(checked, 1200L)
+  expect_true(all(names_ok[seq_len(checked)]))
+  expect_true(all(bits_ok[seq_len(checked)]))
 })
 
 test_that("cells the grouped kernel does not take are flagged", {

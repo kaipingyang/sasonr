@@ -653,15 +653,21 @@ test_that("the blank line that ends a step's lines follows its last line, not it
   expect_identical(utils::tail(r$log, 1), "done")
   # a numbered ERROR on a line with a macro reference, also after it, also
   # when the reference resolves to nothing: the echo is left out
-  for (code in c(
-    "%let v = 1234;\ndata _null_; y = &v; x = nosuchfn(1); run;",
-    "%let sfx = ;\ndata _null_; y = 1&sfx; x = nosuchfn(1); run;",
-    "data _null_; y = 1 %str(   ); x = nosuchfn(1); run;",
-    "%macro nothing; %mend;\ndata _null_; %nothing x = nosuchfn(1); run;",
-    "data _null_; %* a macro comment; x = nosuchfn(1); run;"
-  )) {
-    omitted(sas_run(code, on_error = "sas")$log, "a numbered ERROR on a line with macro references")
-  }
+  logs <- lapply(
+    c(
+      "%let v = 1234;\ndata _null_; y = &v; x = nosuchfn(1); run;",
+      "%let sfx = ;\ndata _null_; y = 1&sfx; x = nosuchfn(1); run;",
+      "data _null_; y = 1 %str(   ); x = nosuchfn(1); run;",
+      "%macro nothing; %mend;\ndata _null_; %nothing x = nosuchfn(1); run;",
+      "data _null_; %* a macro comment; x = nosuchfn(1); run;"
+    ),
+    function(code) sas_run(code, on_error = "sas")$log
+  )
+  expect_match(
+    vapply(logs, `[`, "", 1),
+    "^NOTE: sasonr wrote no source echo for this submission: a numbered ERROR on a line with macro references"
+  )
+  expect_false(any(grepl("^[0-9]+ {2,}", unlist(logs))))
   # a macro reference on another line of the step, or an ERROR that is not
   # a compile-time ERROR at a known column under NOSOURCE: the echo stays
   r <- sas_run("%let v = 1;\ndata b;\n  y = &v;\n  x = nosuchfn(1);\nrun;", on_error = "sas")

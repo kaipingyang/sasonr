@@ -10,19 +10,19 @@ test_that("every generated function-layer name is exported and takes .at", {
   r_names <- get("fn_r_name", envir = ns)
   targets <- vapply(names, r_names, "")
   exports <- getNamespaceExports("sasonr.functions")
-  expect_true(all(targets %in% exports))
+  expect_identical(setdiff(targets, exports), character())
 
-  for (n in targets) {
-    f <- getExportedValue("sasonr.functions", n)
-    expect_true(is.function(f), info = n)
-    if (startsWith(n, "sas_fn_")) {
-      expect_true(".at" %in% names(formals(f)), info = n)
-    }
-  }
-  # The assignment form of SUBSTR is generated too and is not a registry key.
-  for (n in exports[grepl("^sas_fn_", exports)]) {
-    expect_true(".at" %in% names(formals(getExportedValue("sasonr.functions", n))), info = n)
-  }
+  # Every exported function-layer name (the assignment form of SUBSTR is
+  # generated too and is not a registry key) is a function that takes .at.
+  fn_names <- union(targets, exports[grepl("^sas_fn_", exports)])
+  fns <- mget(fn_names, envir = ns)
+  expect_true(all(vapply(fns, is.function, NA)))
+  has_at <- vapply(
+    fns[startsWith(fn_names, "sas_fn_")],
+    function(f) ".at" %in% names(formals(f)),
+    NA
+  )
+  expect_identical(names(has_at)[!has_at], character())
 })
 
 test_that("the generated calls keep the signatures they are built with", {
@@ -46,10 +46,11 @@ test_that("the generated calls keep the signatures they are built with", {
     sas_retain = c("values", ".when", ".init"),
     sas_fmt = "text"
   )
-  for (n in names(signatures)) {
-    f <- getExportedValue("sasonr.functions", n)
-    expect_identical(names(formals(f)), signatures[[n]], info = n)
-  }
+  got <- lapply(
+    mget(names(signatures), envir = asNamespace("sasonr.functions")),
+    function(f) names(formals(f))
+  )
+  expect_identical(got, signatures)
   expect_identical(
     names(formals(getExportedValue("sasonr", "sas_rt_symget"))),
     c("name", "symtab", ".at")

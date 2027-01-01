@@ -375,15 +375,25 @@ test_that("the registry entry of a procedure form and its data set arguments", {
   # a procedure form: its registry entry builds the step's computation, its API
   # entry gives the options constructor and the data set arguments by role
   forms <- c("means", "summary", "freq")
-  for (nm in forms) {
-    expect_true(sasonr:::proc_has_form(nm))
-    expect_true(is.function(sasonr:::proc_form_entry(nm)$step_spec))
-    expect_true(is.function(sasonr:::proc_form_entry(nm)$outputs))
-    sp <- sasonr:::proc_api_spec[[nm]]
-    expect_true(is.function(getExportedValue("sasonr", sp$options_fn)))
-    expect_true(is.function(getExportedValue("sasonr", paste0("sas_proc_", nm))))
-    expect_identical(sasonr:::proc_form_ds(nm), list(input = "data", output = character()))
-  }
+  expect_true(all(vapply(forms, sasonr:::proc_has_form, NA)))
+  entries <- lapply(forms, sasonr:::proc_form_entry)
+  expect_true(all(vapply(entries, function(e) is.function(e$step_spec), NA)))
+  expect_true(all(vapply(entries, function(e) is.function(e$outputs), NA)))
+  specs <- sasonr:::proc_api_spec[forms]
+  expect_true(all(vapply(
+    specs,
+    function(sp) is.function(getExportedValue("sasonr", sp$options_fn)),
+    NA
+  )))
+  expect_true(all(vapply(
+    paste0("sas_proc_", forms),
+    function(f) is.function(getExportedValue("sasonr", f)),
+    NA
+  )))
+  expect_identical(
+    lapply(forms, sasonr:::proc_form_ds),
+    rep(list(list(input = "data", output = character())), length(forms))
+  )
   others <- setdiff(
     names(sasonr:::proc_api_spec),
     c(

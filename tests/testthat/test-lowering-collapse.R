@@ -34,6 +34,8 @@ same_bits <- function(a, b) identical(writeBin(a, raw()), writeBin(b, raw()))
 
 test_that("sas_rt_sum_incr() + collapse::fcumsum() adds as the sum statement does", {
   set.seed(1)
+  res <- logical(160L)
+  slot <- 0L
   for (k in 1:20) {
     n <- sample(0:400, 1)
     x <- runif(n) * 10^sample(-8:16, n, TRUE) * sample(c(-1, 1), n, TRUE)
@@ -41,10 +43,12 @@ test_that("sas_rt_sum_incr() + collapse::fcumsum() adds as the sum statement doe
     x[sample(n, n %/% 20)] <- -0
     first <- if (n) as.numeric(c(TRUE, runif(n - 1) < 0.15)) else numeric()
     for (start in c(0, 10, 0.1, NA)) {
-      expect_true(same_bits(new_sum(x, start), ref_sum(x, start)))
-      expect_true(same_bits(new_sum(x, start, first), ref_sum(x, start, first)))
+      res[slot + 1L] <- same_bits(new_sum(x, start), ref_sum(x, start))
+      res[slot + 2L] <- same_bits(new_sum(x, start, first), ref_sum(x, start, first))
+      slot <- slot + 2L
     }
   }
+  expect_identical(which(!res), integer())
   # cancellation: double addition in row order, not extended precision
   expect_identical(new_sum(c(1e16, 1, -1e16), 0), c(1e16, 1e16, 0))
   expect_identical(

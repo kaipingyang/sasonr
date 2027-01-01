@@ -24,10 +24,8 @@ cfg_check <- function(x) {
   ids <- names(x$blocks)
   expect_true(x$entry %in% ids)
   # every terminator target exists
-  for (b in x$blocks) {
-    expect_false(is.null(b$term))
-    expect_true(all(dsir_succ(b$term) %in% ids), info = b$id)
-  }
+  expect_false(any(vapply(x$blocks, function(b) is.null(b$term), NA)))
+  expect_true(all(vapply(x$blocks, function(b) all(dsir_succ(b$term) %in% ids), NA)))
   # every block is reachable from the entry
   seen <- character()
   todo <- x$entry
@@ -91,12 +89,15 @@ test_that("a subsetting IF branches to a DELETE block", {
 })
 
 test_that("DELETE, STOP and RETURN end the block; what follows is unreachable", {
-  for (k in c("delete", "stop", "return")) {
-    x <- cfg_of(sprintf("data c;\nset a;\nif v = 1 then do;\n%s;\nw = 1;\nend;\nu = 2;\nrun;", k))
-    expect_equal(x$blocks$B4$term$term, k)
-    expect_true(is.na(block_assigning(x, "w")))
-    expect_equal(x$unreachable, 5L)
-    expect_equal(block_assigning(x, "u"), "B5")
+  ks <- c("delete", "stop", "return")
+  xs <- lapply(ks, function(k) {
+    cfg_of(sprintf("data c;\nset a;\nif v = 1 then do;\n%s;\nw = 1;\nend;\nu = 2;\nrun;", k))
+  })
+  expect_equal(vapply(xs, function(x) x$blocks$B4$term$term, ""), ks)
+  expect_identical(vapply(xs, block_assigning, "", "w"), rep(NA_character_, 3))
+  expect_identical(lapply(xs, function(x) x$unreachable), rep(list(5L), 3))
+  expect_identical(vapply(xs, block_assigning, "", "u"), rep("B5", 3))
+  for (x in xs) {
     cfg_check(x)
   }
   x <- cfg_of("data c; set a; stop; run;")
@@ -326,11 +327,16 @@ test_that("every block is reachable and every target exists", {
     "data c; do until (e); set a end = e; if v > 1 then output; end; stop; run;",
     "data c; set a; array t{2} t1 t2; do i = 1 to 2; t{i} = lag(v); end; drop i; run;"
   )
-  for (p in progs) {
-    x <- cfg_of(p)
-    cfg_check(x)
-    expect_true(all(is.na(x$lag_sites$block) | x$lag_sites$block %in% names(x$blocks)))
-  }
+  lag_ok <- vapply(
+    progs,
+    function(p) {
+      x <- cfg_of(p)
+      cfg_check(x)
+      all(is.na(x$lag_sites$block) | x$lag_sites$block %in% names(x$blocks))
+    },
+    NA
+  )
+  expect_true(all(lag_ok))
 })
 
 test_that("dsir_dump prints blocks, instructions and edges", {
@@ -477,10 +483,10 @@ test_that("dsir_level agrees with classify_step on the common shapes", {
     "data c; set a; call symputx('m', v); run;",
     "data c; x = 1; run;"
   )
-  for (p in progs) {
-    r <- facts_of(p)
-    expect_equal(r$lv$level, r$cls$level, info = p)
-  }
+  rs <- lapply(progs, facts_of)
+  lv <- vapply(rs, function(r) r$lv$level, "")
+  cls <- vapply(rs, function(r) r$cls$level, "")
+  expect_equal(lv, cls)
 })
 
 test_that("dsir_level is more precise where the data flow shows no carried value", {
@@ -499,14 +505,15 @@ test_that("dsir_level is more precise where the data flow shows no carried value
 test_that("dsir_level: RETURN forces L3 (the generators do not emit it)", {
   # a RETURN that the analysis writes as the ELSE branch of the rest of the
   # step (return_as_else()) leaves no RETURN for the level
-  for (p in c(
-    "data c; set a; if v > 1 then return; w = 1; run;",
-    "data _null_; x = 1; put 'x=' x; return; put 'never'; run;"
-  )) {
-    r <- facts_of(p)
-    expect_false(r$lv$level == "L3", info = p)
-    expect_false("RETURN statement" %in% r$lv$reasons, info = p)
-  }
+  rs <- lapply(
+    c(
+      "data c; set a; if v > 1 then return; w = 1; run;",
+      "data _null_; x = 1; put 'x=' x; return; put 'never'; run;"
+    ),
+    facts_of
+  )
+  expect_false(any(vapply(rs, function(r) identical(r$lv$level, "L3"), NA)))
+  expect_false(any(vapply(rs, function(r) "RETURN statement" %in% r$lv$reasons, NA)))
   # one in a loop stays
   p <- "data c; set a; do i = 1 to 2; if v > i then return; end; run;"
   r <- facts_of(p)

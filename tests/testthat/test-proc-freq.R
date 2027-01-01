@@ -86,14 +86,20 @@ test_that("TABLES grouping syntax and LIST / n-way tables", {
 test_that("unsupported statistics fail loud by default", {
   # EXPECTED on a one-way table is accepted and ignored, so it is
   # not in this list
-  for (src in c(
+  srcs <- c(
     "proc freq data=d; by s; tables trt*resp / relrisk; weight n; run;",
     "proc freq data=d; tables trt*resp; exact relrisk; weight n; run;",
     "proc freq data=d; tables trt*resp / noprint; output out=o n; weight n; run;",
     "proc freq data=d; tables s*trt*resp / cmh1; weight n; run;"
-  )) {
-    expect_error(sas_run(paste(freq_data, src)), class = "sasonr_unsupported")
-  }
+  )
+  unsupported <- vapply(
+    srcs,
+    function(src) {
+      inherits(tryCatch(sas_run(paste(freq_data, src)), error = identity), "sasonr_unsupported")
+    },
+    NA
+  )
+  expect_true(all(unsupported))
   # plain frequency tables are unaffected; CHISQ / FISHER / BINOMIAL, the
   # RELRISK / RISKDIFF tables, the multiway CMH summary, EXACT CHISQ for a 2x2
   # table and CHISQ / FISHER with BY groups are supported
