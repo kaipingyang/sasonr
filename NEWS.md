@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Internal: `sas_src()` and its print method now come from `sasonr.lang`
+  (>= 0.0.0.9005) and are re-exported by core; no public export change.
+
 * Breaking: `sas_macro_eval(text)` and `sas_macro_evalf(text, conversion = NULL)`
   drop their `session` first argument and evaluate macro text purely without a
   session (spec 30 step C). Open-code `%EVAL`/`%SYSEVALF` expressions that contain
