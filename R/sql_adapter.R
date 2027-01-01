@@ -268,7 +268,7 @@ sql_adapter_apply <- function(eng, res, st) {
               eng,
               sas_sql_listing(
                 tb,
-                s$titles,
+                eng$ods_settings@titles,
                 options = list(linesize = s$options$linesize %||% 132L)
               ),
               st$line,

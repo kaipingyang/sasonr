@@ -78,6 +78,7 @@ step_restore_outputs <- function(eng, outputs) {
 # variables and output data sets); its listing, tables and the metadata of
 # its output data sets go to what the step writes (`env`).
 proc_step_merge <- function(eng, step, env) {
+  env$.r <- proc_result_stamp_context(env$.r, eng$ods_settings, eng$step_no %||% 0L)
   m <- proc_merge_session(eng$session, env$.r, step)
   env$.lst <- sas_rt_lst_c(env$.lst, m$listing)
   env$.ods <- c(env$.ods, m$tables)
@@ -181,12 +182,12 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
 step_finish_log <- function(eng, step, tr, env, stopped) {
   rt <- eng$session$rt
   # ODS TRACE ON: the "Output Added" lines of the step's tables
-  if (isTRUE(eng$session$ods_trace) && length(env$.ods)) {
+  if (isTRUE(eng$ods_settings@ods_trace) && length(env$.ods)) {
     rt$trace_lines <- ods_trace_lines(env$.ods, step)
   }
   # PROC PRINT with an ODS OUTPUT request pending: the table is not created
-  if (step$type == "proc" && step$name == "print" && length(eng$session$ods_output) > 0) {
-    rt$ods_missing <- eng$session$ods_output[[1]]$object
+  if (step$type == "proc" && step$name == "print" && length(eng$ods_settings@ods_output) > 0) {
+    rt$ods_missing <- eng$ods_settings@ods_output[[1]]$object
   }
   # procedure output with no ODS destination open: the WARNING comes before
   # the step's NOTEs; a DATA step writing to the closed listing fails loud
@@ -277,9 +278,8 @@ step_finish_destinations <- function(eng, step, tr, env) {
   # ODS PROCLABEL lasts for one procedure step
   proclabel <- NULL
   if (step$type == "proc") {
-    eng$session$ods_output <- NULL
-    proclabel <- eng$session$ods_proclabel
-    eng$session$ods_proclabel <- NULL
+    proclabel <- eng$ods_settings@proclabel
+    eng_set_ods_settings(eng, ods_output = list(), proclabel = NULL)
   }
   ods_escapechar_check(eng, step, env)
   eng$ods <- c(eng$ods, env$.ods)
@@ -306,10 +306,10 @@ step_finish_destinations <- function(eng, step, tr, env) {
       proc = step$name,
       line = step$line,
       titles = env$.titles,
-      footnotes = eng$session$footnotes,
+      footnotes = eng$ods_settings@footnotes,
       tables = html_tables,
       center = html_center(eng$session$options),
-      styled = any(eng$session$titles_styled) || any(eng$session$footnotes_styled)
+      styled = any(eng$ods_settings@titles_styled) || any(eng$ods_settings@footnotes_styled)
     )
     o$proclabel <- proclabel
     eng$html <- c(eng$html, list(o))
@@ -331,7 +331,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
       )
     }
     tseg <- env$.title_segs
-    fseg <- eng$session$footnote_segs
+    fseg <- eng$ods_settings@footnote_segs
     if (any(vapply(c(tseg, fseg), function(x) isTRUE(x$other), logical(1)))) {
       abort_unsupported(
         "TITLE or FOOTNOTE options other than J=, BOLD and ITALIC in ODS RTF output",
@@ -344,12 +344,12 @@ step_finish_destinations <- function(eng, step, tr, env) {
         proc = step$name,
         line = step$line,
         titles = env$.titles,
-        footnotes = eng$session$footnotes,
+        footnotes = eng$ods_settings@footnotes,
         title_segs = tseg,
         footnote_segs = fseg,
         nocenter = isTRUE(so$center_set) && !isTRUE(so$center),
         center = isTRUE(so$center_set) && isTRUE(so$center),
-        escapechar = eng$session$ods_escapechar,
+        escapechar = ods_escapechar_or_null(eng$ods_settings),
         tables = lapply(env$.ods, step_rtf_table)
       ))
     )
@@ -387,7 +387,7 @@ step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
 # text of the step's tables, or in the titles and footnotes of the LISTING
 # destination or an ODS HTML file, fails loud.
 ods_escapechar_check <- function(eng, step, env) {
-  ch <- eng$session$ods_escapechar
+  ch <- ods_escapechar_or_null(eng$ods_settings)
   if (is.null(ch) || (!length(env$.ods) && !length(env$.lst))) {
     return(invisible())
   }
@@ -406,7 +406,7 @@ ods_escapechar_check <- function(eng, step, env) {
   s <- eng$session
   if (
     (isTRUE(s$ods_listing) || !is.null(s$ods_html_file)) &&
-      (has(env$.titles) || has(s$footnotes))
+      (has(env$.titles) || has(eng$ods_settings@footnotes))
   ) {
     abort_unsupported(
       "the ODS ESCAPECHAR character in TITLE or FOOTNOTE text of LISTING or HTML output",

@@ -563,6 +563,9 @@ import_shift <- function(v, shift, what, kind) {
 new_engine <- function(session, level, execute) {
   eng <- new.env(parent = emptyenv())
   eng$session <- session
+  eng$ods_settings <- session$ods_settings %||% sas_ods_settings()
+  eng$ods_dest <- session_ods_dest_value(session)
+  session_ods_dest_sync(session)
   eng$level <- level
   eng$execute <- execute
   eng$steps <- list()
@@ -1011,14 +1014,14 @@ engine_exec_steps <- function(eng, text, line) {
         step$line
       )
     }
-    if (length(eng$session$ods_output) > 0 && step$type %in% c("data", "proc", "sql_begin")) {
+    if (length(eng$ods_settings@ods_output) > 0 && step$type %in% c("data", "proc", "sql_begin")) {
       # an ODS OUTPUT request for the PROC PRINT table at a PROC PRINT step
       # is not supported (PROC PRINT does not support the ODS OUTPUT statement)
       if (
         step$type == "proc" &&
           step$name == "print" &&
           any(vapply(
-            eng$session$ods_output,
+            eng$ods_settings@ods_output,
             function(rq) identical(tolower(rq$object[1]), "print"),
             TRUE
           ))
@@ -1033,8 +1036,8 @@ engine_exec_steps <- function(eng, text, line) {
       # request (the WARNING "not created", ods_output.R)
       ok_print <- step$type == "proc" &&
         step$name == "print" &&
-        length(eng$session$ods_output) == 1L &&
-        length(eng$session$ods_output[[1]]$object) == 1L &&
+        length(eng$ods_settings@ods_output) == 1L &&
+        length(eng$ods_settings@ods_output[[1]]$object) == 1L &&
         length(step$options$data$options) == 0L &&
         !is.null(step$options$data$name %||% eng$session$last) &&
         exists(
@@ -1074,8 +1077,8 @@ engine_exec_steps <- function(eng, text, line) {
     if (step$type == "sql_begin") {
       eng$sql_opts <- step$options
       # ODS PROCLABEL lasts for this procedure step (sql_html_output())
-      eng$sql_proclabel <- eng$session$ods_proclabel
-      eng$session$ods_proclabel <- NULL
+      eng$sql_proclabel <- eng$ods_settings@proclabel
+      eng_set_ods_settings(eng, proclabel = NULL)
       eng$sql_mono_carry <- FALSE
       if (!is.null(step$error)) {
         # a syntax ERROR in the PROC SQL statement: PROC SQL sets NOEXEC and
@@ -2180,7 +2183,6 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   rt_reset(rt)
   # the facts of the step's reads (notes.R, rt_read_open())
   rt$read_static <- tr$read_static
-  rt$ods_output <- eng$session$ods_output %||% list()
   # the external files the run writes wait for the engine to keep the run
   # (step_commit.R); a new run drops what an earlier one queued
   rt$file_pending <- list()
@@ -2196,11 +2198,11 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env$.ods <- list()
   env$.meta <- list()
   env$.symtab <- eng$session$macro
-  env$.titles <- eng$session$titles
-  env$.title_segs <- eng$session$title_segs
+  env$.titles <- eng$ods_settings@titles
+  env$.title_segs <- eng$ods_settings@title_segs
   # the settings of the step (settings.R): the snapshot a PROC step passes to
   # its procedure (sas_rt_proc())
-  env$.settings <- session_settings(eng$session)
+  env$.settings <- step_settings(eng$session, eng$ods_settings)
   if (!is.null(eng$override_vars) && length(eng$override_vars)) {
     list2env(eng$override_vars, envir = env)
   }
@@ -2354,6 +2356,16 @@ lang_contains <- function(code, x) {
 # The HTML output is centred unless the program set NOCENTER (the listing's
 # default is NOCENTER, new_session_options()).
 
+# Update the submission's ODS settings value and mirror it on the session so
+# settings written before an error carry over like direct session field writes.
+eng_set_ods_settings <- function(eng, ...) {
+  value <- ods_settings_set(eng$ods_settings, ...)
+  eng$ods_settings <- value
+  s <- eng$session
+  s$ods_settings <- value
+  invisible(value)
+}
+
 engine_global <- function(eng, g) {
   if (g$kind == "libname") {
     ok <- if (g$engine == "XPORT") {
@@ -2495,10 +2507,10 @@ engine_global <- function(eng, g) {
     log_page_options(eng, g$end_line %||% g$line)
   }
   if (g$kind == "ods_proclabel") {
-    eng$session$ods_proclabel <- g$label
+    eng_set_ods_settings(eng, proclabel = g$label)
   }
   if (g$kind == "ods_trace") {
-    eng$session$ods_trace <- g$on
+    eng_set_ods_settings(eng, ods_trace = isTRUE(g$on))
   }
   if (g$kind == "ods_html") {
     # a file of the HTML destination is written when it closes; checking or
@@ -2551,23 +2563,30 @@ engine_global <- function(eng, g) {
   }
   if (g$kind == "ods_output_close") {
     # `ods output close;`: the pending ODS OUTPUT requests are dropped
-    eng$session$ods_output <- list()
+    eng_set_ods_settings(eng, ods_output = list())
   }
   if (g$kind == "ods_output") {
-    eng$session$ods_output <- c(eng$session$ods_output, g$requests)
+    eng_set_ods_settings(eng, ods_output = c(eng$ods_settings@ods_output, g$requests))
   }
   if (g$kind == "title") {
-    eng$session$titles <- title_lines_set(eng$session$titles, g)
-    eng$session$titles_styled <- title_styled_set(eng$session$titles_styled, g)
-    eng$session$title_segs <- title_segs_set(eng$session$title_segs, g)
+    eng_set_ods_settings(
+      eng,
+      titles = title_lines_set(eng$ods_settings@titles, g),
+      titles_styled = title_styled_set(eng$ods_settings@titles_styled, g),
+      title_segs = title_segs_set(eng$ods_settings@title_segs, g)
+    )
   }
   if (g$kind == "footnote") {
-    eng$session$footnotes <- title_lines_set(eng$session$footnotes, g)
-    eng$session$footnotes_styled <- title_styled_set(eng$session$footnotes_styled, g)
-    eng$session$footnote_segs <- title_segs_set(eng$session$footnote_segs, g)
+    eng_set_ods_settings(
+      eng,
+      footnotes = title_lines_set(eng$ods_settings@footnotes, g),
+      footnotes_styled = title_styled_set(eng$ods_settings@footnotes_styled, g),
+      footnote_segs = title_segs_set(eng$ods_settings@footnote_segs, g)
+    )
   }
   if (g$kind == "ods_escapechar") {
-    eng$session$ods_escapechar <- g$char
+    esc <- if (is.null(g$char)) "" else g$char
+    eng_set_ods_settings(eng, escapechar = esc)
   }
   if (g$kind == "ods_listing") {
     eng$session$ods_listing <- g$open
@@ -2620,7 +2639,7 @@ title_styled_set <- function(cur, g) {
 ods_close_all <- function(eng, line) {
   s <- eng$session
   # the OUTPUT destination closes too: pending ODS OUTPUT requests end
-  s$ods_output <- NULL
+  eng_set_ods_settings(eng, ods_output = list())
   if (!is.null(s$ods_html_file)) {
     engine_global(eng, list(type = "global", kind = "ods_html", open = FALSE, line = line))
   }
@@ -2640,7 +2659,7 @@ ods_no_destination <- function(s) {
     !isTRUE(s$ods_html) &&
     is.null(s$ods_html_file) &&
     is.null(s$ods_rtf) &&
-    !length(s$ods_output)
+    !length(s$ods_settings@ods_output)
 }
 
 # The quote character of the quoted string of global statement `g` (its
@@ -3194,7 +3213,7 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
     0L,
     tabulate((cumsum(startsWith(pages, "\f")) + 1L)[!startsWith(pages, "\f")])
   ))
-  foot <- eng$session$footnotes
+  foot <- eng$ods_settings@footnotes
   bad <- c(
     if (isTRUE(o$center) && !lst_marked(lst)) "CENTER",
     if (isTRUE(o$date)) "DATE",
@@ -3290,6 +3309,8 @@ engine_flush <- function(eng) {
   log_flush(eng)
   # appended in place (c() copied the whole listing per submission)
   env_append_vec(s, "listing", as.character(eng$listing))
+  s$ods_settings <- eng$ods_settings
+  session_ods_dest_sync(s)
   # ODS tables of the submission, appended to the session's ODS store
   s$ods_append(eng$ods)
   # the subscribers of the session events (the results page, ide_hooks.R)

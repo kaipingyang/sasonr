@@ -1,5 +1,16 @@
 # sasonr (development version)
 
+* Breaking: the ten ODS statement settings fields on a session (`titles`,
+  `footnotes`, `titles_styled`, `footnotes_styled`, `title_segs`,
+  `footnote_segs`, `ods_escapechar`, `ods_proclabel`, `ods_trace` and
+  `ods_output`) are removed from `SasSession`. The interactive settings now
+  live in one `sas_ods_settings` value on `session$ods_settings` (and `session$ods_dest`
+  holds a `sas_ods_dest` mirror of the open destinations), while step results
+  and ODS destination tables carry the settings in their `sas_ods_context`
+  context (`tbl@context@titles`, `@footnotes`, `@title_segs`, `@footnote_segs`,
+  `@proclabel`, `@escapechar` and `@step`). `sas_title()`, `sas_footnote()`,
+  `sas_ods_output()` and the other global statement verbs are unchanged.
+
 * Breaking: `sas_macro_eval(text)` and `sas_macro_evalf(text, conversion = NULL)`
   drop their `session` first argument and evaluate macro text purely without a
   session (spec 30 step C). Open-code `%EVAL`/`%SYSEVALF` expressions that contain

@@ -51,20 +51,12 @@ SasSession <- R6::R6Class(
     last = NULL,
     # last_view: TRUE when `_LAST_` is a PROC SQL view.
     last_view = FALSE,
-    # titles: TITLE1-TITLE10 text.
-    titles = NULL,
-    # footnotes: FOOTNOTE1-FOOTNOTE10 text.
-    footnotes = NULL,
-    # titles_styled, footnotes_styled: the TITLE / FOOTNOTE lines 1-10 with
-    # ODS format options (J=, H=, BOLD ...; title_styled_set()).
-    titles_styled = NULL,
-    footnotes_styled = NULL,
-    # title_segs, footnote_segs: the J= segments of the TITLE / FOOTNOTE lines
-    # 1-10 (NULL for an empty line; title_segs_set()).
-    title_segs = NULL,
-    footnote_segs = NULL,
-    # ods_escapechar: the ODS ESCAPECHAR character, or NULL.
-    ods_escapechar = NULL,
+    # ods_settings: sas_ods_settings value of the TITLE, FOOTNOTE and ODS
+    # statement settings that carry across steps and submissions.
+    ods_settings = NULL,
+    # ods_dest: sas_ods_dest value of the open destinations and their page
+    # count (mirror of the legacy destination fields until they move).
+    ods_dest = NULL,
     # ods_listing: TRUE while the LISTING destination is open (ODS LISTING; /
     # ODS LISTING CLOSE; / ODS _ALL_ CLOSE;).
     ods_listing = TRUE,
@@ -92,15 +84,8 @@ SasSession <- R6::R6Class(
     ods_html = TRUE,
     # ods_html_file: NULL, or list(file, outputs) while ODS HTML FILE= is open (written at ODS HTML CLOSE).
     ods_html_file = NULL,
-    # ods_trace: ODS TRACE ON (the "Output Added" lines of each ODS table)
-    ods_trace = FALSE,
     # ods_rtf: NULL, or list(file, outputs) while ODS RTF FILE= is open (written at ODS RTF CLOSE).
     ods_rtf = NULL,
-    # ods_proclabel: the ODS PROCLABEL text for the next procedure step (the
-    # label of its entry in the contents of the results page), or NULL.
-    ods_proclabel = NULL,
-    # ods_output: ODS OUTPUT requests for the next step (ods_output.R): list of list(object, ds, line).
-    ods_output = NULL,
     # last_ods: TRUE after a step wrote several ODS OUTPUT data sets and no other data set (which one becomes `_LAST_` is not modelled).
     last_ods = FALSE,
     # formats: User format catalog (WORK.FORMATS): environment, key -> format definition.
@@ -171,8 +156,8 @@ SasSession <- R6::R6Class(
       self$meta <- list()
       self$unordered <- character()
       self$views <- list()
-      self$titles <- settings_default_titles()
-      self$footnotes <- character()
+      self$ods_settings <- sas_ods_settings()
+      self$ods_dest <- sas_ods_dest()
       self$formats <- new.env(parent = emptyenv())
       self$filerefs <- list()
       self$macro <- new_macro_session()
@@ -514,15 +499,12 @@ work_members <- function(session) {
   sort(m[!grepl(".", m, fixed = TRUE)])
 }
 
-# Snapshot settings of a session (`s`, a SasSession): builds a validated
-# `sas_settings` value object from the session's current LINESIZE, PAGESIZE,
-# CENTER, FORMDLIM, a copy of its format catalog, pending ODS OUTPUT requests,
-# ODS TRACE and TITLE / FOOTNOTE lines. Renderer layout limits (FORMDLIM
-# width) are checked by the listing step when it renders. Replaces the
-# session form of `sas_settings()`.
-session_settings <- function(s) {
-  if (!is.environment(s) || !inherits(s, "SasSession")) {
-    rlang::abort("`s` must be a session from `sas_session()`.", class = "sasonr_error")
+# Build a `sas_settings` snapshot from session options, format catalog and
+# explicit `ods` (a `sas_ods_settings` value). Renderer layout limits (FORMDLIM
+# width) are checked by the listing step when it renders.
+step_settings <- function(s, ods) {
+  if (!S7::S7_inherits(ods, sas_ods_settings)) {
+    rlang::abort("`ods` must be a sas_ods_settings value.", class = "sasonr_error")
   }
   o <- s$options
   fmts <- s$formats
@@ -537,9 +519,41 @@ session_settings <- function(s) {
     center = isTRUE(o$center),
     formdlim = o$formdlim %||% "",
     formats = catalog,
-    ods_output = s$ods_output %||% list(),
-    ods_trace = isTRUE(s$ods_trace),
-    titles = s$titles %||% character(),
-    footnotes = s$footnotes %||% character()
+    ods_output = ods@ods_output,
+    ods_trace = isTRUE(ods@ods_trace),
+    titles = ods@titles %||% character(),
+    footnotes = ods@footnotes %||% character()
   )
+}
+
+# Snapshot settings of a session from its interactive `ods_settings` value.
+# Replaces the session form of `sas_settings()`.
+session_settings <- function(s) {
+  if (!is.environment(s) || !inherits(s, "SasSession")) {
+    rlang::abort("`s` must be a session from `sas_session()`.", class = "sasonr_error")
+  }
+  step_settings(s, s$ods_settings %||% sas_ods_settings())
+}
+
+# The escape character as NULL when unset (settings store "" for none).
+ods_escapechar_or_null <- function(ods) {
+  esc <- ods@escapechar
+  if (is.null(esc) || !nzchar(esc)) NULL else esc
+}
+
+# Destination value mirror of the session's legacy destination fields.
+session_ods_dest_value <- function(s) {
+  sas_ods_dest(
+    listing_open = isTRUE(s$ods_listing),
+    html_open = isTRUE(s$ods_html),
+    html_file = s$ods_html_file,
+    rtf_file = s$ods_rtf,
+    lst_page_count = as.integer(s$lst_page_count %||% 0L)
+  )
+}
+
+# Sync the session's `ods_dest` mirror from the legacy destination fields.
+session_ods_dest_sync <- function(s) {
+  s$ods_dest <- session_ods_dest_value(s)
+  invisible(s)
 }

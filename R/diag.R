@@ -47,8 +47,7 @@ rt_reset <- function(rt = rt_diag()) {
   # a procedure that read an empty data set and wrote nothing (the "No
   # observations in data set" NOTE, as PROC PRINT)
   rt$no_obs_note <- FALSE
-  # ODS OUTPUT requests of the step and the NOTEs of the data sets written (ods_output.R)
-  rt$ods_output <- list()
+  # the NOTEs of the ODS OUTPUT data sets written (ods_output.R)
   rt$ods_notes <- list()
   rt$trace_lines <- NULL
   rt$ods_missing <- character()

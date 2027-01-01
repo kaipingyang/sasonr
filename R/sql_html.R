@@ -273,11 +273,11 @@ sql_html_output <- function(eng, res, line, options = list()) {
   o <- list(
     proc = "SQL",
     line = line,
-    titles = s$titles,
-    footnotes = s$footnotes,
+    titles = eng$ods_settings@titles,
+    footnotes = eng$ods_settings@footnotes,
     tables = tables,
     center = isTRUE(options$center),
-    styled = any(s$titles_styled) || any(s$footnotes_styled),
+    styled = any(eng$ods_settings@titles_styled) || any(eng$ods_settings@footnotes_styled),
     proctitle = FALSE
   )
   o$proclabel <- eng$sql_proclabel
