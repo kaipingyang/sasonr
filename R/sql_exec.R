@@ -541,7 +541,7 @@ sas_sql_execute <- function(
     settings <- sas_settings()
   }
   members <- sql_dict_members(tables)
-  views <- attr(tables, "views", exact = TRUE) %||% list()
+  views <- sql_tables_prop(tables, "views") %||% list()
   s <- new.env(parent = emptyenv())
   s$work <- new.env(parent = emptyenv())
   s$sashelp <- new.env(parent = emptyenv())
@@ -549,7 +549,7 @@ sas_sql_execute <- function(
   s$meta <- list()
   s$views <- list()
   s$unordered <- character()
-  s$work_out <- attr(tables, "work_out", exact = TRUE) %||% new.env(parent = emptyenv())
+  s$work_out <- sql_tables_prop(tables, "work_out") %||% new.env(parent = emptyenv())
   s$sql <- con %||% new.env(parent = emptyenv())
   s$options <- list(
     yearcutoff = options$yearcutoff %||% 1940L,
@@ -561,18 +561,25 @@ sas_sql_execute <- function(
     on.exit(sql_duck_close(s$sql, reuse = FALSE), add = TRUE)
   }
   # the input lookup, in the key form the SQL code uses
-  if (is.function(tables)) {
+  base_lookup <- if (S7::S7_inherits(tables, sas_sql_tables)) {
+    tables@lookup
+  } else {
+    NULL
+  }
+  if (!is.null(base_lookup)) {
     lookup <- function(key, mem) {
-      d <- tables(key)
+      d <- base_lookup(key)
       if (is.null(d)) {
-        d <- tables(tolower(mem))
+        d <- base_lookup(tolower(mem))
       }
       if (is.null(d)) {
-        d <- tables(mem)
+        d <- base_lookup(mem)
       }
       d
     }
-  } else if (is.list(tables) && !is.data.frame(tables)) {
+  } else if (
+    is.list(tables) && !S7::S7_inherits(tables, sas_sql_tables) && !is.data.frame(tables)
+  ) {
     nms <- names(tables)
     if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
       rlang::abort("`tables` must name every member.", class = "sasonr_error")
@@ -591,13 +598,13 @@ sas_sql_execute <- function(
     }
   } else {
     rlang::abort(
-      "`tables` must be a named list of data frames or a lookup function.",
+      "`tables` must be a sas_sql_tables object or a named list of data frames.",
       class = "sasonr_error"
     )
   }
-  # SASHELP members arrive as data frames on the `sashelp` attribute of the
-  # `tables` lookup (supplied by the caller from its own store).
-  sashelp_in <- attr(tables, "sashelp", exact = TRUE)
+  # SASHELP members arrive as data frames on the `sashelp` property of the
+  # `tables` input (supplied by the caller).
+  sashelp_in <- sql_tables_prop(tables, "sashelp")
   if (is.list(sashelp_in)) {
     for (nm in names(sashelp_in)) {
       assign(tolower(nm), sashelp_in[[nm]], envir = s$sashelp)
@@ -801,6 +808,7 @@ sas_sql_execute <- function(
   }
   tables_out <- list()
   descriptors_out <- list()
+  work_out_out <- list()
   if (length(eng$changed)) {
     for (nm in names(eng$changed)) {
       if (!exists(nm, envir = s$work, inherits = FALSE)) {
@@ -824,7 +832,7 @@ sas_sql_execute <- function(
       descriptors_out[[nm]] <- m
       out <- eng$changed[[nm]]$out %||% NULL
       if (!is.null(out)) {
-        attr(tables_out[[nm]], "sql.work_out") <- out
+        work_out_out[[nm]] <- out
       }
     }
   }
@@ -839,7 +847,8 @@ sas_sql_execute <- function(
     removed = eng$removed,
     views = eng$views,
     last = eng$last,
-    state = list(options = eng$sql_opts, mono_carry = isTRUE(eng$sql_mono_carry))
+    state = list(options = eng$sql_opts, mono_carry = isTRUE(eng$sql_mono_carry)),
+    work_out = work_out_out
   )
   if (!is.null(caught_error)) {
     attr(out, "sql_error_condition") <- caught_error

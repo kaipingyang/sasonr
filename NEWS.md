@@ -9,9 +9,16 @@
   (`html_center`) now come from `sasonr.ods` (>= 0.0.0.9004); PROC SQL takes the
   listing wrap width and HTML centre flag from its execution options.
 
-* Tests: the fixed sas7bdat byte-layout fixture digest masks the 72-byte
-  release/host/OS identification header block and accepts haven format and
-  informat strings with or without a trailing dot.
+* Internal: PROC SQL types and lengths come from one explicit post-order pass
+  over the lowered SQL tree and the shared `fn_result_type()` table of
+  `sasonr.functions` (>= 0.0.0.9013); scalar R evaluation walks the lowered
+  AST over whole column vectors without the DATA step analyser or codegen,
+  isolates function NOTEs and math places in a fresh `.fn_sink` state, and
+  checks PUT/INPUT formats and lengths with the shared buffer rules.
+
+* Internal: PROC SQL execution takes `sas_sql_tables` S7 values with typed
+  properties (named lookup and metadata properties instead of attributes),
+  and kept-column metadata travels on the `sas_sql_result` `work_out` field.
 
 * Breaking: `sas_settings()` now returns the `sas_settings` S7 value class of
   `sasonr.functions` (>= 0.0.0.9011) instead of a `sasonr_settings` S3 list.

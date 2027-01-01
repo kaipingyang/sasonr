@@ -112,17 +112,11 @@ sql_dict_name <- function(libref, name) {
 
 # The member metadata of `tables`, a data frame with one row per member:
 # libname, memname, memtype, nobs, memlabel, typemem and a list column
-# `descriptor` of sas_descriptor objects.  For a lookup function that is its
-# "members" attribute; a named list of data frames is normalised here.
+# `descriptor` of sas_descriptor objects.  For an sas_sql_tables value that
+# is its `members` property; a named list of data frames is normalised here.
 sql_dict_members <- function(tables) {
-  if (is.function(tables)) {
-    members <- attr(tables, "members", exact = TRUE)
-  } else if (
-    is.list(tables) &&
-      !is.data.frame(tables) &&
-      !is.null(attr(tables, "members", exact = TRUE))
-  ) {
-    members <- attr(tables, "members", exact = TRUE)
+  if (S7::S7_inherits(tables, sas_sql_tables)) {
+    members <- S7::prop(tables, "members")
   } else if (is.list(tables) && !is.data.frame(tables)) {
     if (!length(tables)) {
       members <- tibble::tibble(
@@ -185,7 +179,7 @@ sql_dict_members <- function(tables) {
     )
   } else {
     rlang::abort(
-      "`tables` must be a named list of data frames or a lookup function.",
+      "`tables` must be a sas_sql_tables object or a named list of data frames.",
       class = "sasonr_internal_error"
     )
   }

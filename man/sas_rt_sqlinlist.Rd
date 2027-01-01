@@ -34,8 +34,7 @@ sas_rt_sqlinlist(NA_real_, NA_real_, 1) # . in (., 1) = 1
 \seealso{
 Other internal functions:
 \code{\link[=sas_rt_sqlcase]{sas_rt_sqlcase()}},
-\code{\link[=sas_rt_sqllike]{sas_rt_sqllike()}},
-\code{\link[=sas_rt_sqlmonotonic]{sas_rt_sqlmonotonic()}}
+\code{\link[=sas_rt_sqllike]{sas_rt_sqllike()}}
 }
 \concept{internal functions}
 \keyword{internal}

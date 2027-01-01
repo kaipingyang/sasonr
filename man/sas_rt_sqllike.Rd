@@ -41,8 +41,7 @@ as.numeric(sas_rt_sqllike("a\%c", "a\\\\\%c", "\\\\")) # 'a\%c' like 'a\\%c' esc
 \seealso{
 Other internal functions:
 \code{\link[=sas_rt_sqlcase]{sas_rt_sqlcase()}},
-\code{\link[=sas_rt_sqlinlist]{sas_rt_sqlinlist()}},
-\code{\link[=sas_rt_sqlmonotonic]{sas_rt_sqlmonotonic()}}
+\code{\link[=sas_rt_sqlinlist]{sas_rt_sqlinlist()}}
 }
 \concept{internal functions}
 \keyword{internal}

@@ -9,7 +9,6 @@ public sas_export_work
 internal sas_rt_sqlcase
 internal sas_rt_sqlinlist
 internal sas_rt_sqllike
-internal sas_rt_sqlmonotonic
 public sas_connect
 public sas_disconnect
 public sas_view

@@ -43,15 +43,3 @@ NULL
 #' @keywords internal
 #' @name sas_rt_sqllike
 NULL
-
-
-#' Runtime helper: PROC SQL MONOTONIC().
-#'
-#' PROC SQL MONOTONIC().
-#'
-#' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
-#' @section Differences from R: Used by translated code; not a SAS function.
-#' @family internal functions
-#' @keywords internal
-#' @name sas_rt_sqlmonotonic
-NULL

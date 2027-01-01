@@ -194,48 +194,6 @@ resolve_items <- function(items, st, line = NULL, register = TRUE) {
 
 # Expression typing -------------------------------------------------------
 
-# The working length of a character expression (the length of the result a
-# function returns before it is stored), as opposed to the length a new
-# variable gets (expr_type()), for `use` "lengthm" (LENGTHM) or "put" (PUT
-# with a format's default width): "max" for a result of 32767 bytes (REPEAT,
-# CATS, CATX, TRANWRD; QUOTE for LENGTHM; UPCASE of REPEAT; for LENGTHM a
-# REPEAT followed by a quoted string), "unknown" where the working length is
-# not known (other functions with a default length of 200, any other use of
-# such a result), "plain" otherwise (the length of expr_type()).
-chr_buf_kind <- function(e, use = c("lengthm", "put")) {
-  use <- match.arg(use)
-  if (!is.list(e) || is.null(e$node)) {
-    return("plain")
-  }
-  is_call <- function(x, nm) identical(x$node, "call") && x$name %in% nm
-  if (identical(e$node, "binary") && identical(e$op, "||")) {
-    if (use == "lengthm" && is_call(e$lhs, "repeat") && identical(e$rhs$node, "str")) {
-      return("max")
-    }
-    k <- c(chr_buf_kind(e$lhs, use), chr_buf_kind(e$rhs, use))
-    return(if (all(k == "plain")) "plain" else "unknown")
-  }
-  if (!identical(e$node, "call")) {
-    return("plain")
-  }
-  max_fns <- c("repeat", "cats", "catx", "tranwrd", if (use == "lengthm") "quote")
-  if (e$name %in% max_fns) {
-    return("max")
-  }
-  if (e$name == "upcase" && length(e$args) == 1L && is_call(e$args[[1]], "repeat")) {
-    return("max")
-  }
-  k <- vapply(e$args, chr_buf_kind, "", use = use)
-  if (any(k != "plain")) {
-    return("unknown")
-  }
-  spec <- fn_table[[e$name]]
-  if (!is.null(spec) && identical(spec$type, "char") && is.numeric(spec$len) && spec$len >= 200) {
-    return("unknown")
-  }
-  "plain"
-}
-
 expr_type <- function(e, st) {
   num <- list(type = "num", len = 8L)
   if (!is.null(e$sql_type)) {
@@ -305,24 +263,12 @@ expr_type <- function(e, st) {
         return(num)
       }
       spec <- fn_table[[e$name]]
-      if (is.null(spec) || spec$type == "num") {
-        return(num)
+      arg_types <- if (identical(spec$len, "arg") && length(e$args)) {
+        list(expr_type(e$args[[1]], st))
+      } else {
+        list()
       }
-      if (identical(spec$len, "arg")) {
-        a <- expr_type(e$args[[1]], st)
-        # SUBSTRN of a number: length 8; others: the BEST12. text
-        return(list(
-          type = "char",
-          len = if (a$type == "char") {
-            a$len
-          } else if (e$name == "substrn") {
-            8L
-          } else {
-            12L
-          }
-        ))
-      }
-      list(type = "char", len = spec$len)
+      fn_result_type(e$name, arg_types)
     },
     num
   )
@@ -1074,48 +1020,6 @@ check_format <- function(fmt, line) {
   check_format_width(fmt, line)
   if (is.null(user_fmt(fmt$name, fmt$char))) feature_check("format", fmt_registry_name(fmt), line)
 }
-
-check_format_width <- function(fmt, line) {
-  if (fmt$char || !is.null(user_fmt(fmt$name, fmt$char))) {
-    return(invisible())
-  }
-  nm <- if (nzchar(fmt$name)) fmt$name else "w"
-  # format widths outside the SAS range are an error ("Width specified for format X is invalid")
-  rng <- num_fmt_width_range[[nm]]
-  if (is.null(rng) && !is.null(fmt_base_name(nm)$sep)) {
-    rng <- c(2, 10)
-  }
-  if (!is.null(rng) && !is.na(fmt$w) && (fmt$w < rng[1] || fmt$w > rng[2])) {
-    abort_syntax(
-      paste0(
-        "Width specified for format ",
-        toupper(if (nzchar(fmt$name)) fmt$name else "F"),
-        " is invalid"
-      ),
-      line
-    )
-  }
-  # PVALUE's default of 4 decimals needs a width of at least 5
-  if (nm == "pvalue" && !is.na(fmt$w) && is.na(fmt$d) && fmt$w <= 4) {
-    abort_syntax(
-      sprintf(
-        "The decimal specification of 4 must be less than the width specification of %d (ERROR 156-185)",
-        fmt$w
-      ),
-      line
-    )
-  }
-  if (
-    !is.na(fmt$d) &&
-      !is.na(fmt$w) &&
-      fmt$d >= fmt$w &&
-      nm %in% c("w", "f", "z", "comma", "dollar", "commax", "dollarx")
-  ) {
-    abort_syntax(paste0("Decimal specified for format ", fmt$text, " is invalid"), line)
-  }
-  invisible()
-}
-
 
 # The type of an assignment's target (from the value when the target is
 # new); a value of the other type is converted (an_convert()). Returns the
