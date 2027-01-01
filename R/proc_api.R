@@ -32,37 +32,11 @@
 #' @examples
 #' sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")
 #' sas_src(4L, "data a; a = .; x = 1 + a; run;", col = 21L)
+#' @usage sas_src(lines, text, col = 1L, places = NULL, end = FALSE, macro = FALSE)
+#' @name sas_src
+#' @importFrom sasonr.lang sas_src
 #' @export
-sas_src <- function(lines, text, col = 1L, places = NULL, end = FALSE, macro = FALSE) {
-  lines <- vctrs::vec_cast(lines, integer())
-  if (!length(lines) || anyNA(lines)) {
-    rlang::abort("`lines` must be line numbers.", class = "sasonr_error")
-  }
-  if (!rlang::is_string(text)) {
-    rlang::abort("`text` must be a single string.", class = "sasonr_error")
-  }
-  col <- vctrs::vec_cast(col, integer())
-  if (length(col) != 1L || is.na(col) || col < 1L) {
-    rlang::abort("`col` must be one column number.", class = "sasonr_error")
-  }
-  if (!is.null(places)) {
-    places <- vctrs::vec_cast(places, integer())
-    if (!length(places) || length(places) %% 4L != 0L || anyNA(places)) {
-      rlang::abort("`places` must be groups of four whole numbers.", class = "sasonr_error")
-    }
-  }
-  if (!rlang::is_bool(end)) {
-    rlang::abort("`end` must be TRUE or FALSE.", class = "sasonr_error")
-  }
-  if (!rlang::is_bool(macro)) {
-    rlang::abort("`macro` must be TRUE or FALSE.", class = "sasonr_error")
-  }
-  x <- list(lines = lines, text = text, col = col, places = places, end = end)
-  if (macro) {
-    x$macro <- TRUE
-  }
-  structure(x, class = "sas_src")
-}
+NULL
 
 # The call that builds sas_src object `x` (the scripts): `col` and `places`
 # only when they say something.
@@ -81,12 +55,6 @@ sas_src_lang <- function(x) {
     extra$macro <- TRUE
   }
   rlang::call2("sas_src", x$lines, !!!extra, x$text)
-}
-
-#' @export
-print.sas_src <- function(x, ...) {
-  cat("<sas_src> lines ", min(x$lines), "-", max(x$lines), "\n", x$text, "\n", sep = "")
-  invisible(x)
 }
 
 # A data set reference given as a string ("adsl", "lib.adsl",

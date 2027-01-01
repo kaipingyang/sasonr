@@ -32,7 +32,7 @@ Imports:
     R6 (>= 2.4.0),
     rlang,
     S7 (>= 1.0.1),
-    sasonr.lang (>= 0.0.0.9004),
+    sasonr.lang (>= 0.0.0.9005),
     sasonr.ods (>= 0.0.0.9009),
     stringi (>= 1.8.0),
     stringr,
