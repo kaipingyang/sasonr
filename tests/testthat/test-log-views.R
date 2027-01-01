@@ -39,7 +39,7 @@ test_that("long program lines continue on ! lines at LINESIZE", {
   expect_length(src, 1)
   cont <- r$log[startsWith(r$log, "2        ! ")]
   expect_gt(length(cont), 1)
-  expect_true(all(nchar(c(src, cont)) <= 64))
+  expect_identical(which(!(nchar(c(src, cont)) <= 64)), integer())
   expect_identical(sasonr:::log_echo_line(4L, "abc def", 132L), "4          abc def")
   # a blank after the last full column starts the next line
   expect_identical(
@@ -366,7 +366,7 @@ test_that("the approximate NOTE after an error wraps at the LINESIZE of the subm
   note <- sas_log(s, echo = FALSE)
   note <- note[which(startsWith(note, "NOTE: sasonr used")):length(note)]
   expect_gt(length(note), 1)
-  expect_true(all(nchar(note) <= 64))
+  expect_identical(which(!(nchar(note) <= 64)), integer())
 })
 
 test_that("the syntax-check NOTE is one line when it fits LINESIZE, two lines otherwise", {
@@ -922,9 +922,15 @@ test_that("the echo of a long line always ends", {
   withr::defer(setTimeLimit(elapsed = Inf))
   echo <- sasonr:::log_echo_line
   # no blank, only blanks between words, a blank right after the prefix
-  expect_true(all(nchar(echo(1L, strrep("x", 1000), 64L)) <= 64L))
-  expect_true(all(nchar(echo(2L, paste(rep("a", 600), collapse = " "), 64L)) <= 64L))
-  expect_true(all(nchar(echo(3L, paste0(strrep(" ", 70), strrep("y", 70)), 64L)) <= 64L))
+  expect_identical(which(!(nchar(echo(1L, strrep("x", 1000), 64L)) <= 64L)), integer())
+  expect_identical(
+    which(!(nchar(echo(2L, paste(rep("a", 600), collapse = " "), 64L)) <= 64L)),
+    integer()
+  )
+  expect_identical(
+    which(!(nchar(echo(3L, paste0(strrep(" ", 70), strrep("y", 70)), 64L)) <= 64L)),
+    integer()
+  )
   # a line size that cannot hold the text: an internal error, not a loop
   expect_error(echo(4L, strrep("z", 40), 10L))
 })
@@ -974,7 +980,7 @@ test_that("the compact layout numbers the lines in the columns the largest numbe
   expect_true("10   w = 1;" %in% x)
   # the places in a NOTE are program lines and columns: the message is unchanged
   msg <- sas_log(r, echo = FALSE)
-  expect_true(all(msg %in% x))
+  expect_identical(which(!(msg %in% x)), integer())
   expect_true("      2:9  " %in% x)
   # the plain and ANSI views and the HTML view use the same layout
   expect_identical(cli::ansi_strip(sas_log(r, "ansi", compact = TRUE))[-1], as.character(x))

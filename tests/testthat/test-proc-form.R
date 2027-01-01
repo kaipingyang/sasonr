@@ -160,7 +160,7 @@ test_that("a procedure form reads label, format and length from its columns", {
 test_that("the procedure form takes settings, and errors name its own arguments", {
   r <- pf_trial |>
     sas_proc_means(stats = c(n, mean), var = aval, .settings = sas_settings(linesize = 64))
-  expect_true(all(nchar(sas_ods_listing(r)) <= 64L))
+  expect_identical(which(!(nchar(sas_ods_listing(r)) <= 64L)), integer())
   expect_error(
     sas_proc_means(pf_trial, nway = TRUE, var = aval),
     "`nway` is an option of the PROC statement"
@@ -375,10 +375,10 @@ test_that("the registry entry of a procedure form and its data set arguments", {
   # a procedure form: its registry entry builds the step's computation, its API
   # entry gives the options constructor and the data set arguments by role
   forms <- c("means", "summary", "freq")
-  expect_true(all(vapply(forms, sasonr:::proc_has_form, NA)))
+  expect_identical(which(!(vapply(forms, sasonr:::proc_has_form, NA))), integer())
   entries <- lapply(forms, sasonr:::proc_form_entry)
-  expect_true(all(vapply(entries, function(e) is.function(e$step_spec), NA)))
-  expect_true(all(vapply(entries, function(e) is.function(e$outputs), NA)))
+  expect_identical(which(!(vapply(entries, function(e) is.function(e$step_spec), NA))), integer())
+  expect_identical(which(!(vapply(entries, function(e) is.function(e$outputs), NA))), integer())
   specs <- sasonr:::proc_api_spec[forms]
   expect_true(all(vapply(
     specs,

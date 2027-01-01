@@ -44,8 +44,8 @@ test_that("means_grouped_stats() equals means_cell_stats() cell by cell", {
   }
   expect_gt(checked, 150L)
   expect_lt(checked, 1200L)
-  expect_true(all(names_ok[seq_len(checked)]))
-  expect_true(all(bits_ok[seq_len(checked)]))
+  expect_identical(which(!(names_ok[seq_len(checked)])), integer())
+  expect_identical(which(!(bits_ok[seq_len(checked)])), integer())
 })
 
 test_that("cells the grouped kernel does not take are flagged", {
@@ -57,7 +57,10 @@ test_that("cells the grouped kernel does not take are flagged", {
   g <- means_grouped_stats(c(-0, 0, 0), c(1L, 1L, 1L), 1L, NULL, "median", sp)
   expect_true(g$bad)
   # WEIGHT, MODE and frequencies other than 1 go to the one-cell kernel
-  expect_true(all(means_grouped_stats(1:3, rep(1L, 3), 1L, NULL, "mode", sp)$bad))
+  expect_identical(
+    which(!(means_grouped_stats(1:3, rep(1L, 3), 1L, NULL, "mode", sp)$bad)),
+    integer()
+  )
   expect_true(means_grouped_stats(c(1, 2), c(1L, 1L), 1L, c(1, 2), "sum", sp)$bad)
   expect_true(means_grouped_stats(c(1, 2), c(1L, 1L), 1L, NULL, "sum", c(sp, weight = "w"))$bad)
 })
