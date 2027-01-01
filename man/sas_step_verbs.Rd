@@ -38,9 +38,9 @@ sas_step_error(session, outputs = character(), .sas_src)
 
 sas_macro_put(session, text, line = 1L, .sas_src = NULL, resolve = TRUE)
 
-sas_macro_eval(session, text)
+sas_macro_eval(text)
 
-sas_macro_evalf(session, text, conversion = NULL)
+sas_macro_evalf(text, conversion = NULL)
 
 sas_macro_symexist(session, name)
 

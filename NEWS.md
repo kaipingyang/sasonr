@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Breaking: `sas_macro_eval(text)` and `sas_macro_evalf(text, conversion = NULL)`
+  drop their `session` first argument and evaluate macro text purely without a
+  session (spec 30 step C). Open-code `%EVAL`/`%SYSEVALF` expressions that contain
+  macro triggers are expanded at run time.
+
 * Internal: descriptor lookups (`descriptor_value`, `descriptor_lookup`), the
   variable-level KEEP/DROP/RENAME plan (`ds_in_plan` and its item helpers)
   now come from `sasonr.functions` (>= 0.0.0.9012); the SQL dictionary builds
