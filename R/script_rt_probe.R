@@ -22,13 +22,13 @@
 # The probes in chunk `text` (probe text -> variable name), taken out of the
 # pending ones.
 script_rt_chunk_probes <- function(eng, text) {
-  ses <- eng$session$macro
-  pr <- ses$rt_probes
-  if (!length(pr)) {
+  ad <- mac_ctx()
+  if (!length(ad$rt_probes)) {
     return(character())
   }
+  pr <- do.call(c, ad$rt_probes)
   hit <- vapply(names(pr), function(p) grepl(p, text, fixed = TRUE), NA)
-  ses$rt_probes <- pr[!hit]
+  ad$rt_probes <- ad$rt_probes[!hit]
   pr[hit]
 }
 

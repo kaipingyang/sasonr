@@ -140,7 +140,8 @@ sas_rt_call_execute <- function(symtab, value, .line = NULL) {
     abort_unsupported("CALL EXECUTE with a numeric argument (not supported)", .line)
   }
   value <- sub(" +$", "", value)
-  puts <- character()
+  puts_env <- new.env(parent = emptyenv())
+  puts_env$n <- 0L
   macro <- grepl("[%&]", value)
   if (macro) {
     if (length(symtab$frames)) {
@@ -150,17 +151,22 @@ sas_rt_call_execute <- function(symtab, value, .line = NULL) {
       )
     }
     rt <- rt_diag()
-    old <- list(put = symtab$on_put, warn = rt$on_warn, error = rt$on_error, note = rt$on_note)
+    ad <- mac_ctx()
+    old <- list(put = ad$on_put, warn = rt$on_warn, error = rt$on_error, note = rt$on_note)
     on.exit(
       {
-        symtab$on_put <- old$put
+        ad$on_put <- old$put
         rt$on_warn <- old$warn
         rt$on_error <- old$error
         rt$on_note <- old$note
       },
       add = TRUE
     )
-    symtab$on_put <- function(line) puts <<- c(puts, line)
+    ad$on_put <- function(line) {
+      puts_env$n <- puts_env$n + 1L
+      puts_env[[as.character(puts_env$n)]] <- line
+      invisible(line)
+    }
     msg <- function(m, ...) {
       abort_unsupported(paste0("a macro message from the CALL EXECUTE argument (", m, ")"), .line)
     }
@@ -182,6 +188,12 @@ sas_rt_call_execute <- function(symtab, value, .line = NULL) {
   } else if (!nzchar(value)) {
     abort_unsupported("CALL EXECUTE with a blank argument (not supported)", .line)
   }
-  symtab$ce_queue <- c(symtab$ce_queue, value)
-  puts
+  ad <- mac_ctx()
+  ad$ce_queue_n <- (ad$ce_queue_n %||% 0L) + 1L
+  ad$ce_queue[[ad$ce_queue_n]] <- value
+  pn <- puts_env$n
+  if (pn == 0L) {
+    return(character())
+  }
+  as.character(unlist(mget(as.character(seq_len(pn)), envir = puts_env), use.names = FALSE))
 }

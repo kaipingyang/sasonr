@@ -128,7 +128,10 @@ test_that("live mv_* lookup and write rules match scope order and hooks", {
   expect_null(mv_find(ses, "absent"))
 
   n_touch <- 0L
-  ses$on_global_write <- function(nm) {
+  ad <- mac_ctx()
+  old_gw <- ad$on_global_write
+  on.exit(ad$on_global_write <- old_gw, add = TRUE)
+  ad$on_global_write <- function(nm) {
     n_touch <<- n_touch + 1L
   }
   mv_let(ses, "x", "new_inner", "%LET")
@@ -289,7 +292,10 @@ test_that("end-to-end %LET scope, generated names and global verbs keep behavior
   expect_null(mv_get(s$macro, "loc_only"))
 
   n_touch <- 0L
-  s$macro$on_global_write <- function(nm) n_touch <<- n_touch + 1L
+  ad <- mac_ctx()
+  old_gw <- ad$on_global_write
+  on.exit(ad$on_global_write <- old_gw, add = TRUE)
+  ad$on_global_write <- function(nm) n_touch <<- n_touch + 1L
   sas_macro_let(s, keep = "yes", dropme = "1")
   expect_equal(n_touch, 0L)
   sas_macro_let(s, dropme = NULL)
@@ -307,7 +313,7 @@ test_that("session_leave keeps globals and auto_unknown and clears local frames"
   sas_run("%macro mleave; %let inside = 1; %mend; %mleave;", session = s)
   session_leave(s)
   expect_length(s$macro$frames, 0L)
-  expect_null(s$macro$exec)
+  expect_null(s$rt$macro_ctx$exec)
   expect_false(s$busy)
   expect_identical(mv_get(s$macro, "keep"), "yes")
   expect_identical(mv_auto_unknown_get(s$macro, "sysinfo"), "a custom step")

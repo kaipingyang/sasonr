@@ -323,9 +323,7 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
 script_inner_macro <- function(eng, node) {
   last <- node$line + mp_count_nl(node$sas)
   src <- eng$program$lines
-  if (
-    last > length(src) || !any(seq.int(node$line, last) %in% macro_lines_get(eng$session$macro))
-  ) {
+  if (last > length(src) || !any(seq.int(node$line, last) %in% macro_lines_get(mac_ctx()))) {
     return(node)
   }
   span <- seq.int(node$line, last)
@@ -1029,7 +1027,7 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
       return(FALSE)
     }
     span <- seq.int(line, line + mp_count_nl(text))
-    if (!any(span %in% macro_lines_get(ses))) return(FALSE)
+    if (!any(span %in% macro_lines_get(mac_ctx()))) return(FALSE)
   }
   eng$deferred <- TRUE
   # inside an open PROC SQL block: from its PROC SQL statement; while PROC
@@ -1259,14 +1257,15 @@ script_gate0_try_value <- function(eng, ses, text, line, probes, first_try, end_
 # dependent step that changes structure; value reads translate via sas_macro_symval().
 script_gate0_step_defer <- function(eng, ses, text, line) {
   probes <- script_rt_chunk_probes(eng, text)
-  code <- isTRUE(ses$rt_touch_code)
-  other <- isTRUE(ses$rt_touch_other)
+  ad <- mac_ctx()
+  code <- isTRUE(ad$rt_touch_code)
+  other <- isTRUE(ad$rt_touch_other)
   if (!code && !other && !length(probes)) {
     return(FALSE)
   }
-  ses$rt_touch_code <- FALSE
-  ses$rt_touch_other <- FALSE
-  ses$rt_let_hit <- FALSE
+  ad$rt_touch_code <- FALSE
+  ad$rt_touch_other <- FALSE
+  ad$rt_let_hit <- FALSE
 
   src <- eng$program$lines
   trimmed <- sub("[\r\n]+$", "", text)
@@ -1350,15 +1349,15 @@ script_gate0_step_defer <- function(eng, ses, text, line) {
 # script_rt_probe_exec().  TRUE: the chunk is handled here.
 
 script_defer_rt <- function(eng, text, line) {
-  ses <- eng$session$macro
-  if (is.null(ses$rt_vars) || isTRUE(eng$deferred)) {
+  ad <- mac_ctx()
+  if (is.null(ad$rt_vars) || isTRUE(eng$deferred)) {
     return(FALSE)
   }
-  code <- isTRUE(ses$rt_touch_code)
-  ses$rt_touch_code <- FALSE
+  code <- isTRUE(ad$rt_touch_code)
+  ad$rt_touch_code <- FALSE
   why <- "the macro code from here on depends on values known only at run time (INTO:)"
-  if (isTRUE(ses$rt_touch_other)) {
-    return(script_defer(eng, text, line, why = why, from = ses$rt_touch_line))
+  if (isTRUE(ad$rt_touch_other)) {
+    return(script_defer(eng, text, line, why = why, from = ad$rt_touch_line))
   }
   if (!code) {
     # probes of such values (mv_rt_probe()): the chunk translated with
@@ -1476,8 +1475,8 @@ script_defer_rest <- function(eng, e) {
     return(invisible())
   }
   # (or a macro statement read a macro variable known only at run time)
-  ses <- eng$session$macro
-  rt <- isTRUE(ses$rt_touch_other) || isTRUE(ses$rt_touch_code) || isTRUE(ses$rt_let_hit)
+  ad <- mac_ctx()
+  rt <- isTRUE(ad$rt_touch_other) || isTRUE(ad$rt_touch_code) || isTRUE(ad$rt_let_hit)
   # an unresolved macro invocation in open code (after %SYSMACDELETE, say):
   # the text goes on unchanged to the compiler (WARNING, ERROR 180-322); the
   # rest of the program is kept as SAS text and runs through the macro
@@ -3825,6 +3824,7 @@ script_submit <- function(
   line <- vctrs::vec_cast(line, integer())
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
+  macro_session_local_options(session)
   # the step of sas_proc_step(): its procedure form computes it (sas_rt_proc())
   session$rt$proc_form <- proc_form
   on.exit(session$rt$proc_form <- NULL, add = TRUE)
@@ -4761,6 +4761,7 @@ sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL, resolve = T
   line <- vctrs::vec_cast(line, integer())
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
+  macro_session_local_options(session)
   eng <- new_engine(session, "auto", execute = TRUE)
   on.exit(engine_flush(eng), add = TRUE)
   if (!is.null(.sas_src)) {

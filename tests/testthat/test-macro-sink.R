@@ -4,18 +4,32 @@
 sink_record <- function(pieces, frames = list(), mprint = FALSE) {
   ses <- new_macro_session()
   got <- list()
-  ses$exec <- function(text, line) {
-    got[[length(got) + 1L]] <<- list(
+  ad <- mac_ctx()
+  old_exec <- ad$exec
+  old_mp <- ad$on_mprint
+  on.exit(
+    {
+      ad$exec <- old_exec
+      ad$on_mprint <- old_mp
+    },
+    add = TRUE
+  )
+  ad$exec <- function(text, line, prov, dd = NULL) {
+    k <- length(got) + 1L
+    got[[k]] <<- list(
       text = text,
       line = line,
-      call = ses$exec_prov$call,
-      off = ses$exec_prov$off,
-      col = ses$exec_prov$col
+      call = prov$call,
+      off = prov$off,
+      col = prov$col
     )
   }
   mp <- character()
   if (mprint) {
-    ses$on_mprint <- function(text, name, line) mp[length(mp) + 1L] <<- paste0(name, ": ", text)
+    ad$on_mprint <- function(text, name, line) {
+      k <- length(mp) + 1L
+      mp[[k]] <<- paste0(name, ": ", text)
+    }
   }
   ses$frames <- frames
   s <- code_sink(ses)
@@ -89,7 +103,10 @@ test_that("a line break inside a quoted string of macro text fails loud", {
 
 test_that("state read through the bindings includes the pending pieces", {
   ses <- new_macro_session()
-  ses$exec <- function(text, line) NULL
+  ad <- mac_ctx()
+  old_exec <- ad$exec
+  on.exit(ad$exec <- old_exec, add = TRUE)
+  ad$exec <- function(text, line, prov, dd = NULL) NULL
   s <- code_sink(ses)
   expect_true(s$at_stmt_start())
   s$add("data a")

@@ -585,42 +585,45 @@ new_engine <- function(session, level, execute) {
   eng$sql_open <- FALSE
   eng$sql_opts <- list()
   ses <- session$macro
-  ses$exec <- function(text, line) {
+  ad <- new_macro_ctx()
+  session$rt$macro_ctx <- ad
+  .active$macro_ctx <- ad
+  ad$exec <- function(text, line, prov, dd = NULL) {
     # the macro-affected lines so far: a trigger later on the line of the
     # step's last statement (after `run;`) is marked only after the step
     # ran; the step's own text on that line is not changed by it
-    eng$session$rt$macro_lines <- macro_lines_get(ses)
+    eng$session$rt$macro_lines <- macro_lines_get(ad)
     # the source of the chunk's characters for the NOTE places on those
     # lines (log_place_check(); the line starts are found when first needed)
     eng$session$rt$place_src <- list(
       text = text,
       line = line,
-      col = ses$exec_prov$col,
+      col = prov$col,
       pct = ses$pct_parts,
       # the macro places of the text a macro generated:
       # the reported column, the piece and the offset in the definition text
-      mcol = ses$exec_prov$mcol,
-      mpiece = ses$exec_prov$mpiece,
-      moff = ses$exec_prov$moff
+      mcol = prov$mcol,
+      mpiece = prov$mpiece,
+      moff = prov$moff
     )
     eng$session$rt$place_nl <- NULL
     eng$session$rt$place_lines <- NULL
     eng$chunk_no <- (eng$chunk_no %||% 0L) + 1L
     # the source of each character (macro.R code_sink(); err_macro_echo())
     eng$chunk_text <- text
-    eng$chunk_prov <- ses$exec_prov
+    eng$chunk_prov <- prov
     # PROC DATASETS RUN groups (code_sink()): `cont` the chunk is a RUN group
     # of the active procedure, `open` the procedure stays active after it
-    eng$dd_flags <- ses$exec_dd
+    eng$dd_flags <- dd
     engine_exec(eng, text, line)
   }
-  ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
+  ad$on_step_options <- function(text, line) engine_step_options(eng, text, line)
   # the script (script.R): every change of a global macro variable that the
   # macro processor makes (script_macro_write())
-  ses$on_global_write <- function(name) script_macro_write(eng, ses, name)
+  ad$on_global_write <- function(name) script_macro_write(eng, ses, name)
   # Narrow Gate 0 translation bookkeeping lives on engine eng, never on the macro session table;
   # installed only while translating (NULL when executing for run).
-  ses$on_gate0_skip <- if (!execute) {
+  ad$on_gate0_skip <- if (!execute) {
     function(w_use, a_l, b_l, mname) {
       eng$rt_gate0_lines <- union(eng$rt_gate0_lines %||% integer(), seq.int(a_l, b_l))
       eng$rt_gate0_macros <- union(eng$rt_gate0_macros %||% character(0L), mname)
@@ -630,18 +633,18 @@ new_engine <- function(session, level, execute) {
     NULL
   }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
-  ses$executes <- execute
-  ses$exist_members <- fn_exist_work_members(eng$session$work)
+  ad$executes <- execute
+  ad$exist_members <- fn_exist_work_members(eng$session$work)
   # metadata for %SYSFUNC(OPEN/ATTRN/VARNUM) on a libref member (no rows)
-  ses$on_ds_meta <- function(key, line = NULL) lib_member_info(eng$session, key, line)
+  ad$on_ds_meta <- function(key, line = NULL) lib_member_info(eng$session, key, line)
   # sas_translate(): the macro variables known only at run time (mv_rt_read())
-  ses$rt_vars <- if (!execute) character()
-  ses$rt_prefixes <- character()
-  ses$rt_touch_code <- FALSE
-  ses$rt_touch_other <- FALSE
-  ses$rt_probes <- character()
-  ses$rt_probe_n <- 0L
-  ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
+  ad$rt_vars <- if (!execute) character()
+  ad$rt_prefixes <- character()
+  ad$rt_touch_code <- FALSE
+  ad$rt_touch_other <- FALSE
+  ad$rt_probes <- list()
+  ad$rt_probe_n <- 0L
+  ad$on_dd_end <- function(line) engine_datasets_end(eng, line)
   ses$line <- 1L
   mv_frames_reset(ses)
   # the macro-place pieces of the submission: program
@@ -649,11 +652,11 @@ new_engine <- function(session, level, execute) {
   ses$mp_piece <- 1L
   ses$call_place <- NULL
   # the macro-place tables cached per (macro, base column): mp_call()
-  ses$mp_tab <- list()
+  ad$mp_tab <- list()
   # the program lines the macro processor changed (mp_consumed())
-  ses$ml_flag <- logical()
-  ses$ml_undo <- list()
-  ses$ml_cache <- NULL
+  ad$ml_flag <- logical()
+  ad$ml_undo <- list()
+  ad$ml_cache <- NULL
   ses$pct_parts <- list()
   rt <- session$rt
   # PRXPARSE ids do not outlive a submission, nor the approximate features used
@@ -684,7 +687,8 @@ script_macro_write <- function(eng, ses, name) {
   line <- as.integer(ses$line %||% NA_integer_)
   g <- ses$globals
   value <- if (exists(name, envir = g, inherits = FALSE)) get(name, envir = g, inherits = FALSE)
-  rt <- !is.null(ses$rt_vars) && identical(ses$rt_ctx, "let") && isTRUE(ses$rt_let_hit)
+  ad <- mac_ctx()
+  rt <- !is.null(ad$rt_vars) && identical(ad$rt_ctx, "let") && isTRUE(ad$rt_let_hit)
   n <- length(eng$script)
   last <- if (n) eng$script[[n]]
   if (!is.null(last) && identical(last$type, "macro_set") && identical(last$line, line)) {
@@ -904,7 +908,7 @@ engine_exec_steps <- function(eng, text, line) {
     ) {
       step <- proc_ir_via_call(step)
     }
-    if (length(eng$session$macro$ce_queue)) {
+    if (length(mac_ctx()$ce_queue)) {
       abort_unsupported(
         "CALL EXECUTE in a DATA step that did not end normally (not supported)",
         step$line
@@ -1595,11 +1599,13 @@ ce_generated_line <- function(eng, echo, text) {
 # LINESIZE; steps without ERRORs.
 engine_call_execute_drain <- function(eng, line) {
   ses <- eng$session$macro
-  q <- ses$ce_queue
-  if (!length(q)) {
+  ad <- mac_ctx()
+  if (isTRUE(ad$ce_queue_n <= 0L)) {
     return(invisible())
   }
-  ses$ce_queue <- character()
+  q <- as.character(unlist(ad$ce_queue, use.names = FALSE))
+  ad$ce_queue <- list()
+  ad$ce_queue_n <- 0L
   if (!is.null(eng$ce_echo) && eng$ce_k < length(eng$ce_echo) || isTRUE(eng$ce_more)) {
     abort_unsupported(
       "CALL EXECUTE in generated code with more generated code after it (not supported)",
@@ -2496,7 +2502,7 @@ engine_global <- function(eng, g) {
     if (isTRUE(g$vals$margins)) {
       o$margins_set <- TRUE
     }
-    macro_apply_options(eng$session$macro, g)
+    macro_apply_options(eng$session, g)
     if (!is.null(g$ps)) {
       o$pagesize <- g$ps
     }
@@ -2689,7 +2695,7 @@ engine_quote_at <- function(text, line, g) {
 # them unknown (a macro-time NOTE then fails loud); the step reports a parse
 # error when it runs.
 engine_step_options <- function(eng, text, line) {
-  ses <- eng$session$macro
+  ad <- mac_ctx()
   st <- tryCatch(
     parse_program(lex_tokens(text, max(0L, line - 1L) + 1L), resolved = TRUE)$steps,
     error = function(e) NULL
@@ -2698,9 +2704,9 @@ engine_step_options <- function(eng, text, line) {
   # the macro options (MINOPERATOR, MLOGIC ...) apply to the macro code after
   # the statement at once
   if (identical(g$kind, "options")) {
-    macro_apply_options(ses, g)
+    macro_apply_options(eng$session, g)
   }
-  if (isTRUE(ses$step_opts$unknown)) {
+  if (isTRUE(ad$step_opts$unknown)) {
     return(invisible())
   }
   if (
@@ -2710,10 +2716,10 @@ engine_step_options <- function(eng, text, line) {
       (!is.null(g$ls) && g$ls != 256L) ||
       "notes" %in% g$opts
   ) {
-    ses$step_opts <- list(unknown = TRUE, line = line)
+    ad$step_opts <- list(unknown = TRUE, line = line)
     return(invisible())
   }
-  o <- ses$step_opts %||%
+  o <- ad$step_opts %||%
     list(
       unknown = FALSE,
       linesize = eng$session$options$linesize,
@@ -2725,7 +2731,7 @@ engine_step_options <- function(eng, text, line) {
   if ("nonotes" %in% g$opts) {
     o$notes <- FALSE
   }
-  ses$step_opts <- o
+  ad$step_opts <- o
   invisible()
 }
 
@@ -2864,6 +2870,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   session <- SasSession$new()
   session_add_work(session, work)
   on.exit(session$close(), add = TRUE)
+  macro_session_local_options(session)
   eng <- new_engine(session, level, execute = FALSE)
   # restore the binding first, then bind (an interrupt in between leaves nothing bound)
   old <- .active$session
@@ -2877,8 +2884,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
     sasonr_macro_interleave_defer = function(e) {
       ses <- eng$session$macro
       mv_frames_reset(ses)
-      ses$rt_touch_other <- TRUE
-      ses$rt_touch_line <- max(1L, as.integer(e$sas_line %||% 1L))
+      ad <- mac_ctx()
+      ad$rt_touch_other <- TRUE
+      ad$rt_touch_line <- max(1L, as.integer(e$sas_line %||% 1L))
       eng$script_inv <- max(1L, as.integer(e$sas_line %||% 1L))
       eng$deferring_interleave <- TRUE
       out <- script_defer_rest(eng, e)
@@ -3057,6 +3065,7 @@ sas_run <- function(
   # engine does), and the step verbs after it start there too
   session$check_mode <- NULL
   session_add_work(session, work)
+  macro_session_local_options(session)
   eng <- new_engine(session, level, execute = TRUE)
   eng$on_error <- on_error
   # macro-time ERRORs (mac_eval_catch()): written and continued in "sas" mode,
@@ -3131,6 +3140,7 @@ macro_error_unsupported <- function(e) {
 engine_run_partial <- function(code) {
   session <- SasSession$new()
   on.exit(session$close(), add = TRUE)
+  macro_session_local_options(session)
   eng <- new_engine(session, "auto", execute = TRUE)
   eng$on_error <- "abort"
   eng$status <- "ok"

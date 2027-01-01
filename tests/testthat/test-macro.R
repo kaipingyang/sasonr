@@ -140,9 +140,20 @@ test_that("%SYSFUNC EXIST reads session WORK through the supplied member lookup"
     "sasonr_translation"
   )
   ses <- new_macro_session()
-  ses$executes <- FALSE
+  ad <- mac_ctx()
+  old_ex <- ad$executes
+  old_em <- ad$exist_members
+  on.exit(
+    {
+      ad$executes <- old_ex
+      ad$exist_members <- old_em
+    },
+    add = TRUE
+  )
+  ad$executes <- FALSE
   expect_error(mac_sysfunc("exist(a)", 1L, ses), class = "sasonr_runtime_error")
-  ses$executes <- TRUE
+  ad$executes <- TRUE
+  ad$exist_members <- NULL
   expect_error(mac_sysfunc("exist(a)", 1L, ses), class = "sasonr_runtime_error")
 })
 
@@ -159,8 +170,18 @@ test_that("%SYSFUNC OPEN on a libref reads only the header, not rows", {
   on.exit(sas_rt_active(old), add = TRUE)
   s$libs[["rr"]] <- list(engine = "V9", path = ".")
   ses <- s$macro
-  ses$executes <- TRUE
-  ses$on_ds_meta <- function(key, line = NULL) list(vars = c("x", "y"), nobs = 4096)
+  ad <- mac_ctx()
+  old_ex <- ad$executes
+  old_dm <- ad$on_ds_meta
+  on.exit(
+    {
+      ad$executes <- old_ex
+      ad$on_ds_meta <- old_dm
+    },
+    add = TRUE
+  )
+  ad$executes <- TRUE
+  ad$on_ds_meta <- function(key, line = NULL) list(vars = c("x", "y"), nobs = 4096)
   testthat::local_mocked_bindings(
     lib_load = function(...) stop("rows read")
   )

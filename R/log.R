@@ -162,40 +162,44 @@ log_macro_line <- function(line, rt = rt_diag()) {
 }
 
 # The macro-affected program lines of the submission (macro.R mp_consumed(),
-# mp_trigger()): one logical per program line (`ses$ml_flag`), so a mark costs
-# the lines it marks, not the lines marked so far; `ses$ml_undo` keeps the
+# mp_trigger()): one logical per program line (`ml_flag` on adapter context),
+# so a mark costs the lines it marks, not the lines marked so far; `ml_undo` keeps the
 # lines each mark set, so that a call passed on unchanged undoes its marks;
 # macro_lines_get() lists them (sorted), computed once after a change.
-macro_lines_mark <- function(ses, from, to) {
-  n <- length(ses$ml_flag)
+macro_lines_mark <- function(ad, from, to) {
+  n <- length(ad$ml_flag)
   if (to > n) {
-    ses$ml_flag <- c(ses$ml_flag %||% logical(), logical(max(to - n, n)))
+    v <- logical(max(to, 2L * n))
+    if (n > 0L) {
+      v[seq_len(n)] <- ad$ml_flag
+    }
+    ad$ml_flag <- v
   }
   new <- seq.int(from, to)
-  new <- new[!ses$ml_flag[new]]
+  new <- new[!ad$ml_flag[new]]
   if (length(new)) {
-    ses$ml_flag[new] <- TRUE
-    env_append(ses, "ml_undo", new)
-    ses$ml_cache <- NULL
+    ad$ml_flag[new] <- TRUE
+    env_append(ad, "ml_undo", new)
+    ad$ml_cache <- NULL
   }
   invisible()
 }
 
-macro_lines_undo <- function(ses, keep) {
-  u <- ses$ml_undo
+macro_lines_undo <- function(ad, keep) {
+  u <- ad$ml_undo
   if (length(u) > keep) {
-    ses$ml_flag[unlist(u[seq.int(keep + 1L, length(u))])] <- FALSE
-    ses$ml_undo <- u[seq_len(keep)]
-    ses$ml_cache <- NULL
+    ad$ml_flag[unlist(u[seq.int(keep + 1L, length(u))])] <- FALSE
+    ad$ml_undo <- u[seq_len(keep)]
+    ad$ml_cache <- NULL
   }
   invisible()
 }
 
-macro_lines_get <- function(ses) {
-  if (is.null(ses$ml_cache)) {
-    ses$ml_cache <- which(ses$ml_flag %||% logical())
+macro_lines_get <- function(ad) {
+  if (is.null(ad$ml_cache)) {
+    ad$ml_cache <- which(ad$ml_flag %||% logical())
   }
-  ses$ml_cache
+  ad$ml_cache
 }
 
 # Whether the NOTE places on program line `line` are counted by the macro
@@ -818,7 +822,7 @@ log_program_record <- function(eng, sub) {
   # and closed while its result is still in use
   p$session <- if (isTRUE(eng$session$user)) eng$session$id
   p$submission <- sub
-  p$macro_lines <- macro_lines_get(eng$session$macro)
+  p$macro_lines <- macro_lines_get(mac_ctx())
   # the submission before this one in the session ended with a PROC step
   # stopped by an ERROR: the two blank lines before the next step's echo come
   # before this submission's first step (log_stopped_gaps())
@@ -931,20 +935,21 @@ log_bind_callbacks <- function(eng, rt, ses) {
   # in "sas" mode; in "abort" mode (and in a translation / a check, where the
   # engine has no on_error) the condition is raised
   rt$on_error_mode <- eng$on_error
-  ses$on_put <- function(line) {
+  ad <- rt$macro_ctx
+  ad$on_put <- function(line) {
     # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
     line <- log_put_wrap(line, rt_linesize())
     log_emit(eng, "put", text = line, src = src())
     script_record_put(eng, ses, line, src())
   }
-  ses$on_mprint <- function(text, macro, line) {
+  ad$on_mprint <- function(text, macro, line) {
     lines <- log_mprint(eng, text, macro, line)
     # the script of the run: the lines wait for the step, as %PUT lines do
     if (length(lines)) script_record_put(eng, ses, lines, line)
   }
   # OPTIONS MLOGIC (mac_mlogic(), macro_stmt.R): wrapped at LINESIZE, the
   # continuation lines indented by 6
-  ses$on_mlogic <- function(text) {
+  ad$on_mlogic <- function(text) {
     lines <- log_trace_wrap(text, rt_linesize())
     log_emit(eng, "put", text = lines, src = src(), split = FALSE)
     # the script of the run (script.R): inside a macro the lines wait for the
@@ -1118,8 +1123,9 @@ log_macro_put <- function(ses, line) {
   if (!length(line) || !all(nzchar(line))) {
     rlang::abort("log_macro_put(): an empty %PUT line.", .internal = TRUE)
   }
-  if (is.function(ses$on_put)) {
-    ses$on_put(line)
+  cb <- mac_ctx()$on_put
+  if (is.function(cb)) {
+    cb(line)
   }
   invisible()
 }

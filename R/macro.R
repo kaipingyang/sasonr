@@ -48,9 +48,10 @@ new_macro_session <- function(exec = NULL) {
   ses$globals <- new.env(parent = emptyenv())
   ses$frames <- list()
   ses$macros <- new.env(parent = emptyenv())
-  ses$exec <- exec
-  # EXIST() member lookup function(member, type), set by the engine
-  ses$exist_members <- NULL
+  if (!is.null(exec)) {
+    ad <- mac_ctx()
+    ad$exec <- exec
+  }
   ses$line <- 1L
   # the session start time: options(sasonr.start_time = <POSIXct>) pins it
   # (SYSDATE, SYSDATE9, SYSDAY, SYSTIME), e.g. for a program that branches
@@ -133,8 +134,9 @@ mac_sql_unset <- c("sqloops", "sqlexitcode", "sqlxrc", "sqlxmsg")
 # (read, write, existence check, deletion, CALL SYMPUT / SYMGET) sees the
 # values its statements set.
 mac_sql_flush <- function(ses) {
-  if (is.function(ses$sql_flush)) {
-    ses$sql_flush()
+  cb <- mac_ctx()$sql_flush
+  if (is.function(cb)) {
+    cb()
   }
   invisible()
 }
@@ -235,7 +237,7 @@ mv_find <- function(ses, name) {
 
 mv_get <- function(ses, name) {
   name <- tolower(name)
-  if (!is.null(ses$rt_vars)) {
+  if (!is.null(mac_ctx()$rt_vars)) {
     mv_rt_read(ses, name)
   }
   e <- mv_find(ses, name)
@@ -244,7 +246,7 @@ mv_get <- function(ses, name) {
 }
 
 # sas_translate() (spec 20, D12): the macro variables whose values are known
-# only at run time (`ses$rt_vars`, `ses$rt_prefixes` for INTO :name- ranges
+# only at run time (`rt_vars`, `rt_prefixes` in the adapter context for INTO :name- ranges
 # without an end: sql_layout_adapter()).  A read of one of them in the text of
 # open code (a reference the macro processor resolves in "code" mode outside
 # a macro) marks the chunk (`rt_touch_code`); a read by %PUT changes no text;
@@ -252,61 +254,64 @@ mv_get <- function(ses, name) {
 # other read (%IF, %DO, macro functions, inside a macro) marks the program
 # from here on (`rt_touch_other`, at `rt_touch_line`).
 mv_rt_read <- function(ses, name) {
-  pre <- ses$rt_prefixes
+  ad <- mac_ctx()
+  pre <- ad$rt_prefixes
   hit <- name %in%
-    ses$rt_vars ||
+    ad$rt_vars ||
     (length(pre) > 0L &&
       any(startsWith(name, pre) & grepl("^[0-9]+$", substring(name, nchar(pre) + 1L))))
   if (!hit) {
     return(invisible())
   }
-  ctx <- ses$rt_ctx %||% ""
+  ctx <- ad$rt_ctx %||% ""
   if (ctx == "put") {
     return(invisible())
   }
   if (ctx == "let") {
-    ses$rt_let_hit <- TRUE
+    ad$rt_let_hit <- TRUE
     return(invisible())
   }
-  if (identical(ses$rt_amp_mode, "code") && !length(ses$frames)) {
-    ses$rt_touch_code <- TRUE
-  } else if (!isTRUE(ses$rt_touch_other)) {
-    ses$rt_touch_other <- TRUE
-    ses$rt_touch_line <- ses$line
+  if (identical(ad$rt_amp_mode, "code") && !length(ses$frames)) {
+    ad$rt_touch_code <- TRUE
+  } else if (!isTRUE(ad$rt_touch_other)) {
+    ad$rt_touch_other <- TRUE
+    ad$rt_touch_line <- ses$line
   }
   invisible()
 }
 
 # sas_translate() (spec 20, D12/Q3): a reference `&name` (or `&name.`) to a
 # macro variable known only at run time, in the text of open code, is passed
-# on as a probe, recorded in `ses$rt_probes` with the variable's name:
+# on as a probe, recorded in adapter `rt_probes` with the variable's name:
 # outside a quoted string a numeric constant that no program writes
 # (7.nnnnnne-301), inside a double-quoted string a marker (rt_probe_str()).
 # The chunk that holds it is translated when every probe can become a
 # run-time read of the value in the R code (script_rt_probe.R); else the
 # chunk is kept as SAS text as before.  TRUE: the reference was passed on.
 mv_rt_probe <- function(ses, sink, run, mode, in_dq) {
+  ad <- mac_ctx()
   if (
     !identical(mode, "code") ||
       length(ses$frames) ||
-      nzchar(ses$rt_ctx %||% "") ||
+      nzchar(ad$rt_ctx %||% "") ||
       !grepl("^&[A-Za-z_][A-Za-z0-9_]*[.]?$", run)
   ) {
     return(FALSE)
   }
   name <- tolower(sub("[.]$", "", substring(run, 2L)))
-  pre <- ses$rt_prefixes
+  pre <- ad$rt_prefixes
   hit <- name %in%
-    ses$rt_vars ||
+    ad$rt_vars ||
     (length(pre) > 0L &&
       any(startsWith(name, pre) & grepl("^[0-9]+$", substring(name, nchar(pre) + 1L))))
-  k <- (ses$rt_probe_n %||% 0L) + 1L
+  k <- (ad$rt_probe_n %||% 0L) + 1L
   if (!hit || k > 999999L) {
     return(FALSE)
   }
   text <- if (isTRUE(in_dq)) rt_probe_str(k) else sprintf("7.%06de-301", k)
-  ses$rt_probe_n <- k
-  ses$rt_probes <- c(ses$rt_probes, stats::setNames(name, text))
+  ad$rt_probe_n <- k
+  np <- length(ad$rt_probes) + 1L
+  ad$rt_probes[[np]] <- stats::setNames(name, text)
   sink$add(text)
   TRUE
 }
@@ -384,8 +389,9 @@ mv_let <- function(ses, name, value, how = "%LET") {
 # %SYMDEL; called after the change): the engine records it for the script
 # (script_macro_write()).
 mac_global_touch <- function(ses, name) {
-  if (is.function(ses$on_global_write)) {
-    ses$on_global_write(name)
+  cb <- mac_ctx()$on_global_write
+  if (is.function(cb)) {
+    cb(name)
   }
   invisible()
 }
@@ -755,7 +761,7 @@ mp_consumed <- function(src, ses, sink, i0, i1, in_quote = FALSE) {
     return(invisible())
   }
   last <- min(i1 - 1L, src$n)
-  macro_lines_mark(ses, src$line_of[i0], src$line_of[last])
+  macro_lines_mark(mac_ctx(), src$line_of[i0], src$line_of[last])
   if (is.function(sink$resync) && i1 <= src$n) {
     sink$resync(src$line_of[i1], in_quote)
   }
@@ -1064,10 +1070,11 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   # the text a trigger in the program generates is at the trigger's line,
   # which is macro-affected from now on (the rest of the lines it spans:
   # mp_consumed())
-  was <- length(ses$ml_undo)
+  ad <- mac_ctx()
+  was <- length(ad$ml_undo)
   if (!is.null(src$line_of)) {
     ses$line <- src$line_of[src$i]
-    macro_lines_mark(ses, ses$line, ses$line)
+    macro_lines_mark(ad, ses$line, ses$line)
   }
   if (src$cp[src$i] == 38L) {
     return(mp_amp(src, ses, sink, mode, put_eq, in_dq))
@@ -1127,7 +1134,7 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   }
   # a call passed on unchanged leaves its line as it is
   if (isTRUE(src$unchanged)) {
-    macro_lines_undo(ses, was)
+    macro_lines_undo(ad, was)
   }
   invisible()
 }
@@ -1138,7 +1145,7 @@ mp_amp <- function(src, ses, sink, mode, put_eq, in_dq = FALSE) {
   cp <- src$cp
   n <- src$n
   if (put_eq && src_at(src, i + 1L) == 61L) {
-    if (isTRUE(ses$symbolgen)) {
+    if (isTRUE(mac_opt_get("symbolgen"))) {
       abort_unsupported("OPTIONS SYMBOLGEN with a &=name reference in %PUT")
     }
     name <- src_word(src, i + 2L)
@@ -1180,12 +1187,13 @@ mp_amp <- function(src, ses, sink, mode, put_eq, in_dq = FALSE) {
   }
   run <- src_text(src, i, j - 1L)
   src$i <- j
-  if (!is.null(ses$rt_vars)) {
+  if (!is.null(mac_ctx()$rt_vars)) {
     if (mv_rt_probe(ses, sink, run, mode, in_dq)) {
       return(invisible())
     }
-    ses$rt_amp_mode <- mode
-    on.exit(ses$rt_amp_mode <- NULL, add = TRUE)
+    ad <- mac_ctx()
+    ad$rt_amp_mode <- mode
+    on.exit(ad$rt_amp_mode <- NULL, add = TRUE)
   }
   val <- mp_resolve_amp_run(run, ses)
   if (grepl("%[A-Za-z_]", val)) {
@@ -1207,7 +1215,7 @@ mp_resolve_amp_run <- function(text, ses) {
     while (k <= n) {
       c <- cp[k]
       if (c == 38L && k < n && cp[k + 1L] == 38L) {
-        if (isTRUE(ses$symbolgen)) {
+        if (isTRUE(mac_opt_get("symbolgen"))) {
           abort_unsupported("OPTIONS SYMBOLGEN with a && reference")
         }
         out[length(out) + 1L] <- "&"

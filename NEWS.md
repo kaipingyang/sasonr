@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Internal: move macro callbacks, execution mode, bridge state, translation
+  state, log marks, caches and `%SYSFUNC(OPEN)` handles off the macro session
+  table into the run adapter context and engine session state; macro system
+  options now live in R options applied per session with `withr::local_options`,
+  and `%SYSFUNC(OPEN)` handles close at submission end and `session_leave`.
+
 * Internal: add the internal S7 `sas_symtab` boundary value and pure symbol-table
   helpers, plus boundary snapshot and in-place restore helpers, while live macro
   variables stay environment-backed and mutated in place during expansion.

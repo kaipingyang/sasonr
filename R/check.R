@@ -44,6 +44,7 @@ sas_check <- function(code, work = list()) {
   session <- SasSession$new()
   session_add_work(session, work)
   on.exit(session$close(), add = TRUE)
+  macro_session_local_options(session)
   eng <- new_engine(session, "auto", execute = FALSE)
   eng$check <- list(findings = list(), step = 0L, runtime_macro = FALSE, unresolved = character())
   old <- .active$session
