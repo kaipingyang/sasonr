@@ -135,12 +135,15 @@ test_that("ORDER=FORMATTED orders an unformatted number by its BEST12. text", {
 
 test_that("headings break at SPLIT= and at the column width", {
   expect_identical(
-    sasonr:::report_heading_lines("Long heading here", 3L, "/", 1L),
+    sasonr.ods::report_heading_lines("Long heading here", 3L, "/", 1L),
     c("Lon", "g", "hea", "din", "g", "her", "e")
   )
-  expect_identical(sasonr:::report_heading_lines("Long/Heading", 9L, "/", 1L), c("Long", "Heading"))
+  expect_identical(
+    sasonr.ods::report_heading_lines("Long/Heading", 9L, "/", 1L),
+    c("Long", "Heading")
+  )
   expect_error(
-    sasonr:::report_heading_lines("a b c", 3L, "/", 1L),
+    sasonr.ods::report_heading_lines("a b c", 3L, "/", 1L),
     class = "sasonr_unsupported"
   )
 })
@@ -189,13 +192,13 @@ test_that("the layout is a valid render model with listing-only rule rows", {
   df <- data.frame(g = c("b", "a", "b"), x = c(1, 2, 3))
   st <- sas_settings(linesize = 132L, center = FALSE)
   res <- sasonr:::report_compute(df, report_spec_fixture(c("ul", "summarize"), TRUE), st)
-  m <- sasonr:::layout_report(res$tables[[1]], "listing")
+  m <- sasonr.ods::layout_report(res$tables[[1]], "listing")
   expect_silent(sasonr.ods:::validate_sasonr_render_table(m))
   expect_identical(m$cols$space, c(2L, 2L))
   # HEADLINE and one UL rule per group
   expect_identical(sum(m$rows$listing_only), 3L)
   expect_identical(
-    as.character(sasonr:::report_listing_render(m, 132L, Inf)),
+    as.character(sasonr.ods::report_listing_render(m, 132L, Inf)),
     c(
       "  g                 x",
       "  -------------------",
@@ -323,7 +326,7 @@ test_that("the report is linear in the number of observations", {
 
 test_that("FLOW breaks at the last blank among the first WIDTH characters", {
   w <- function(x, n, split = "/") {
-    sasonr:::report_flow_lines(x, n, split, NULL)[[1L]]
+    sasonr.ods::report_flow_lines(x, n, split, NULL)[[1L]]
   }
   expect_identical(w("short", 10L), "short")
   expect_identical(w("0123456789", 10L), "0123456789")

@@ -42,7 +42,7 @@ test_that("a two-dimensional table becomes a grid of heading, corner, row-title 
     tab_layout_have,
     "proc tabulate data=have; class grp; var v; table grp, v*mean; run;"
   )[[1]]
-  m <- sasonr:::layout_tabulate(tb, "listing")
+  m <- sasonr.ods::layout_tabulate(tb, "listing")
   expect_s3_class(m, "sasonr_render_table")
   # heading rows v / Mean, the class-variable heading row grp, three levels
   expect_identical(m$grid, list(nhead = 2L, nbody = 4L, nrowhead = 1L))
@@ -59,7 +59,7 @@ test_that("a two-dimensional table becomes a grid of heading, corner, row-title 
   expect_identical(lines[body], c("       20.00", "       50.00", "       80.00"))
   expect_identical(lines[cl$part == "rowhead"], c("grp", "a", "b", "c"))
   # HTML and RTF trim the values
-  h <- sasonr:::layout_tabulate(tb, "html")
+  h <- sasonr.ods::layout_tabulate(tb, "html")
   hl <- vapply(sasonr.ods:::render_cell_lines(h), paste, "", collapse = " ", USE.NAMES = FALSE)
   expect_identical(hl[h$cells$part == "body"], c("20.00", "50.00", "80.00"))
   expect_identical(h$label, "Procedure Tabulate: Table 1")
@@ -77,7 +77,7 @@ test_that("the layout builder is linear in the number of cells", {
   time_of <- function(tb) {
     median(vapply(
       1:3,
-      function(i) system.time(sasonr:::layout_tabulate(tb, "rtf"))[["elapsed"]],
+      function(i) system.time(sasonr.ods::layout_tabulate(tb, "rtf"))[["elapsed"]],
       1
     ))
   }
