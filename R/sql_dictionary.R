@@ -155,7 +155,7 @@ sql_dict_members <- function(tables) {
       if (!is.data.frame(df)) {
         rlang::abort("`tables` must hold data frames.", class = "sasonr_internal_error")
       }
-      meta_from_columns(df)
+      sas_descriptor(df)
     })
     metas <- descs
     members <- tibble::tibble(

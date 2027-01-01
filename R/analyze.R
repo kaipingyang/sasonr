@@ -2447,30 +2447,6 @@ an_reader <- function(s, st) {
   s
 }
 
-# The name of `name` as written in the variable-list items (else `name`).
-ds_item_text <- function(items, name) {
-  for (it in items) {
-    if (identical(it$kind, "name") && identical(it$name, name)) return(it$text %||% name)
-  }
-  name
-}
-
-resolve_ds_items <- function(items, vars, line) {
-  vctrs::list_unchop(
-    lapply(items, function(it) {
-      switch(
-        it$kind,
-        name = it$name,
-        range = expand_numbered_range(it$from, it$to, line),
-        prefix = vars[startsWith(vars, it$prefix)],
-        abort_unsupported("this variable list form in a data set option", line)
-      )
-    }),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
-}
-
 # Main entry --------------------------------------------------------------
 
 #' Analyse a parsed DATA step
