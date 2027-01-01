@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
+  (>= 0.0.0.9016) and its local definition in core is removed.
+
 * Internal: add the internal S7 `sas_symtab` boundary value and pure symbol-table
   helpers, plus boundary snapshot and in-place restore helpers, while live macro
   variables stay environment-backed and mutated in place during expansion.
