@@ -8,6 +8,10 @@
   value). Live macro expansion runs in an internal `MacroProcessor` and returns
   log events that the core adapter writes to the existing log.
 
+* Documentation: update the articles for `names()` and `[[` on `sas_ods`
+  values, public session format catalogs and `sas_proc_sql()` result
+  properties, and require `sasonr.ods` (>= 0.0.0.9013).
+
 * Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
   (>= 0.0.0.9016) and its local definition in core is removed.
 

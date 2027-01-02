@@ -150,13 +150,13 @@ show_html(sas_ods_html(res_by))
 ### The ODS tables
 
 `res$ods` holds the ODS tables of a result, in output order.
-Each table is a tibble of the raw values (numbers unformatted).
-Its name, label, path, BY values and column headers are attributes:
+`names(res$ods)` lists their table names, and `res$ods[[1]]` takes the first
+table's data (or `res$ods[["Summary"]]` by name) as a data frame of the raw
+values (numbers unformatted):
 
 ```{r}
+names(res$ods)
 tab <- res$ods[[1]]
-attr(tab, "name")
-attr(tab, "path")
 tab
 ```
 

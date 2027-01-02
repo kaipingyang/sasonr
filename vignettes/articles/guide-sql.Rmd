@@ -83,20 +83,21 @@ res <- sas_proc_sql(
 
 ## 3. The result
 
-The result is a procedure result, as for PROC MEANS or PROC FREQ:
+The result is a `sas_sql_result` value with properties for the tables, the
+SELECT reports and the `INTO :` targets:
 
 | part | content |
 |---|---|
-| `res@out$s` | a table the statements created or changed (a view as the table it gives) |
+| `res@tables[["s"]]` | a table the statements created or changed (a view as the table it gives) |
 | `sas_ods_listing(res)` | the reports of the SELECT statements |
-| `res$macros` | the macro variables set: `INTO :` targets, SQLOBS, SQLRC |
-| `sas_log(res)` | the NOTEs and WARNINGs |
-| `res$plan` | reserved, `NULL` |
+| `res@into[["glist"]]` | the value of an `INTO :` target |
+| `res@events` | the log messages of the statements, with their level and text |
+| `res@counts` | the row counts per statement |
 
 ```{r}
 res
-res@out$s
-res$macros[["glist"]]
+res@tables[["s"]]
+res@into[["glist"]]
 ```
 
 A SELECT statement without `INTO` writes a report:
