@@ -141,12 +141,14 @@ The same works for the other procedures, such as `sas_proc_freq()` and
 `sas_proc_means()`.
 
 The formats of a session join a catalog with `c()`.
-Start with a catalog, so that `c()` makes a catalog:
+Start with a catalog, so that `c()` makes a catalog.
+A session keeps its format definitions in its `formats` environment, and
+`as.list()` gives them as the named list that `c()` combines:
 
 ```{r}
 s_fmts <- c(
   sas_proc_format(),
-  sas_settings(s)$formats,
+  as.list(s$formats, all.names = TRUE, sorted = TRUE),
   fmts
 )
 s_fmts

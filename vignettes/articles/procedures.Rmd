@@ -151,7 +151,7 @@ Each part of a result can also be taken on its own:
 | `sas_ods_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
 | `tibble::as_tibble(x)`, `tidy(x)` | the main table as its ODS OUTPUT data set, with the BY variables in front |
 | `glance(x)` | one row of facts about the step |
-| `x@ods$Summary` | an ODS table of the step as its ODS OUTPUT data set; `names(x@ods)` lists them |
+| `x@ods[["Summary"]]` | an ODS table of the step as its ODS OUTPUT data set; `names(x@ods)` lists them |
 | `x@out$name` | an output data set of the step |
 | `x$call` | the call that made the result |
 
@@ -208,7 +208,7 @@ statement writes:
 
 ```{r}
 names(m2@ods)
-m2@ods$Summary
+m2@ods[["Summary"]]
 ```
 
 With BY groups, the Summary tables of all groups form one data set:
@@ -216,7 +216,7 @@ With BY groups, the Summary tables of all groups form one data set:
 ```{r}
 by_arm <- trial[order(trial$arm), ] |>
   sas_proc_means(stats = c(mean), by = arm, var = aval)
-by_arm@ods$Summary
+by_arm@ods[["Summary"]]
 ```
 
 The data sets are available for the PROC MEANS Summary table and the PROC

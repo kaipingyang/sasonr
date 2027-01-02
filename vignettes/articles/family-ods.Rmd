@@ -39,7 +39,7 @@ sas_ods_listing(res)
 ## ODS tables as data frames
 
 `res@ods` gives the ODS tables of a procedure result, named as SAS names
-them (`res@ods$Summary`).
+them (`res@ods[["Summary"]]`).
 `res@out` gives the output data sets of OUT= and the OUTPUT statement.
 
 ```{r}
@@ -54,7 +54,7 @@ res <- df |>
 res@out$m
 # the ODS tables
 names(res@ods)
-res@ods$Summary
+res@ods[["Summary"]]
 ```
 
 ## Destinations in a session

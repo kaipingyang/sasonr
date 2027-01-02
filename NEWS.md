@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Documentation: update the articles for `names()` and `[[` on `sas_ods`
+  values, public session format catalogs and `sas_proc_sql()` result
+  properties, and require `sasonr.ods` (>= 0.0.0.9013).
+
 ## sasonr 0.1.3.9005
 
 * Internal: log message wrapping (`log_wrap()`) now comes from `sasonr.functions`
