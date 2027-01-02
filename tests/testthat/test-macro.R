@@ -169,7 +169,7 @@ test_that("%SYSFUNC OPEN on a libref reads only the header, not rows", {
   old <- sas_rt_active(s)
   on.exit(sas_rt_active(old), add = TRUE)
   s$libs[["rr"]] <- list(engine = "V9", path = ".")
-  ses <- s$macro
+  ses <- MacroProcessor$new(symtab = s$symtab, macros = s$macros)$live
   ad <- mac_ctx()
   old_ex <- ad$executes
   old_dm <- ad$on_ds_meta

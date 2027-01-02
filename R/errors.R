@@ -855,7 +855,7 @@ err_recover_step <- function(eng, text, e = NULL) {
 }
 
 err_set_macro <- function(eng, syserr = NULL, syscc = NULL) {
-  ms <- eng$session$macro
+  ms <- eng$mses
   if (!is.null(syserr)) {
     mv_global_set(ms, "syserr", as.character(syserr))
   }
@@ -1089,7 +1089,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
       session_set_last(eng$session, names(rec$outputs)[length(rec$outputs)])
     } else {
       mac_auto_unknown(
-        eng$session$macro,
+        eng$mses,
         c("syslast", "sysdsn"),
         paste0("a step that stopped with an ERROR (SAS line ", e$sas_line %||% "?", ")")
       )
@@ -1103,7 +1103,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     # the SYSERR and SYSCC values after a stopped PROC MEANS, SUMMARY, FREQ, TABULATE or UNIVARIATE
     # are not implemented: a reference fails loud
     mac_auto_unknown(
-      eng$session$macro,
+      eng$mses,
       c("syserr", "syscc"),
       paste0(
         "a PROC ",

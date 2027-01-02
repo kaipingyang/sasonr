@@ -432,7 +432,29 @@ mv_symput <- function(ses, name, value, scope = NULL) {
   invisible()
 }
 
-mac_put <- function(ses, line) log_macro_put(ses, line)
+mac_put <- function(ses, line) mac_emit_log_event(list(kind = "put", line = line))
+
+# Mark / undo macro-affected program line marks through the adapter context
+# callbacks (bound to log.R's helpers in new_macro_ctx()).
+#' @noRd
+mp_lines_mark <- function(from, to) {
+  ad <- mac_ctx()
+  cb <- ad$mark_lines
+  if (is.function(cb)) {
+    cb(ad, from, to)
+  }
+  invisible()
+}
+
+#' @noRd
+mp_lines_undo <- function(keep) {
+  ad <- mac_ctx()
+  cb <- ad$undo_lines
+  if (is.function(cb)) {
+    cb(ad, keep)
+  }
+  invisible()
+}
 
 # A macro-time ERROR that does not stop processing (written to the log).
 mac_error_note <- function(msg) {
@@ -761,7 +783,7 @@ mp_consumed <- function(src, ses, sink, i0, i1, in_quote = FALSE) {
     return(invisible())
   }
   last <- min(i1 - 1L, src$n)
-  macro_lines_mark(mac_ctx(), src$line_of[i0], src$line_of[last])
+  mp_lines_mark(src$line_of[i0], src$line_of[last])
   if (is.function(sink$resync) && i1 <= src$n) {
     sink$resync(src$line_of[i1], in_quote)
   }
@@ -1074,7 +1096,7 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   was <- length(ad$ml_undo)
   if (!is.null(src$line_of)) {
     ses$line <- src$line_of[src$i]
-    macro_lines_mark(ad, ses$line, ses$line)
+    mp_lines_mark(ses$line, ses$line)
   }
   if (src$cp[src$i] == 38L) {
     return(mp_amp(src, ses, sink, mode, put_eq, in_dq))
@@ -1134,7 +1156,7 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   }
   # a call passed on unchanged leaves its line as it is
   if (isTRUE(src$unchanged)) {
-    macro_lines_undo(ad, was)
+    mp_lines_undo(was)
   }
   invisible()
 }

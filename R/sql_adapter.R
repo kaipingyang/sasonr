@@ -17,16 +17,16 @@ sql_adapter_undo <- function(eng, res) {
     stats::setNames(macro_names, macro_names),
     function(nm) {
       env <- if (nm %in% auto_names) {
-        s$macro$globals
+        eng$mses$globals
       } else {
-        mv_find(s$macro, nm) %||% mv_current(s$macro)
+        mv_find(eng$mses, nm) %||% mv_current(eng$mses)
       }
       list(env = env, value = get0(nm, envir = env, inherits = FALSE))
     }
   )
   auto_unknown <- lapply(
     stats::setNames(macro_names, macro_names),
-    function(nm) mv_auto_unknown_get(s$macro, nm)
+    function(nm) mv_auto_unknown_get(eng$mses, nm)
   )
   work_out <- lapply(
     stats::setNames(names_touched, names_touched),
@@ -66,9 +66,9 @@ sql_session_tables <- function(eng) {
 # values of a direct result instead).
 sql_session_status <- function(eng, sqlobs, sqlrc = 0) {
   s <- eng$session
-  mv_global_set(s$macro, "sqlobs", as.character(sqlobs))
-  mv_global_set(s$macro, "sqlrc", as.character(sqlrc))
-  mv_auto_unknown_del(s$macro, "sqlrc")
+  mv_global_set(eng$mses, "sqlobs", as.character(sqlobs))
+  mv_global_set(eng$mses, "sqlrc", as.character(sqlrc))
+  mv_auto_unknown_del(eng$mses, "sqlrc")
   invisible()
 }
 
@@ -116,9 +116,9 @@ sql_adapter_restore <- function(eng, undo) {
     }
     a <- undo$auto_unknown[[nm]]
     if (is.null(a)) {
-      mv_auto_unknown_del(s$macro, nm)
+      mv_auto_unknown_del(eng$mses, nm)
     } else {
-      mac_auto_unknown(s$macro, nm, a)
+      mac_auto_unknown(eng$mses, nm, a)
     }
   }
   eng$sql_opts <- undo$opts
@@ -215,15 +215,15 @@ sql_adapter_apply <- function(eng, res, st) {
       }
       auto <- intersect(names(res@into), c("sqlobs", "sqlrc"))
       for (nm in setdiff(names(res@into), auto)) {
-        mv_let(s$macro, nm, res@into[[nm]], how = "INTO")
+        mv_let(eng$mses, nm, res@into[[nm]], how = "INTO")
       }
       if (length(auto)) {
         if ("sqlobs" %in% auto) {
-          mv_global_set(s$macro, "sqlobs", res@into[["sqlobs"]])
+          mv_global_set(eng$mses, "sqlobs", res@into[["sqlobs"]])
         }
         if ("sqlrc" %in% auto) {
-          mv_global_set(s$macro, "sqlrc", res@into[["sqlrc"]])
-          mv_auto_unknown_del(s$macro, "sqlrc")
+          mv_global_set(eng$mses, "sqlrc", res@into[["sqlrc"]])
+          mv_auto_unknown_del(eng$mses, "sqlrc")
         }
       }
       ev <- res@events

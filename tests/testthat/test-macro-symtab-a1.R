@@ -278,7 +278,7 @@ test_that("end-to-end %LET scope, generated names and global verbs keep behavior
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   sas_run("%let n = x; %let &n = 7;", session = s)
-  expect_identical(mv_get(s$macro, "x"), "7")
+  expect_identical(symtab_get(s$symtab, "x"), "7")
 
   prog <- paste(
     "%let shared = outer0;",
@@ -287,9 +287,9 @@ test_that("end-to-end %LET scope, generated names and global verbs keep behavior
     "%m1;"
   )
   sas_run(prog, session = s)
-  expect_identical(mv_get(s$macro, "saved_shared"), "changed")
-  expect_identical(mv_get(s$macro, "saved_x"), "innerx")
-  expect_null(mv_get(s$macro, "loc_only"))
+  expect_identical(symtab_get(s$symtab, "saved_shared"), "changed")
+  expect_identical(symtab_get(s$symtab, "saved_x"), "innerx")
+  expect_null(symtab_get(s$symtab, "loc_only"))
 
   n_touch <- 0L
   ad <- mac_ctx()
@@ -299,9 +299,9 @@ test_that("end-to-end %LET scope, generated names and global verbs keep behavior
   sas_macro_let(s, keep = "yes", dropme = "1")
   expect_equal(n_touch, 0L)
   sas_macro_let(s, dropme = NULL)
-  expect_false(mv_global_exists(s$macro, "dropme"))
+  expect_false("dropme" %in% names(s$symtab@globals))
   sas_macro_symdel(s, "keep")
-  expect_false(mv_global_exists(s$macro, "keep"))
+  expect_false("keep" %in% names(s$symtab@globals))
   expect_equal(n_touch, 0L)
   expect_warning(sas_macro_symdel(s, "keep"), "not found")
 })
@@ -309,22 +309,22 @@ test_that("session_leave keeps globals and auto_unknown and clears local frames"
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   sas_macro_let(s, keep = "yes")
-  mac_auto_unknown(s$macro, "sysinfo", "a custom step")
+  s$symtab <- symtab_auto_unknown_set(s$symtab, "sysinfo", "a custom step")
   sas_run("%macro mleave; %let inside = 1; %mend; %mleave;", session = s)
   session_leave(s)
-  expect_length(s$macro$frames, 0L)
+  expect_length(s$symtab@locals, 0L)
   expect_null(s$rt$macro_ctx$exec)
   expect_false(s$busy)
-  expect_identical(mv_get(s$macro, "keep"), "yes")
-  expect_identical(mv_auto_unknown_get(s$macro, "sysinfo"), "a custom step")
-  st <- mv_symtab_snapshot(s$macro)
+  expect_identical(symtab_get(s$symtab, "keep"), "yes")
+  expect_identical(s$symtab@auto_unknown[["sysinfo"]], "a custom step")
+  st <- s$symtab
   expect_identical(st@locals, list())
   expect_identical(st@local_names, character())
   expect_identical(st@computed_goto, logical())
   expect_identical(st@auto_unknown[["sysinfo"]], "a custom step")
 
   sas_run("%let after_leave = ok;", session = s)
-  expect_identical(mv_get(s$macro, "after_leave"), "ok")
+  expect_identical(symtab_get(s$symtab, "after_leave"), "ok")
 })
 
 test_that("live %DO loop performs zero sas_symtab builds or snapshots", {
@@ -342,7 +342,7 @@ test_that("live %DO loop performs zero sas_symtab builds or snapshots", {
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   for (k in 1:200) {
-    mv_global_set(s$macro, paste0("g", k), as.character(k))
+    s$symtab <- symtab_global_set(s$symtab, paste0("g", k), as.character(k))
   }
   sas_run(mk(100L), session = s) # warm up before counting
   testthat::local_mocked_bindings(
@@ -366,7 +366,7 @@ test_that("live %DO loop performs zero sas_symtab builds or snapshots", {
   expect_identical(n_ctor_2000, 0L)
   expect_identical(n_snap, 0L)
   expect_identical(n_ctor, 0L)
-  expect_identical(mv_get(s$macro, "last_v"), "8000")
+  expect_identical(symtab_get(s$symtab, "last_v"), "8000")
 })
 
 test_that("macro %DO %LET scaling is linear (perf tier)", {
@@ -381,7 +381,7 @@ test_that("macro %DO %LET scaling is linear (perf tier)", {
   s <- sas_session()
   on.exit(sas_session_close(s), add = TRUE)
   for (k in 1:200) {
-    mv_global_set(s$macro, paste0("g", k), as.character(k))
+    s$symtab <- symtab_global_set(s$symtab, paste0("g", k), as.character(k))
   }
   sas_run(mk(200L), session = s) # warm up
   t2000 <- min(replicate(2, system.time(sas_run(mk(2000L), session = s))[["elapsed"]]))
@@ -389,5 +389,5 @@ test_that("macro %DO %LET scaling is linear (perf tier)", {
   ratio <- t8000 / max(t2000, 0.02)
   cat(sprintf("LINEARITY t2000=%.6f t8000=%.6f ratio=%.4f\n", t2000, t8000, ratio))
   expect_lt(ratio, 8)
-  expect_identical(mv_get(s$macro, "last_v"), "8000")
+  expect_identical(symtab_get(s$symtab, "last_v"), "8000")
 })

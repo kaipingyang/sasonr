@@ -584,8 +584,12 @@ new_engine <- function(session, level, execute) {
   eng$html_n <- 0L
   eng$sql_open <- FALSE
   eng$sql_opts <- list()
-  ses <- session$macro
+  proc <- MacroProcessor$new(symtab = session$symtab, macros = session$macros)
+  ses <- proc$live
+  eng$macro_proc <- proc
+  eng$mses <- ses
   ad <- new_macro_ctx()
+  ad$macro_proc <- proc
   session$rt$macro_ctx <- ad
   .active$macro_ctx <- ad
   ad$exec <- function(text, line, prov, dd = NULL) {
@@ -931,7 +935,7 @@ engine_exec_steps <- function(eng, text, line) {
       log_step_start(eng, log_step_label(step), step$line, ends[k], tail = attr(ends, "tail")[[k]])
       # SYSINFO: set by PROC DATASETS (below), not known after other steps
       mac_auto_unknown(
-        eng$session$macro,
+        eng$mses,
         "sysinfo",
         paste0(log_step_label(step), " (SAS line ", step$line, ")")
       )
@@ -1289,7 +1293,7 @@ engine_exec_steps <- function(eng, text, line) {
           timing_mark(tm, "execute")
         }
         # SYSINFO after a RUN group of PROC DATASETS (not PROC APPEND or DELETE)
-        if (found && is.null(step$origin)) mac_set_sysinfo(eng$session$macro, "0")
+        if (found && is.null(step$origin)) mac_set_sysinfo(eng$mses, "0")
       }
       # PROC DATASETS stays active after a RUN group that ends with RUN
       # (code_sink()): the options of its PROC statement for the next group
@@ -1598,7 +1602,7 @@ ce_generated_line <- function(eng, echo, text) {
 # steps that each end with RUN; or QUIT;, on one line each, the echo within
 # LINESIZE; steps without ERRORs.
 engine_call_execute_drain <- function(eng, line) {
-  ses <- eng$session$macro
+  ses <- eng$mses
   ad <- mac_ctx()
   if (isTRUE(ad$ce_queue_n <= 0L)) {
     return(invisible())
@@ -2204,7 +2208,7 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env$.lst <- character()
   env$.ods <- list()
   env$.meta <- list()
-  env$.symtab <- eng$session$macro
+  env$.symtab <- eng$mses
   env$.titles <- eng$ods_settings@titles
   env$.title_segs <- eng$ods_settings@title_segs
   # the settings of the step (settings.R): the snapshot a PROC step passes to
@@ -2401,7 +2405,7 @@ engine_global <- function(eng, g) {
       )
       lib_drop_members(eng$session, g$ref)
       log_emit(eng, id = "lib.not_exist", ref = toupper(g$ref))
-      mv_global_set(eng$session$macro, "syslibrc", "-70008")
+      mv_global_set(eng$mses, "syslibrc", "-70008")
       return(invisible())
     }
     if (!ok) {
@@ -2422,7 +2426,7 @@ engine_global <- function(eng, g) {
       readonly = isTRUE(g$readonly)
     )
     lib_drop_members(eng$session, g$ref)
-    mv_global_set(eng$session$macro, "syslibrc", "0")
+    mv_global_set(eng$mses, "syslibrc", "0")
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
     phys <- lib_physical_lines(g$path)
@@ -2448,21 +2452,21 @@ engine_global <- function(eng, g) {
     eng$session$libs[[g$ref]] <- NULL
     lib_drop_members(eng$session, g$ref)
     # (SYSLIBRC after CLEAR is not known: a later reference fails loud)
-    mv_global_del(eng$session$macro, "syslibrc")
+    mv_global_del(eng$mses, "syslibrc")
     log_emit(eng, id = "lib.deassigned", ref = toupper(g$ref))
   }
   if (g$kind == "filename") {
     eng$session$filerefs[[g$ref]] <- g$path
     # SYSFILRC: 0 when the file or directory exists, 1 when it does not, also
     # when its directory does not
-    mv_global_set(eng$session$macro, "sysfilrc", if (file.exists(g$path)) "0" else "1")
+    mv_global_set(eng$mses, "sysfilrc", if (file.exists(g$path)) "0" else "1")
   }
   if (g$kind == "filename_noref") {
     q <- g$quote %||% abort_unsupported("FILENAME with a quoted name and no physical path", g$line)
     if (eng$step_notes) {
       log_emit(eng, id = "filename.no_assign", quote = q, name = g$text)
     }
-    mv_global_set(eng$session$macro, "sysfilrc", "-20004")
+    mv_global_set(eng$mses, "sysfilrc", "-20004")
   }
   if (g$kind == "options") {
     o <- eng$session$options
@@ -2794,8 +2798,8 @@ engine_program <- function(eng, code) {
     log_source_skip(eng, which(src$level > 0L))
   }
   eng$include_level <- src$level
-  sink <- code_sink(eng$session$macro)
-  mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
+  sink <- code_sink(eng$mses)
+  mp_scan(mp_src(src$run, line_of = TRUE), eng$mses, sink, mode = "code")
   sink$finish()
   if (isTRUE(eng$proc_sc_pending)) {
     abort_unsupported(
@@ -2898,7 +2902,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   tryCatch(
     engine_program(eng, code),
     sasonr_macro_interleave_defer = function(e) {
-      ses <- eng$session$macro
+      ses <- eng$mses
       mv_frames_reset(ses)
       ad <- mac_ctx()
       ad$rt_touch_other <- TRUE
@@ -2931,7 +2935,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
         tolower(names(work)),
         eng$program$lines,
         eng$chunk_lines,
-        script_macro_defs_snapshot(eng$session$macro)
+        script_macro_defs_snapshot(eng$mses)
       )
     ),
     class = "sasonr_translation"
@@ -3403,7 +3407,7 @@ engine_result <- function(eng) {
   for (nm in names(out)) {
     names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
   }
-  mv <- as.list(eng$session$macro$globals)
+  mv <- as.list(eng$mses$globals)
   autos <- macro_auto_vars
   mv <- mv[setdiff(sort(names(mv)), autos)]
   dsn <- sort(names(out) %||% character())
@@ -3429,7 +3433,7 @@ engine_result <- function(eng) {
             eng$inputs %||% character(),
             eng$program$lines,
             eng$chunk_lines,
-            script_macro_defs_snapshot(eng$session$macro)
+            script_macro_defs_snapshot(eng$mses)
           )
         ),
         class = "sasonr_translation"

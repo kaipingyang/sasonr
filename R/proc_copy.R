@@ -216,7 +216,7 @@ engine_copy <- function(eng, step) {
   # which data set PROC COPY leaves as _LAST_ is not modelled
   if (length(mems)) {
     s$last_ods <- TRUE
-    mac_auto_unknown(s$macro, c("syslast", "sysdsn"), paste0("PROC COPY (SAS line ", line, ")"))
+    mac_auto_unknown(eng$mses, c("syslast", "sysdsn"), paste0("PROC COPY (SAS line ", line, ")"))
   }
   if (rt_notes_on() && eng$step_notes) {
     log_emit_lines(eng, notes)

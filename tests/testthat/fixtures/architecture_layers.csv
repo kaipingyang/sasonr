@@ -29,6 +29,7 @@ step_exception.R,engine
 rt_datastep.R,values
 rt_step.R,values
 rt_step_macro.R,macro
+macro_processor.R,macro
 rerun_rows.R,engine
 rowstep.R,values
 rowstep_hoist.R,values

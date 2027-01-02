@@ -1228,7 +1228,7 @@ engine_datasets <- function(eng, step) {
         eng$session$meta[names(r$out)] <- sas_rt_store(eng$session$work, r$out)
         if (length(r$out)) {
           mac_auto_unknown(
-            eng$session$macro,
+            eng$mses,
             c("syslast", "sysdsn"),
             paste0("a PROC DATASETS CONTENTS statement with OUT= (SAS line ", s$line, ")")
           )
